@@ -59,6 +59,8 @@ python -m src.main             # bản đầy đủ (cần thêm bot Telegram)
 | `src/yt_insights.py` | **Agent Hiểu YouTube** (Chủ nhật, chỉ đọc Analytics): nguồn lượt xem (luồng Shorts / tìm kiếm / đề xuất...), từ khoá người xem gõ (lọc đúng chủ đề → agent Đăng bài), mỗi video được đẩy bao lâu, kênh YouTube đặt cạnh (→ phân tích đối thủ), người xem ở đâu. |
 | `src/yt_news.py` | **Agent Tin YouTube** (Chủ nhật): đọc tin chính thức của YouTube (blog, Creator Insider, YouTube Creators), lọc điều ảnh hưởng tới kênh, báo Du ngay tin ảnh hưởng lớn — không tự đổi luật nào. |
 | `src/analysis/big_channels.py` | **Agent Học kênh lớn** (Chủ nhật): tìm kênh lớn ĐÚNG NGÁCH, Gemini xem video đột biến của họ (câu mở đầu, nhịp đổi hình, cách kết), code tổng hợp sổ tay cấu trúc cho Biên kịch / Đăng bài; tiêu đề giống tiêu đề kênh lớn bị trả lại. `/kenhlon`, `/kenhlon them @tên`. |
+| `src/yt_craft.py` | **Agent Học nghề YouTube** (Chủ nhật): ba lớp nguồn — CHÍNH THỨC (trang Trợ giúp YouTube + How YouTube Works: đọc toàn văn, trang đổi thì tóm tắt phần đổi, đổi về kiếm tiền / chính sách báo Du ngay; Gemini xem video Creator Insider / YouTube Creators), THỰC CHIẾN (Gemini xem video kênh dạy làm YouTube + video kinh nghiệm cùng thị trường Việt / Hàn, đọc bài viết ngành, link Du gửi). Model trích bài học theo khuôn, code tìm lại câu nguyên văn trong bài, đếm theo NGUỒN ĐỘC LẬP, cân theo loại bằng chứng → bảng đồng thuận đặt cạnh số đo kênh mình; chỉ điều đồng thuận thành lời dặn Biên kịch / Sản xuất / Đăng bài (chữ viết sẵn trong `CLAIMS`), điều chiến lược chỉ báo Du. `/hocnghe`, `/hocnghe them <link>`. |
+| `src/analysis/rising.py` | **Agent Kênh đang lên** (Chủ nhật, lớp DỮ LIỆU của agent Học nghề): bảng xu hướng YouTube theo nước + Shorts nhiều lượt xem theo từ khoá ngách, chụp số người đăng ký mỗi tuần (bảng `channel_snapshots`) → kênh tăng nhanh nhất; video đột biến khác video thường ở đâu (độ dài, tiêu đề — code đo); Gemini xem vài Shorts chạy tốt nhất. |
 | `src/topics.py` | Hàng đợi chủ đề được yêu cầu (người xem, Du `/chude`, video đột biến): nguồn World Bank / OWID lấy trước xoay vòng; chưa có nguồn → danh sách mong muốn. |
 | `src/style.py` | **Học cách dựng**: mỗi video thử một tổ hợp "núm vặn" trong khung an toàn (tốc độ đọc, nhạc nền, nhịp đổi cảnh, cỡ phụ đề), Chủ nhật so % thời lượng được xem (Thompson sampling), khung tự dời về mức thắng rõ; học loại cảnh nào giữ chân / đuổi người xem cho agent Sản xuất; Du chỉnh bằng /nhac, /giong, /nhip, /chu. |
 | `src/learning.py` | **Bộ nhớ tự học** (bảng `learning_events` + `data/learned.yaml`): lỗi các cổng code bắt được (phân loại, Biên kịch và Sản xuất đọc "lỗi hay mắc 14 ngày" của chính mình), luật Du dạy qua Telegram, sở thích người xem (kiểu mở đầu / mảng / dạng video giữ chân tốt), kịch bản Du đã duyệt làm mẫu nhịp kể. Xem mục "Tự học" bên dưới. |
@@ -162,9 +164,13 @@ bot hỏi lại rồi mới đăng.
   ≥ 2,5× trung vị, ≥ 300 lượt) → ưu tiên mảng + dạng của nó 10 ngày, xếp hàng làm tiếp chỉ số đó.
 - **Telegram:** `/chude <từ khoá>` (Du yêu cầu làm sớm một chủ đề — khớp với chỉ số kênh đang có),
   `/kenh` (tình trạng kênh lần đo gần nhất), `/youtube` (YouTube phân phối kênh thế nào + tin YouTube gần nhất),
-  `/kenhlon` (sổ tay học từ kênh lớn), `/kenhlon them @tên` (thêm kênh muốn học).
+  `/kenhlon` (sổ tay học từ kênh lớn), `/kenhlon them @tên` (thêm kênh muốn học), `/hocnghe` (agent Học nghề YouTube
+  đã học gì + kênh đang lên), `/hocnghe them <link>` (gửi video YouTube / bài viết muốn đội agent học — đọc ngay).
 - **Hiểu YouTube / Tin YouTube** (từ 20/11/2026, trong lượt Phân tích Chủ nhật): xem bảng cấu trúc ở trên.
   Chạy riêng: `python -m src.yt_insights` (lần đo gần nhất), `python -m src.yt_news --dry-run`.
+- **Học nghề YouTube / Kênh đang lên** (từ 29/11/2026, trong lượt Phân tích Chủ nhật): `python -m src.yt_craft --show`
+  (bảng đồng thuận), `python -m src.yt_craft --dry-run`, `python -m src.analysis.rising --show`. Thêm nguồn: mục
+  `yt_craft` / `rising` trong file cấu hình kênh; thêm điều cần kiểm: `CLAIMS` trong `src/yt_craft.py`.
 
 Hai chế độ đăng, đổi ở `config/channel.yaml` → `publish.youtube.mode`:
 

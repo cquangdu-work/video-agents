@@ -66,9 +66,9 @@ STATUS = {"dong_thuan": "đồng thuận", "tranh_cai": "tranh cãi", "nguoc": "
 
 # ĐIỀU CẦN KIỂM — giả thuyết về cách làm YouTube mà kênh này dùng được. `stages`: ai đọc lời dặn khi điều đó đồng thuận
 # (writer = Biên kịch, producer = Sản xuất, metadata = Đăng bài, strategy = chỉ báo Du). `own`: số đo của kênh mình đặt
-# cạnh (own_evidence). `market`: số đo thị trường của agent Kênh đang lên (rising.market_facts). Thêm điều mới: thêm
-# một mục ở đây — lần chạy sau model tự xét nguồn cũ? KHÔNG (nguồn đã đọc không đọc lại), chỉ nguồn mới; muốn xét lại
-# nguồn cũ thì xoá craft_sources tương ứng.
+# cạnh (own_evidence). `market`: số đo thị trường của agent Kênh đang lên (rising.market_facts). Thêm / sửa một điều ở
+# đây: lượt Chủ nhật sau tự gắn lại MỌI bài học đã có vào danh sách mới (claims_signature -> map_lessons), không phải
+# đọc lại nguồn.
 CLAIMS = {
     "giay_dau": {"topic": "mo_dau", "shorts": True, "stages": ("writer", "producer"), "own": "engaged",
                  "text": "Với Shorts, 1-2 giây đầu quyết định người xem ở lại hay lướt qua.",
@@ -130,10 +130,12 @@ CLAIMS = {
                   "text": "Trả lời bình luận và tương tác sớm với người xem giúp kênh lớn nhanh hơn."},
 }
 # Tiêu đề / mô tả đáng xem (code lọc trước, model lọc tiếp khi trích bài học)
+# Chỉ xét TIÊU ĐỀ (chạy thật 29/11: xét cả mô tả thì "Đăng ký kênh" ở cuối mô tả cho lọt video toán học — tìm "thuật
+# toán youtube shorts" ra "7 Cấp Độ Toán Học"; "thuật toán" một mình cũng là chuyện toán nên không dùng làm dấu hiệu).
 RELEVANT = re.compile(r"youtube|shorts?\b|algorithm|recommend|retention|\bhooks?\b|thumbnail|\btitles?\b|subscri|"
-                      r"\bviews?\b|monetiz|\bypp\b|analytics|\bniche|viral|grow|creator|channel|"
+                      r"\bviews?\b|monetiz|\bypp\b|analytics|\bniche|viral|channel|"
                       r"유튜브|쇼츠|알고리즘|조회수|구독자|수익|채널|떡상|"
-                      r"thuật toán|đề xuất|lượt xem|người đăng ký|kiếm tiền|kênh", re.I)
+                      r"lượt xem|người đăng ký|kiếm tiền|\bkênh\b", re.I)
 SKIP = re.compile(r"\breup\b|re-?up|share key|bán content|\bveo ?\d|\bsora\b|\bgrok\b|google flow|faceless ai|"
                   r"tạo (video|phim) (ngắn )?(bằng )?ai|phim ngắn ai|ai video generator|livestream|live stream|"
                   r"먹방|쇼핑 ?쇼츠|camera|microphone|lighting|gear|giveaway|podcast clip", re.I)
@@ -241,8 +243,8 @@ def feed_articles(feed: dict, get=None) -> list:
 
 
 def relevant(item: dict) -> bool:
-    text = f"{item.get('title', '')} {item.get('summary', '')[:200]}"
-    return bool(RELEVANT.search(text)) and not SKIP.search(item.get("title", ""))
+    title = item.get("title", "")
+    return bool(RELEVANT.search(title)) and not SKIP.search(title)
 
 
 def fresh_enough(item: dict, months: int, now: datetime) -> bool:
@@ -311,27 +313,88 @@ def _claims_listing() -> str:
     return "\n".join(f"{k}: {c['text']}" for k, c in CLAIMS.items())
 
 
-def lesson_prompt(what: str) -> str:
+def lesson_prompt(what: str, official: bool = False) -> str:
+    """Lời dặn TRÍCH bài học. Không đưa danh sách điều cần kiểm vào đây (chạy thật 29/11: model vừa trích vừa gắn mã thì
+    gần như không gắn, còn chép nguyên câu của danh sách làm "bài học") — việc gắn là một lượt riêng (map_lessons)."""
+    task = (f"Đây là nguồn CHÍNH THỨC của YouTube. Rút TỐI ĐA {MAX_LESSONS} điều nguồn nói về cách YouTube VẬN HÀNH hoặc"
+            " QUY ĐỊNH mà kênh trên cần biết: phân phối / đề xuất video, cách đếm lượt xem, Shorts, chỉ số đo, điều kiện"
+            " và chính sách kiếm tiền, chính sách nội dung, AI — kể cả thay đổi gần đây. Bỏ qua: hướng dẫn bấm nút trong"
+            " ứng dụng, tính năng livestream / mua sắm / trò chơi."
+            if official else
+            f"Nguồn nói về cách làm YouTube. Rút TỐI ĐA {MAX_LESSONS} điều nguồn KHẲNG ĐỊNH hoặc KHUYÊN về cách làm video"
+            " và phát triển kênh mà kênh trên ÁP DỤNG ĐƯỢC. Bỏ qua: máy quay, đèn, micro, phần mềm dựng, năng suất cá"
+            " nhân, livestream, nhà tài trợ, bán khoá học / công cụ, đăng lại (reup) video người khác, mẹo lách luật.")
     return f"""Bạn học nghề làm YouTube cho kênh sau: {profile()}.
 
-Nguồn ({what}) nói về cách làm YouTube. Rút TỐI ĐA {MAX_LESSONS} điều nguồn KHẲNG ĐỊNH hoặc KHUYÊN mà kênh trên ÁP
-DỤNG ĐƯỢC. Bỏ qua: máy quay, đèn, micro, phần mềm dựng, năng suất cá nhân, livestream, nhà tài trợ, bán khoá học /
-công cụ, đăng lại (reup) video người khác, mẹo lách luật.
+Nguồn: {what}. {task}
 
 Mỗi điều là một object:
 - "topic": một mã trong {", ".join(TOPICS)}
-- "claim": 1 câu TIẾNG VIỆT nói ĐÚNG điều nguồn nói, không thêm ý của bạn
+- "claim": 1 câu TIẾNG VIỆT nói ĐÚNG điều nguồn nói — không thêm ý của bạn, không gán ví dụ / ngách của kênh trên vào
 - "quote": câu NGUYÊN VĂN ngắn (5-25 từ) trong nguồn làm căn cứ, giữ ngôn ngữ gốc
 - "evidence": "so_lieu" nếu nguồn đưa số liệu / kết quả thử nghiệm cụ thể; "kinh_nghiem" nếu người nói kể việc chính
   họ đã làm và kết quả; "y_kien" nếu chỉ là lời khuyên chung
 - "shorts": false nếu điều này CHỈ nói về video dài; còn lại true
-- "supports": mã các điều trong DANH SÁCH ĐIỀU CẦN KIỂM mà nguồn ỦNG HỘ RÕ RÀNG (không chắc thì để [])
-- "contradicts": mã các điều nguồn NÓI NGƯỢC RÕ RÀNG
+
+Trả JSON: {{"lessons": [...]}} — không có gì dùng được thì {{"lessons": []}}."""
+
+
+MAP_BATCH = 40
+
+
+def map_prompt(listing: str) -> str:
+    return f"""Dưới đây là các bài học về cách làm YouTube (đánh số) và DANH SÁCH ĐIỀU CẦN KIỂM (có mã).
+Với TỪNG bài học, cho biết nó ỦNG HỘ RÕ RÀNG hoặc NÓI NGƯỢC RÕ RÀNG điều nào trong danh sách. Bài học chỉ cùng chủ đề
+mà không khẳng định cùng ý (hoặc ý ngược lại) thì để trống. Đa số bài học không khớp điều nào — đừng cố gắn.
 
 DANH SÁCH ĐIỀU CẦN KIỂM:
 {_claims_listing()}
 
-Trả JSON: {{"lessons": [...]}} — không có gì áp dụng được thì {{"lessons": []}}."""
+BÀI HỌC:
+{listing}
+
+Trả JSON: {{"map": [{{"i": 1, "supports": ["<mã>"], "contradicts": []}}, ...]}}"""
+
+
+def claims_signature() -> str:
+    """Dấu vân tay của danh sách điều cần kiểm: đổi (thêm / sửa điều) -> mọi bài học cũ được gắn lại."""
+    return hashlib.sha1(json.dumps({k: c["text"] for k, c in CLAIMS.items()}, sort_keys=True,
+                                   ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+
+
+def map_lessons(con, post=None) -> int:
+    """Lượt riêng: gắn mỗi bài học CHƯA gắn vào các điều nó ủng hộ / nói ngược (model phân loại, code chỉ nhận mã có
+    thật, một mã không vừa ủng hộ vừa nói ngược). Trả số bài học đã gắn; Gemini lỗi thì dừng, lần sau gắn tiếp."""
+    rows = con.execute("SELECT id, claim, quote FROM craft_lessons WHERE COALESCE(mapped, 0) = 0 ORDER BY id"
+                       " LIMIT 400").fetchall()
+    done = 0
+    for i in range(0, len(rows), MAP_BATCH):
+        batch = rows[i:i + MAP_BATCH]
+        listing = "\n".join(f"{k + 1}. {r['claim']}" + (f" (nguyên văn: “{r['quote'][:160]}”)" if r["quote"] else "")
+                            for k, r in enumerate(batch))
+        raw = gemini([{"text": map_prompt(listing)}], post=post)
+        if raw is None:
+            break
+        entries = raw.get("map", next((v for v in raw.values() if isinstance(v, list)), [])) \
+            if isinstance(raw, dict) else raw
+        got = {}
+        for d in entries if isinstance(entries, list) else []:
+            try:
+                k = int(d.get("i")) - 1
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if 0 <= k < len(batch):
+                sup = list(dict.fromkeys(x for x in d.get("supports") or [] if isinstance(x, str) and x in CLAIMS))
+                ag = list(dict.fromkeys(x for x in d.get("contradicts") or []
+                                        if isinstance(x, str) and x in CLAIMS and x not in sup))
+                got[k] = (sup, ag)
+        for k, r in enumerate(batch):
+            sup, ag = got.get(k, ([], []))
+            con.execute("UPDATE craft_lessons SET supports = ?, contradicts = ?, mapped = 1 WHERE id = ?",
+                        (json.dumps(sup), json.dumps(ag), r["id"]))
+        con.commit()
+        done += len(batch)
+    return done
 
 
 def gemini(parts: list, video: bool = False, post=None, timeout: int = 300):
@@ -355,11 +418,17 @@ def gemini(parts: list, video: bool = False, post=None, timeout: int = 300):
             texts = [p["text"] for p in r.json()["candidates"][0]["content"]["parts"] if p.get("text")]
             return json.loads(texts[0])
         except Exception as exc:
-            log.info("Học nghề: Gemini lỗi (%s)", str(exc)[:160])
+            log.info("Học nghề: Gemini lỗi (%s)", scrub(exc))
             if attempt == 0 and "429" not in str(exc):
                 continue
             return None
     return None
+
+
+def scrub(exc) -> str:
+    """Lời báo lỗi HTTP chứa cả địa chỉ gọi, trong đó có khoá API (?key=…) — che đi trước khi ghi log (29/11/2026: log
+    lượt chạy thử trên VM in ra phần đầu khoá Gemini)."""
+    return re.sub(r"key=[^&\s)]+", "key=***", str(exc))[:200]
 
 
 def _norm(s: str) -> list:
@@ -405,15 +474,17 @@ def clean_lessons(raw, item: dict, text: str = None) -> list:
 
 def extract_text(item: dict, text: str, post=None):
     """Bài học từ một bài viết / trang. None = gọi model lỗi (để tuần sau đọc lại)."""
-    raw = gemini([{"text": lesson_prompt(f"{item['source']}: {item['title']}") + "\n\nNGUỒN:\n" + text[:MAX_CHARS]}],
-                 post=post)
+    official = item["layer"] == "chinh_thuc"
+    raw = gemini([{"text": lesson_prompt(f"{item['source']}: {item['title']}", official) + "\n\nNGUỒN:\n"
+                   + text[:MAX_CHARS]}], post=post)
     return None if raw is None else clean_lessons(raw, item, text)
 
 
 def extract_video(item: dict, post=None):
     """Bài học từ một video YouTube công khai (Gemini xem video — tính năng chính thức của Gemini API)."""
     raw = gemini([{"file_data": {"file_uri": item["link"]}, "video_metadata": {"fps": 0.1, "end_offset": "1500s"}},
-                  {"text": lesson_prompt(f"video YouTube của {item['source']}: {item['title']}")}], video=True, post=post)
+                  {"text": lesson_prompt(f"video YouTube của {item['source']}: {item['title']}",
+                                         item["layer"] == "chinh_thuc")}], video=True, post=post)
     return None if raw is None else clean_lessons(raw, item)
 
 
@@ -577,7 +648,7 @@ def gather(con, c: dict, data: dict, now: datetime, get=None, search=None) -> tu
         if found or not c.get("practice_queries"):
             data["search_queue"] = [it for it in found if relevant(it)][:30]
             data["searched_at"] = now.isoformat(timespec="seconds")
-    videos += [dict(it) for it in data.get("search_queue") or []]
+    videos += [dict(it) for it in data.get("search_queue") or [] if relevant(it)]     # lọc lại: bộ lọc có thể đã đổi
     for link in data.get("queue") or []:
         (videos if YT_ID.search(link) else articles).append(link_item(link))
     seen = _seen(con, [it["id"] for it in videos + articles])
@@ -782,7 +853,7 @@ def metadata_block(data: dict = None) -> str:
 
 
 # ------------------------------------------------------------------ báo cáo
-def new_lessons(con, since: str = "", n: int = 5, unmatched: bool = False) -> list:
+def new_lessons(con, since: str = "", n: int = 5, unmatched: bool = False, diverse: bool = False) -> list:
     """Bài học đáng kể nhất (nặng nhất, mới nhất), gộp các câu gần giống nhau (đếm số nguồn cùng nói)."""
     from .utils import similarity
     rows = con.execute("SELECT * FROM craft_lessons WHERE at >= ? ORDER BY id DESC LIMIT 400", (since,)).fetchall()
@@ -798,6 +869,13 @@ def new_lessons(con, since: str = "", n: int = 5, unmatched: bool = False) -> li
             groups.append({"topic": r["topic"], "claim": r["claim"], "source": r["source"], "sources": {r["source"]},
                            "evidence": r["evidence"]})
     groups.sort(key=lambda g: -len(g["sources"]))
+    if diverse:                  # mỗi nguồn một bài trước (trang chính thức nặng nhất, không thì chiếm hết chỗ)
+        first, used = [], set()
+        for g in groups:
+            if g["source"] not in used:
+                first.append(g)
+                used.add(g["source"])
+        groups = first + [g for g in groups if g not in first]
     return groups[:n]
 
 
@@ -823,7 +901,9 @@ def report_lines(con, data: dict, summary: dict = None, now: datetime = None) ->
         lines.append(f"  {'❗' if ch.get('urgent') else '•'} Trang chính thức đổi — {ch['name']}: {ch['summary']}"
                      + (f" → {ch['action']}" if ch.get("action") else "") + f" {ch['url']}")
     for f in s.get("failed") or []:
-        lines.append(f"  ⚠️ Không đọc được trang “{f['name']}” ({f['why']}) — sửa địa chỉ trong yt_craft.official_pages")
+        lines.append(f"  ⚠️ Chưa đọc được trang “{f['name']}” ({f['why']})"
+                     + (" — sửa địa chỉ trong yt_craft.official_pages" if "địa chỉ" in f["why"] else
+                        " — tuần sau thử lại"))
     used = [k for k, v in b.items() if k in CLAIMS and v.get("use") and set(CLAIMS[k]["stages"]) - {"strategy"}]
     if used:
         lines.append("  ✅ Đồng thuận, đã thành lời dặn agent:")
@@ -834,7 +914,7 @@ def report_lines(con, data: dict, summary: dict = None, now: datetime = None) ->
         lines.append("  🧭 Chiến lược (Du quyết) / còn tranh cãi:")
         lines += [_claim_line(k, b[k]) + f" [{STATUS[b[k]['status']]}]" for k in strat]
     week = (now - timedelta(days=7)).isoformat(timespec="seconds")
-    fresh = new_lessons(con, since=week, n=4)
+    fresh = new_lessons(con, since=week, n=4, diverse=True)
     if fresh:
         lines.append("  🆕 Mới học tuần này:")
         lines += [f"  • {g['claim']} — {', '.join(sorted(g['sources']))} ({EVIDENCE[g['evidence']][0]})" for g in fresh]
@@ -884,6 +964,7 @@ def process_queue(con, send=None, post=None, get=None) -> list:
         if lessons is None:
             msgs.append(f"⚠️ Chưa đọc được {link} — thử lại trong lượt Chủ nhật.")
             continue
+        map_lessons(con, post)                         # gắn ngay vào các điều cần kiểm (Chủ nhật tính lại bảng)
         done.append(link)
         msgs.append(f"📚 Đã học từ {link}: {len(lessons)} điều áp dụng được cho kênh"
                     + ("".join(f"\n• {les['claim']}" for les in lessons[:6]) if lessons else
@@ -936,8 +1017,13 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
         if dry_run:
             print(f"[{it['layer']}] {it['source']}: {it['title']}\n" + "\n".join(
                 f"   - ({les['topic']}, {les['evidence']}, {'✓' if les['verified'] else '?' if les['verified'] is None else '✗'})"
-                f" {les['claim']} {les['supports'] or ''}{('≠' + str(les['contradicts'])) if les['contradicts'] else ''}"
-                for les in lessons))
+                f" {les['claim']}" for les in lessons))
+    if not dry_run:
+        # gắn bài học vào các điều cần kiểm (lượt gọi model riêng); danh sách điều đổi -> gắn lại mọi bài học cũ
+        if data.get("claims_signature") != claims_signature():
+            con.execute("UPDATE craft_lessons SET mapped = 0")
+            data["claims_signature"] = claims_signature()
+        summary["mapped"] = map_lessons(con, post)
     from .analysis import rising
     try:
         market = rising.market_facts()

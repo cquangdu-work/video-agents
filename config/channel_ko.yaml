@@ -318,7 +318,7 @@ yt_craft:
 
 rising:
   region: KR
-  categories: [27, 28]
+  categories: [28, 25]
   rediscover_days: 14
   queries:
     - {q: "나라별 비교", lang: ko}

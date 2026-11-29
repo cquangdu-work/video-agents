@@ -353,11 +353,11 @@ yt_craft:
     - {name: TubeBuddy blog, url: "https://www.tubebuddy.com/blog/rss"}
   practice_queries:        # video kinh nghiệm làm YouTube CÙNG THỊ TRƯỜNG (code lọc video reup / làm video AI hàng loạt)
     - {q: "kinh nghiệm làm youtube shorts", lang: vi, region: VN}
-    - {q: "thuật toán youtube shorts", lang: vi, region: VN}
+    - {q: "cách tăng view youtube shorts", lang: vi, region: VN}   # "thuật toán…" ra video toán học (29/11)
 
 rising:
   region: VN               # bảng xu hướng + tìm kiếm theo nước của người xem
-  categories: [27, 28]     # Giáo dục, Khoa học & Công nghệ (1 đơn vị mỗi danh mục)
+  categories: [28, 25]     # Khoa học & Công nghệ, Tin tức (1 đơn vị mỗi danh mục; Giáo dục không có bảng ở VN/KR — 404)
   rediscover_days: 14      # tìm Shorts nhiều lượt xem 30 ngày qua mỗi 2 tuần (100 đơn vị mỗi từ khoá)
   queries:
     - {q: "so sánh các nước", lang: vi}

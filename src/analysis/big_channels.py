@@ -195,7 +195,8 @@ def watch(video_id: str, seconds: int, post=None) -> dict:
         r.raise_for_status()
         d = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
     except Exception as exc:
-        log.info("Không xem được video %s: %s", video_id, str(exc)[:150])
+        from ..yt_craft import scrub                 # lời báo lỗi chứa địa chỉ gọi kèm khoá API
+        log.info("Không xem được video %s: %s", video_id, scrub(exc))
         return {}
     if isinstance(d, list):
         d = d[0] if d and isinstance(d[0], dict) else {}

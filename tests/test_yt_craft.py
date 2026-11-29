@@ -119,6 +119,12 @@ class QuoteAndCleanTest(Case):
         self.assertIsNone(yt_craft.clean_lessons(raw, item)[0]["verified"])      # video: không có bản chữ để soát
         self.assertEqual(yt_craft.clean_lessons([{"topic": "x"}, "rác"], item), [])
 
+    def test_api_key_never_reaches_the_log(self):
+        err = RuntimeError("503 Server Error: Service Unavailable for url: https://generativelanguage.googleapis.com"
+                           "/v1beta/models/m:generateContent?key=AQ.Ab8SECRETSECRET")
+        self.assertNotIn("SECRET", yt_craft.scrub(err))
+        self.assertIn("key=***", yt_craft.scrub(err))
+
     def test_relevance_filter(self):
         self.assertTrue(yt_craft.relevant({"title": "100일 동안 매일 쇼츠를 올려봤습니다 (수익 전부 공개)"}))
         self.assertTrue(yt_craft.relevant({"title": "YouTube Literally Just Changed the Algorithm"}))
@@ -299,10 +305,35 @@ def fake_search(c, now):
 class WeeklyRunTest(Case):
     def post(self, url, params=None, json=None, timeout=None):
         parts = json["contents"][0]["parts"]
+        text = parts[-1]["text"]
+        if "BÀI HỌC:\n" in text:                  # lượt gắn: mọi bài học ủng hộ "giây đầu", mã bịa bị bỏ
+            self.mapped.append(text)
+            n = text.split("BÀI HỌC:\n", 1)[1].count("\n") + 1
+            return Resp({"map": [{"i": k, "supports": ["giay_dau", "ma_bia"]} for k in range(1, n + 1)]})
         video = next((p["file_data"]["file_uri"] for p in parts if "file_data" in p), None)
-        self.watched.append(video or parts[-1]["text"][:80])
+        self.watched.append(video or text[:80])
+        self.assertNotIn("DANH SÁCH ĐIỀU CẦN KIỂM", text)      # lượt trích không thấy danh sách (không chép, không gắn)
         return Resp({"lessons": [lesson("mo_dau", "Hai giây đầu quyết định Shorts có được đẩy tiếp hay không.",
-                                        "the first two seconds decide", "so_lieu", ["giay_dau"])]})
+                                        "the first two seconds decide", "so_lieu")]})
+
+    def setUp(self):
+        super().setUp()
+        self.watched, self.mapped = [], []
+
+    def test_mapping_pass_and_remap_when_claims_change(self):
+        yt_craft.update(self.con, CRAFT_CFG, NOW, get=fake_get, post=self.post, search=fake_search)
+        rows = self.con.execute("SELECT supports, mapped FROM craft_lessons").fetchall()
+        self.assertTrue(rows and all(r["mapped"] == 1 and json.loads(r["supports"]) == ["giay_dau"] for r in rows))
+        self.assertEqual(len(self.mapped), 1)                  # một lượt gọi cho cả mẻ bài học
+        # tuần sau, danh sách điều cần kiểm không đổi: không gắn lại
+        yt_craft.update(self.con, CRAFT_CFG, NOW + timedelta(days=7), get=fake_get, post=self.post)
+        self.assertEqual(len(self.mapped), 1)
+        # thêm một điều cần kiểm -> mọi bài học cũ được gắn lại, không phải đọc lại nguồn
+        extra = {"topic": "giu_chan", "shorts": True, "stages": ("strategy",), "text": "Điều mới để thử."}
+        with mock.patch.dict(yt_craft.CLAIMS, {"dieu_moi": extra}):
+            yt_craft.update(self.con, CRAFT_CFG, NOW + timedelta(days=14), get=fake_get, post=self.post)
+        self.assertEqual(len(self.mapped), 2)
+        self.assertIn("dieu_moi: Điều mới để thử.", self.mapped[-1])
 
     def test_one_sunday(self):
         self.watched = []
@@ -405,7 +436,7 @@ class TelegramTest(Case):
 
 
 # ------------------------------------------------------------------ kênh đang lên
-RISING_CFG = {**CFG, "rising": {"region": "VN", "categories": [27], "queries": [{"q": "so sánh các nước", "lang": "vi"}],
+RISING_CFG = {**CFG, "rising": {"region": "VN", "categories": [28], "queries": [{"q": "so sánh các nước", "lang": "vi"}],
                                 "min_subs": 1000, "top": 3, "watch_per_week": 2}}
 
 
@@ -419,7 +450,10 @@ class RisingTest(Case):
         self.calls.append((endpoint, p.get("chart") or p.get("q") or p.get("id", "")[:20]))
         if endpoint == "videos" and p.get("chart") == "mostPopular":
             return {"items": [short("t1", "Việt Nam đứng thứ mấy về dân số?", 40, 500_000),
-                              short("t2", "Bài giảng dài", 1800, 900_000, ch="UClong", name="Dài")]}
+                              short("t2", "Bài giảng dài", 1800, 900_000, ch="UClong", name="Dài"),
+                              # chạy thật 29/11: video lan truyền lạc thị trường / lạc ngách lọt vào bảng
+                              short("t3", "Não funcionou o ranking do mundo", 15, 9_000_000, ch="UCpt", name="PT"),
+                              short("t4", "Samsung Galaxy S27 Ultra #noads", 10, 24_000_000, ch="UCphone", name="M")]}
         if endpoint == "search":
             return {"items": [{"id": {"videoId": "s1"}}]}
         if endpoint == "videos":
@@ -441,7 +475,8 @@ class RisingTest(Case):
         super().setUp()
         self.calls, self.old_subs = [], 200_000
         # quét kênh: 7 Shorts thường ~45 giây, 1 Short đột biến 22 giây có số trong tiêu đề
-        items = [short(f"n{k}", "chuyện thường ngày", 45, 10_000, pub=f"2026-11-{10 + k}T00:00:00Z") for k in range(7)]
+        items = [short(f"n{k}", "Dân số các nước châu Á", 45, 10_000, pub=f"2026-11-{10 + k}T00:00:00Z")
+                 for k in range(7)]
         items.append(short("n7", "Top 10 nước giàu nhất 2026", 22, 400_000, pub="2026-11-18T00:00:00Z"))
         self.scan_items = items
         orig = self.fake_get
@@ -468,7 +503,8 @@ class RisingTest(Case):
         self.assertEqual(top["best"]["id"], "n7")
         self.assertIn("ngắn hơn video thường (22 so với 45 giây)", top["why"])
         self.assertIn("tiêu đề có số 100% (video thường 0%)", top["why"])
-        self.assertEqual(set(data["panel"]), {"UCnew", "UCold"})         # video dài trong bảng xu hướng: bỏ kênh
+        # video dài, video tiếng Bồ Đào Nha, video điện thoại "#noads" trong bảng xu hướng: không vào danh sách theo dõi
+        self.assertEqual(set(data["panel"]), {"UCnew", "UCold"})
         self.assertEqual(data["hits"][0]["id"], "s1")                    # nhiều lượt xem / ngày nhất
         self.assertIn("mở bằng thứ hạng / kỷ lục", data["hits"][0]["watch"])
         self.assertTrue(any("Kênh đang lên ở thị trường Việt Nam" in x for x in lines))

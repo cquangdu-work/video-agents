@@ -21,6 +21,7 @@ còn lại ở điểm nào ĐO ĐƯỢC.
 """
 import argparse
 import logging
+import re
 import statistics
 import sys
 from datetime import datetime, timedelta, timezone
@@ -31,12 +32,20 @@ from . import learned as store
 
 log = logging.getLogger("rising")
 
-DEFAULTS = {"queries": [], "region": "", "categories": [27, 28], "rediscover_days": 14, "max_panel": 80,
+DEFAULTS = {"queries": [], "region": "", "categories": [28, 25], "rediscover_days": 14, "max_panel": 80,
             "max_age_months": 24, "min_subs": 1000, "max_subs": 500_000, "top": 5, "watch_per_week": 2,
             "panel_days": 90, "outlier_ratio": 3.0}
 CATEGORY = {27: "Giáo dục", 28: "Khoa học & Công nghệ", 25: "Tin tức", 22: "Mọi người & Blog"}
 SEARCH_CEILING = 6000          # như agent Học nghề: hạn mức chung hôm nay đã dùng quá mức này thì hoãn tìm kiếm
 MIN_FACTS = 3                  # số đo thị trường cần ít nhất chừng này video / kênh
+# Chạy thật 29/11: tìm "so sánh các nước" / "sự thật thú vị" ở Việt Nam ra toàn video giải trí lan truyền (điện thoại
+# Samsung "#noads", mẹo vặt, kênh tiếng Bồ Đào Nha) -> chỉ giữ Shorts / kênh ĐÚNG THỊ TRƯỜNG (chữ Việt có dấu | chữ Hàn)
+# và GẦN NGÁCH (số liệu, quốc gia, xếp hạng — như agent Học kênh lớn — cộng chuyện kiến thức / thế giới / lịch sử).
+# chỉ chữ RIÊNG tiếng Việt: bỏ cố ý à á ã é ó ú... (có cả trong tiếng Bồ Đào Nha / Pháp / Tây Ban Nha — "Não funcionou")
+VI_LETTERS = re.compile(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", re.I)
+TOPICAL = re.compile(big.NICHE.pattern + r"|sự thật|kiến thức|bạn có biết|thế giới|khoa học|lịch sử|địa lý|vì sao|"
+                     r"tại sao|지식|상식|세계|과학|역사|지리|\bfacts?\b|\bworld\b|history|science|geograph", re.I)
+MIN_MARKET, MIN_TOPICAL = 0.5, 0.3     # tỷ lệ Shorts của kênh phải đúng thị trường / gần ngách
 
 
 def _cfg(cfg: dict) -> dict:
@@ -137,6 +146,15 @@ def video_details(via: dict, get) -> list:
             continue
         out += [_video(v, via.get(v["id"], "tìm kiếm")) for v in res.get("items") or []]
     return out
+
+
+def in_market(title: str) -> bool:
+    """Tiêu đề viết bằng ngôn ngữ người xem của kênh (kênh Việt: chữ Việt có dấu; kênh Hàn: chữ Hàn)."""
+    return bool((big.HANGUL if lang.code() == "ko" else VI_LETTERS).search(str(title or "")))
+
+
+def topical(title: str) -> bool:
+    return bool(TOPICAL.search(str(title or "")))
 
 
 def per_day(v: dict, now: datetime) -> float:
@@ -313,7 +331,8 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None) -> list:
     if not found and data.get("search_ids"):           # kết quả tìm lần trước: đọc lại lượt xem (1 đơn vị)
         found = video_details(dict(data["search_ids"]), get)
     hits += [h for h in found if h["id"] not in {x["id"] for x in hits}]
-    shorts = [dict(h, per_day=round(per_day(h, now))) for h in hits if 0 < h["seconds"] <= 180]
+    shorts = [dict(h, per_day=round(per_day(h, now))) for h in hits
+              if 0 < h["seconds"] <= 180 and in_market(h["title"]) and topical(h["title"].replace(h["channel"], " "))]
     extra = {cid: (name, "YouTube đặt cạnh video của mình") for cid, name in yt_insights.neighbor_channels().items()}
     extra.update({ch["id"]: (ch["title"], "kênh lớn cùng ngách") for ch in big._data().get("channels") or []
                   if isinstance(ch, dict) and ch.get("id")})
@@ -326,19 +345,25 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None) -> list:
     ranked = rank(con, infos, c, now)           # tính tăng trưởng TRƯỚC khi ghi lần chụp hôm nay
     save_snapshots(con, infos, now)
     top = []
-    for ch in ranked[: c["top"]]:
+    for ch in ranked[: 3 * c["top"]]:          # quét dư: kênh lạc thị trường / lạc ngách bị bỏ (2 đơn vị mỗi kênh)
+        if len(top) >= c["top"]:
+            break
         try:
             scan = big.scan_channel(ch, c["outlier_ratio"], get, now)
         except Exception as exc:
             log.info("Kênh đang lên: quét %s lỗi: %s", ch["title"], exc)
-            scan = {}
+            continue
+        items = scan.get("items") or []
+        if not items or (sum(in_market(s["title"]) for s in items) < MIN_MARKET * len(items)
+                         or sum(topical(s["title"].replace(ch["title"], " ")) for s in items) < MIN_TOPICAL * len(items)):
+            log.info("Kênh đang lên: bỏ %s (lạc thị trường / lạc ngách)", ch["title"])
+            continue
         entry = {k: ch[k] for k in ("id", "title", "subs", "rate", "basis", "age_months")}
-        if scan:
-            best = (scan.get("outliers") or [None])[0]
-            entry.update(per_week=scan["per_week"], median_seconds=scan["median_seconds"],
-                         median_views=scan["median_views"], niche=scan["niche"], why=why_bits(contrast(scan)))
-            if best:
-                entry["best"] = {k: best[k] for k in ("id", "title", "views", "ratio", "seconds")}
+        best = (scan.get("outliers") or [None])[0]
+        entry.update(per_week=scan["per_week"], median_seconds=scan["median_seconds"],
+                     median_views=scan["median_views"], niche=scan["niche"], why=why_bits(contrast(scan)))
+        if best:
+            entry["best"] = {k: best[k] for k in ("id", "title", "views", "ratio", "seconds")}
         top.append(entry)
     # Gemini xem: Shorts chạy tốt nhất trong thị trường + video đột biến của kênh tăng nhanh nhất (chưa xem)
     watched = dict(data.get("watched") or {})

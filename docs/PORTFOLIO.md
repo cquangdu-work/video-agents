@@ -109,6 +109,21 @@ channels over RSS; a small model filters and summarises, and code re-checks ever
 against the original post (the model once flagged a TV co-viewing change as urgent). Neither changes any
 rule of the system on its own.
 
+**Learning the craft from many sources, gated by consensus** (`src/yt_craft.py`, `src/analysis/rising.py`).
+A weekly agent reads three layers: official (YouTube Help Center and How YouTube Works pages — stored as text and
+diffed sentence by sentence, so a policy change is summarised from the changed sentences only and escalated
+when it touches monetization; videos from YouTube's own creator channels), practitioner (Gemini watches
+creator-education videos at low resolution and one frame per 10 s — an 11-minute talk costs ~21.6k tokens —
+plus industry articles and same-market videos found by search) and market data (trending charts and top
+Shorts per country, weekly subscriber snapshots to find channels that are actually growing, and code-measured
+differences between a channel's breakout videos and its ordinary ones). The model only extracts lessons into a
+fixed schema; for articles, code must find the quoted sentence in the source or the lesson does not count.
+Each lesson can support or contradict a hand-written list of hypotheses; code counts *independent sources*
+(one channel repeating itself five times is one source), weighs official > data > experience > opinion,
+halves anything older than two years, and puts the channel's own numbers next to each claim. Only consensus
+that the channel's own data does not contradict becomes advice — and the advice text is pre-written, never
+model output. Strategy questions (posting time, cadence, long-form) go to the owner instead.
+
 **Learning from big channels without copying them** (`src/analysis/big_channels.py`). Weekly, the agent
 finds large channels in the niche (search by view count, then a code filter: ≥ 30% of recent Shorts titles
 must be about data/countries/rankings — the first live run surfaced a 48.8M-subscriber cooking channel
@@ -184,6 +199,7 @@ Posting API · Telegram Bot API · systemd · Oracle Cloud ARM64.
 | Channel growth | `src/community.py`, `src/growth.py`, `src/topics.py`, `tests/test_channel_agents.py` |
 | Platform analysis | `src/yt_insights.py`, `src/yt_news.py`, `tests/test_yt_agents.py` |
 | Learning from big channels | `src/analysis/big_channels.py`, `tests/test_big_channels.py` |
+| Learning the craft | `src/yt_craft.py`, `src/analysis/rising.py`, `tests/test_yt_craft.py` |
 | Facebook Reels | `src/publish/facebook.py`, `src/fb_insights.py`, `tests/test_facebook.py`, `tests/test_fb_agents.py` |
 | Audio | `src/audio/tts.py`, `src/audio/batch.py`, `src/audio/subtitles.py`, `src/audio/music.py` |
 | Rendering | `src/render/web.py`, `src/render/web_map.py`, `render-web/src/` |
