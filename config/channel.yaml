@@ -316,6 +316,58 @@ big_channels:
     - {q: "국가 비교", lang: ko}
     - {q: "나라별 순위", lang: ko}
 
+# ---------- Agent Học nghề YouTube (src/yt_craft.py) + Kênh đang lên (src/analysis/rising.py), lượt Phân tích Chủ nhật --
+# Ba lớp nguồn: CHÍNH THỨC (YouTube quy định / vận hành thế nào), THỰC CHIẾN (người làm YouTube chia sẻ gì), DỮ LIỆU (kênh
+# đang lên, Shorts đang chạy tốt). Code tổng hợp "bảng đồng thuận": chỉ điều nhiều nguồn độc lập cùng nói mới thành lời dặn.
+yt_craft:
+  watch_per_week: 5        # video Gemini xem mỗi tuần (video dài: tiếng + 1 khung/10 giây — đo 29/11: 11 phút ~21.600 token)
+  read_per_week: 4         # bài viết đọc mỗi tuần
+  max_age_months: 18       # video kinh nghiệm cũ hơn thì bỏ (YouTube đổi nhanh); nguồn > 24 tháng chỉ tính nửa trọng số
+  search_days: 28          # tìm video kinh nghiệm cùng thị trường mỗi 4 tuần (100 đơn vị quota mỗi từ khoá)
+  official_pages:          # đọc toàn văn; trang ĐỔI -> tóm tắt phần đổi; đổi về kiếm tiền / chính sách -> báo Du ngay
+    - {name: "Điều kiện YouTube Partner Program", url: "https://support.google.com/youtube/answer/72851?hl=en"}
+    - {name: "Chính sách kiếm tiền của kênh (nội dung không nguyên bản / dùng lại)",
+       url: "https://support.google.com/youtube/answer/1311392?hl=en"}
+    - {name: "Chính sách kiếm tiền từ Shorts", url: "https://support.google.com/youtube/answer/12504220?hl=en"}
+    - {name: "Gắn nhãn nội dung chỉnh sửa / tổng hợp (AI)", url: "https://support.google.com/youtube/answer/14328491?hl=en"}
+    - {name: "Bắt đầu làm Shorts", url: "https://support.google.com/youtube/answer/10059070?hl=en"}
+    - {name: "Khoảnh khắc giữ chân người xem", url: "https://support.google.com/youtube/answer/1715160?hl=en"}
+    - {name: "Mẹo tiêu đề và hình thu nhỏ", url: "https://support.google.com/youtube/answer/12340300?hl=en"}
+    - {name: "Mẹo tìm kiếm và khám phá", url: "https://support.google.com/youtube/answer/11914225?hl=en"}
+    - {name: "Chính sách spam (nội dung lặp lại)", url: "https://support.google.com/youtube/answer/2801973?hl=en"}
+    - {name: "YouTube đề xuất video thế nào", source: "How YouTube Works",
+       url: "https://www.youtube.com/intl/en_us/howyoutubeworks/recommendations/"}
+  official_channels:       # kênh CHÍNH THỨC của YouTube (RSS, không tốn quota): Gemini xem video mới về Shorts / đề xuất
+    - {name: "Creator Insider", id: UCGg-UqjRgzhYDPJMr-9HXCg}
+    - {name: "YouTube Creators", id: UCkRfArvrzheW2E7b6SVT7vQ}
+  practice_channels:       # người làm YouTube chia sẻ kinh nghiệm (RSS)
+    - {name: vidIQ, id: UCZLFu8bHbwtnIgWLg5UtINw}
+    - {name: Think Media, id: UCGxjDWAN1KwrkXYVi8CXtjQ}
+    - {name: Colin and Samir, id: UCamLstJyCa-t5gfZegxsFMw}
+    - {name: Film Booth, id: UCSQ6ebJE6MTrEAN_P-L-fuA}
+    - {name: Nick Nimmin, id: UCei6wyubYC1I1FwZ54LZFiA}
+    - {name: TubeBuddy, id: UCo33niDKpTpgwZ_dohqvylg}
+  practice_feeds:          # bài viết ngành (RSS; Reddit chặn IP của VM)
+    - {name: Tubefilter, url: "https://www.tubefilter.com/feed/"}
+    - {name: Search Engine Journal, url: "https://www.searchenginejournal.com/category/social-media/youtube/feed/"}
+    - {name: TubeBuddy blog, url: "https://www.tubebuddy.com/blog/rss"}
+  practice_queries:        # video kinh nghiệm làm YouTube CÙNG THỊ TRƯỜNG (code lọc video reup / làm video AI hàng loạt)
+    - {q: "kinh nghiệm làm youtube shorts", lang: vi, region: VN}
+    - {q: "thuật toán youtube shorts", lang: vi, region: VN}
+
+rising:
+  region: VN               # bảng xu hướng + tìm kiếm theo nước của người xem
+  categories: [27, 28]     # Giáo dục, Khoa học & Công nghệ (1 đơn vị mỗi danh mục)
+  rediscover_days: 14      # tìm Shorts nhiều lượt xem 30 ngày qua mỗi 2 tuần (100 đơn vị mỗi từ khoá)
+  queries:
+    - {q: "so sánh các nước", lang: vi}
+    - {q: "sự thật thú vị", lang: vi}
+  min_subs: 1000
+  max_subs: 500000         # kênh lớn hơn: agent Học kênh lớn lo
+  max_age_months: 24       # tuần đầu (chưa có lịch sử số đăng ký) chỉ xếp kênh mới lập
+  top: 5
+  watch_per_week: 2        # Shorts cho Gemini xem mỗi tuần (~2.700 token mỗi video)
+
 # ---------- Phân tích đối thủ (python -m src.analysis.competitors) ----------
 competitor_analysis:
   months_back: 6          # chỉ xét video 6 tháng gần đây

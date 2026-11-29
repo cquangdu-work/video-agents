@@ -1155,13 +1155,53 @@ def _handle_growth(con, text: str) -> bool:
     return True
 
 
+def _handle_craft(con, text: str, background: bool = True) -> bool:
+    """/hocnghe: agent Học nghề YouTube đã học gì (bảng đồng thuận, bài học mới, kênh đang lên).
+    /hocnghe them <link>: Du gửi video YouTube / bài viết muốn đội agent học — đọc ngay trong luồng nền (Gemini xem
+    video mất 10-60 giây, không chặn nút duyệt), sót thì lượt Chủ nhật đọc. Đứng TRƯỚC /hoc (dạy luật): "/hoc nghe"
+    gõ tách chữ cũng là lệnh này."""
+    from . import yt_craft
+    t = _fold(text)
+    if not (t.split()[0] == "/hocnghe" or t == "/hoc nghe" or t.startswith("/hoc nghe them ")):
+        return False
+    words = text.split()
+    rest = " ".join(words[1:] if t.split()[0] == "/hocnghe" else words[2:])     # bỏ "/hocnghe" hoặc "/hoc nghe"
+    if _fold(rest).split()[:1] in (["them"], ["add"]):
+        try:
+            n = yt_craft.queue_link(rest.split(maxsplit=1)[1] if len(rest.split()) > 1 else "")
+        except Exception as exc:
+            tg.send_message(f"⚠️ Chưa nhận được link: {exc}")
+            return True
+        tg.send_message(f"📚 Đã nhận ({n} link đang chờ). Đang xem / đọc — xong sẽ báo bài học rút được.")
+
+        def work():
+            c2 = db.connect()
+            try:
+                yt_craft.process_queue(c2)
+            except Exception as exc:
+                log.warning("Học nghề: đọc link Du gửi lỗi: %s", exc)
+                tg.send_message(f"⚠️ Chưa đọc được link ({str(exc)[:200]}) — lượt Chủ nhật sẽ thử lại.")
+            finally:
+                c2.close()
+        if background:
+            import threading
+            threading.Thread(target=work, daemon=True).start()
+        else:
+            work()
+        return True
+    from .analysis import rising
+    tg.send_long("\n".join([yt_craft.status_text(con)] + rising.status_lines()))
+    return True
+
+
 def _handle_message(con, msg: dict) -> None:
     if not _from_owner(msg.get("chat"), msg.get("from")):
         return
     text = (msg.get("text") or "").strip()
     if not text:
         return
-    if _handle_teaching(text) or _handle_growth(con, text) or _handle_style(con, text):
+    if (_handle_craft(con, text) or _handle_teaching(text) or _handle_growth(con, text)
+            or _handle_style(con, text)):
         return
     if _fold(text).split()[0] == "/facebook":
         _connect_facebook(con, msg, text)

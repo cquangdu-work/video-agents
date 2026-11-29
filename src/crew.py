@@ -1317,6 +1317,8 @@ Yêu cầu:
         description += metadata_block()
         from .analysis.big_channels import metadata_block as big_titles   # tiêu đề đột biến của kênh lớn
         description += big_titles()
+        from .yt_craft import metadata_block as craft_advice     # điều nhiều nguồn cùng nói (agent Học nghề)
+        description += craft_advice()
     except Exception as exc:
         log.warning("Không đọc được từ khoá tìm kiếm / sổ tay kênh lớn đã học: %s", exc)
     if feedback:

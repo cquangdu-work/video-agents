@@ -77,6 +77,45 @@ def send_message(text: str, buttons: list = None, as_html: bool = False,
     return res["message_id"] if res else None
 
 
+def split_text(text: str, limit: int = MESSAGE_MAX - 96) -> list:
+    """Cắt tin dài thành nhiều tin ở chỗ xuống dòng (ưu tiên dòng trống — ranh giới giữa hai mục báo cáo). Dòng nào
+    tự nó dài quá thì cắt cứng."""
+    parts, cur = [], ""
+    for para in str(text or "").split("\n\n"):
+        block = para if not cur else "\n\n" + para
+        if len(cur) + len(block) <= limit:
+            cur += block
+            continue
+        if cur:
+            parts.append(cur)
+            cur = ""
+        for line in para.split("\n"):
+            piece = line if not cur else "\n" + line
+            if len(cur) + len(piece) <= limit:
+                cur += piece
+                continue
+            if cur:
+                parts.append(cur)
+            while len(line) > limit:
+                parts.append(line[:limit])
+                line = line[limit:]
+            cur = line
+    if cur.strip():
+        parts.append(cur)
+    return parts or [""]
+
+
+def send_long(text: str):
+    """Gửi tin có thể dài hơn giới hạn Telegram (báo cáo tuần ~7.000 ký tự, đo 29/11/2026 — trước đó phần cuối bị
+    cắt mất). Trả message_id tin cuối, hoặc None nếu có tin không gửi được."""
+    last = None
+    for part in split_text(text):
+        last = send_message(part)
+        if not last:
+            return None
+    return last
+
+
 def _send_file(method: str, field: str, path: Path, caption: str, buttons: list, **extra):
     if not chat_id():
         log.warning("Thiếu TELEGRAM_CHAT_ID — không gửi được")

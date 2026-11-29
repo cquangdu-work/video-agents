@@ -165,7 +165,8 @@ def scan_channel(ch: dict, ratio: float, get=None, now: datetime = None) -> dict
             "niche": round(sum(1 for s in shorts
                                if NICHE.search(s["title"].replace(ch["title"], " "))) / len(shorts), 2),
             "korean": round(sum(1 for s in shorts if HANGUL.search(s["title"])) / len(shorts), 2),
-            "outliers": sorted(outliers, key=lambda o: -o["ratio"])}
+            "outliers": sorted(outliers, key=lambda o: -o["ratio"]),
+            "items": shorts}           # mọi Shorts đã quét: agent Kênh đang lên so video đột biến với video thường
 
 
 # ------------------------------------------------------------- 3. xem video đột biến

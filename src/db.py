@@ -146,6 +146,46 @@ CREATE TABLE IF NOT EXISTS yt_news (   -- tin chính thức của YouTube đã �
     action    TEXT,
     seen_at   TEXT
 );
+CREATE TABLE IF NOT EXISTS craft_sources (   -- nguồn agent Học nghề YouTube đã đọc / xem (src/yt_craft.py)
+    id           TEXT PRIMARY KEY,   -- link trang / bài, hoặc "yt:<id video>"
+    layer        TEXT,               -- chinh_thuc | thuc_chien
+    kind         TEXT,               -- page | article | video
+    source       TEXT,               -- tên nguồn (kênh / trang) — đơn vị đếm "nguồn độc lập"
+    title        TEXT,
+    link         TEXT,
+    published    TEXT,
+    content_hash TEXT,               -- trang chính thức: mã băm bản chữ lần đọc gần nhất
+    content      TEXT,               -- trang chính thức: bản chữ, để so câu thêm / bớt khi trang đổi
+    status       TEXT,
+    read_at      TEXT,
+    changed_at   TEXT
+);
+CREATE TABLE IF NOT EXISTS craft_lessons (   -- bài học rút từ các nguồn đó (model trích, code ép khuôn)
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id   TEXT,
+    layer       TEXT,
+    source      TEXT,
+    kind        TEXT,
+    topic       TEXT,                -- yt_craft.TOPICS
+    claim       TEXT,                -- câu tiếng Việt
+    quote       TEXT,                -- câu nguyên văn làm căn cứ
+    evidence    TEXT,                -- chinh_thuc | so_lieu | kinh_nghiem | y_kien
+    shorts      INTEGER,             -- 1 = áp dụng cho Shorts
+    verified    INTEGER,             -- 1/0 = tìm thấy / không thấy câu nguyên văn trong bài; NULL = video
+    supports    TEXT,                -- JSON: mã các điều trong yt_craft.CLAIMS nguồn ủng hộ
+    contradicts TEXT,                -- JSON: mã các điều nguồn nói ngược
+    published   TEXT,
+    at          TEXT
+);
+CREATE TABLE IF NOT EXISTS channel_snapshots (   -- số đăng ký kênh khác, chụp mỗi tuần (src/analysis/rising.py)
+    channel_id TEXT,
+    day        TEXT,
+    title      TEXT,
+    subs       INTEGER,
+    views      INTEGER,
+    videos     INTEGER,
+    PRIMARY KEY (channel_id, day)
+);
 CREATE TABLE IF NOT EXISTS state (   -- ô nhớ nhỏ: vị trí đọc Telegram, v.v.
     key   TEXT PRIMARY KEY,
     value TEXT

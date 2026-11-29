@@ -20,6 +20,9 @@ Việc nó làm:
      tìm ra kênh, mỗi video được đẩy bao lâu; agent Tin YouTube (src/yt_news.py): YouTube vừa đổi gì.
   9. Agent Học kênh lớn (src/analysis/big_channels.py): video đột biến của kênh lớn cùng ngách được làm
      thế nào (Gemini xem video) -> sổ tay cấu trúc cho Biên kịch / Đăng bài; cổng chống chép tiêu đề.
+ 10. Agent Học nghề YouTube (src/yt_craft.py) + Kênh đang lên (src/analysis/rising.py): YouTube quy định /
+     vận hành thế nào (trang chính thức), người làm YouTube chia sẻ gì, kênh nào đang lên và vì sao -> bảng
+     đồng thuận; chỉ điều nhiều nguồn độc lập cùng nói mới thành lời dặn agent.
 
 Thành thật về thống kê: vài video đầu KHÔNG đủ để kết luận gì. Vì vậy có ngưỡng tối
 thiểu, mỗi tuần chỉ nhích trọng số 0.1, và báo cáo luôn ghi dựa trên bao nhiêu video.
@@ -409,9 +412,10 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
         except Exception as exc:
             log.warning("LLM rút bài học lỗi: %s", exc)
 
-    from .. import community, fb_insights, growth, ig_insights, learning, style, topics, yt_insights, yt_news
-    from . import big_channels
+    from .. import community, fb_insights, growth, ig_insights, learning, style, topics, yt_craft, yt_insights, yt_news
+    from . import big_channels, rising
     style_notes, growth_lines, insight_lines, big_lines, fb_lines = [], [], [], [], []
+    rising_lines, craft_lines = [], []
     if not dry_run:
         from ..publish import youtube
         try:
@@ -437,6 +441,17 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
             big_lines = big_channels.update(con, cfg, now)
         except Exception as exc:
             log.warning("Agent Học kênh lớn lỗi: %s", exc)
+        try:
+            # AGENT KÊNH ĐANG LÊN: kênh tăng người đăng ký nhanh, Shorts đang chạy tốt và chúng khác ở đâu (đo được)
+            rising_lines = rising.update(con, cfg, now)
+        except Exception as exc:
+            log.warning("Agent Kênh đang lên lỗi: %s", exc)
+        try:
+            # AGENT HỌC NGHỀ YOUTUBE: trang chính thức + kinh nghiệm người làm YouTube -> bảng đồng thuận (đọc số đo
+            # thị trường của agent Kênh đang lên nên chạy SAU nó)
+            craft_lines = yt_craft.update(con, cfg, now)
+        except Exception as exc:
+            log.warning("Agent Học nghề YouTube lỗi: %s", exc)
         try:
             # AGENT FACEBOOK (src/fb_insights.py): số liệu Reels + Trang, sở thích người xem Facebook,
             # thử giờ đăng. Chưa kết nối Trang thì không làm gì.
@@ -474,12 +489,16 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
     else:
         insight_lines = yt_insights.report_lines(yt_insights._data().get("latest") or {})
         big_lines = big_channels.report_lines(big_channels._data(), [], [])
+        rising_lines = rising.report_lines(rising._data())
+        craft_lines = yt_craft.report_lines(con, yt_craft._data())
         fb_lines = fb_insights.report_lines(fb_insights._data().get("latest") or {})             + ig_insights.report_lines(ig_insights._data().get("latest") or {})
 
     report =format_report(rows, len(videos), source, weight_notes, insights)
     for part, what in ((lambda: growth_lines, "tăng trưởng"),
                        (lambda: insight_lines, "hiểu YouTube"),
                        (lambda: big_lines, "học kênh lớn"),
+                       (lambda: rising_lines, "kênh đang lên"),
+                       (lambda: craft_lines, "học nghề YouTube"),
                        (lambda: fb_lines, "Facebook"),
                        (lambda: yt_news.report_lines(con, now), "tin YouTube"),
                        (lambda: learning.weekly_lines(con, now), "tự học"),
@@ -510,7 +529,7 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
         data["history"] = history[-12:]
         learned_mod.save_learned(data)
 
-    if not (use_telegram and tg.send_message(report)):
+    if not (use_telegram and tg.send_long(report)):      # báo cáo dài hơn một tin Telegram: chia nhiều tin
         print(report)
     return report
 

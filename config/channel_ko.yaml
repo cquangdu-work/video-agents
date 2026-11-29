@@ -278,6 +278,57 @@ big_channels:
     - {q: "통계로 보는", lang: ko}
     - {q: "지도로 보는 세계", lang: ko}
 
+# Agent Học nghề YouTube + Kênh đang lên (giải thích ở config/channel.yaml). Nguồn chính thức + kênh dạy làm YouTube tiếng
+# Anh dùng chung với kênh Việt; video kinh nghiệm cùng thị trường + kênh đang lên theo Hàn Quốc.
+yt_craft:
+  watch_per_week: 5
+  read_per_week: 4
+  max_age_months: 18
+  search_days: 28
+  official_pages:
+    - {name: "Điều kiện YouTube Partner Program", url: "https://support.google.com/youtube/answer/72851?hl=en"}
+    - {name: "Chính sách kiếm tiền của kênh (nội dung không nguyên bản / dùng lại)",
+       url: "https://support.google.com/youtube/answer/1311392?hl=en"}
+    - {name: "Chính sách kiếm tiền từ Shorts", url: "https://support.google.com/youtube/answer/12504220?hl=en"}
+    - {name: "Gắn nhãn nội dung chỉnh sửa / tổng hợp (AI)", url: "https://support.google.com/youtube/answer/14328491?hl=en"}
+    - {name: "Bắt đầu làm Shorts", url: "https://support.google.com/youtube/answer/10059070?hl=en"}
+    - {name: "Khoảnh khắc giữ chân người xem", url: "https://support.google.com/youtube/answer/1715160?hl=en"}
+    - {name: "Mẹo tiêu đề và hình thu nhỏ", url: "https://support.google.com/youtube/answer/12340300?hl=en"}
+    - {name: "Mẹo tìm kiếm và khám phá", url: "https://support.google.com/youtube/answer/11914225?hl=en"}
+    - {name: "Chính sách spam (nội dung lặp lại)", url: "https://support.google.com/youtube/answer/2801973?hl=en"}
+    - {name: "YouTube đề xuất video thế nào", source: "How YouTube Works",
+       url: "https://www.youtube.com/intl/en_us/howyoutubeworks/recommendations/"}
+  official_channels:
+    - {name: "Creator Insider", id: UCGg-UqjRgzhYDPJMr-9HXCg}
+    - {name: "YouTube Creators", id: UCkRfArvrzheW2E7b6SVT7vQ}
+  practice_channels:
+    - {name: vidIQ, id: UCZLFu8bHbwtnIgWLg5UtINw}
+    - {name: Think Media, id: UCGxjDWAN1KwrkXYVi8CXtjQ}
+    - {name: Colin and Samir, id: UCamLstJyCa-t5gfZegxsFMw}
+    - {name: Film Booth, id: UCSQ6ebJE6MTrEAN_P-L-fuA}
+    - {name: Nick Nimmin, id: UCei6wyubYC1I1FwZ54LZFiA}
+    - {name: TubeBuddy, id: UCo33niDKpTpgwZ_dohqvylg}
+  practice_feeds:
+    - {name: Tubefilter, url: "https://www.tubefilter.com/feed/"}
+    - {name: Search Engine Journal, url: "https://www.searchenginejournal.com/category/social-media/youtube/feed/"}
+    - {name: TubeBuddy blog, url: "https://www.tubebuddy.com/blog/rss"}
+  practice_queries:        # video kinh nghiệm làm YouTube ở Hàn (thử 29/11: có video "100일 동안 매일 쇼츠" kèm số thật)
+    - {q: "유튜브 쇼츠 알고리즘", lang: ko, region: KR}
+    - {q: "유튜브 쇼츠 조회수", lang: ko, region: KR}
+
+rising:
+  region: KR
+  categories: [27, 28]
+  rediscover_days: 14
+  queries:
+    - {q: "나라별 비교", lang: ko}
+    - {q: "지식 쇼츠", lang: ko}
+  min_subs: 1000
+  max_subs: 500000
+  max_age_months: 24
+  top: 5
+  watch_per_week: 2
+
 competitor_analysis:
   months_back: 6
   min_subs: 3000

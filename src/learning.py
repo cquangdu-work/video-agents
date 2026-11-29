@@ -204,9 +204,10 @@ def mistakes_block(con, now: datetime = None, stages=WRITER_STAGES, who: str = "
 def producer_lessons(con) -> str:
     """Bài học cho agent Sản xuất (dịch kịch bản thành cảnh): lỗi spec / Kiểm định hay mắc + loại cảnh
     nào người xem đã cho thấy giữ chân tốt hay đuổi người xem (src/style.py)."""
-    from . import style
+    from . import style, yt_craft
     return (_safe(lambda: mistakes_block(con, stages=PRODUCER_STAGES, who="SẢN XUẤT"), "", "bài học Sản xuất")
-            + _safe(style.production_block, "", "điều người xem cho thấy về loại cảnh"))
+            + _safe(style.production_block, "", "điều người xem cho thấy về loại cảnh")
+            + _safe(yt_craft.producer_block, "", "kinh nghiệm nghề YouTube"))
 
 
 # ------------------------------------------------------------------------------ 2. học từ Du
@@ -471,10 +472,12 @@ def exemplar_block(con, idea: dict, cfg: dict) -> str:
 
 def writer_lessons(con, idea: dict, cfg: dict) -> str:
     """Toàn bộ "bài học" đưa cho Biên kịch trước khi viết một ý tưởng (phần nào lỗi thì bỏ phần đó)."""
+    from . import yt_craft
     from .analysis import big_channels
     parts = [("lỗi hay mắc", lambda: mistakes_block(con)), ("luật Du", lambda: du_block(con)),
              ("sở thích người xem", viewer_block), ("kịch bản mẫu", lambda: exemplar_block(con, idea, cfg)),
-             ("sổ tay kênh lớn", big_channels.writer_block)]
+             ("sổ tay kênh lớn", big_channels.writer_block),
+             ("kinh nghiệm nghề YouTube", yt_craft.writer_block)]       # agent Học nghề: điều nhiều nguồn cùng nói
     return "".join(_safe(fn, "", what) for what, fn in parts)
 
 
