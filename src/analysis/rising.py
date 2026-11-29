@@ -68,6 +68,12 @@ def _save(data: dict) -> None:
     store.save_learned(d)
 
 
+def scrub(exc) -> str:
+    """Lời báo lỗi của requests chứa địa chỉ gọi kèm ?key=<YOUTUBE_API_KEY> — che trước khi ghi log."""
+    from ..yt_craft import scrub as _scrub
+    return _scrub(exc)
+
+
 def _vn(n) -> str:
     """Số trong báo cáo (tiếng Việt cho Du ở cả hai kênh): 1.234 · 1,2 triệu."""
     if isinstance(n, (int, float)) and n >= 1_000_000:
@@ -101,7 +107,7 @@ def trending(c: dict, get) -> list:
             res = get("videos", chart="mostPopular", regionCode=c["region"], videoCategoryId=str(cat),
                       maxResults=50, part="snippet,statistics,contentDetails")
         except Exception as exc:
-            log.info("Kênh đang lên: bảng xu hướng %s/%s lỗi: %s", c["region"], cat, str(exc)[:120])
+            log.info("Kênh đang lên: bảng xu hướng %s/%s lỗi: %s", c["region"], cat, scrub(exc))
             continue
         out += [_video(v, f"xu hướng {CATEGORY.get(cat, cat)}") for v in res.get("items") or []]
     return out
@@ -125,7 +131,7 @@ def search_hits(c: dict, now: datetime, get) -> list:
         try:
             res = get("search", **params)             # big._get tự ghi 100 đơn vị vào bộ đếm hạn mức chung
         except Exception as exc:
-            log.warning("Kênh đang lên: tìm '%s' lỗi: %s", q["q"], exc)
+            log.warning("Kênh đang lên: tìm '%s' lỗi: %s", q["q"], scrub(exc))
             continue
         for it in res.get("items") or []:
             vid = (it.get("id") or {}).get("videoId")
@@ -142,7 +148,7 @@ def video_details(via: dict, get) -> list:
         try:
             res = get("videos", id=",".join(ids[i:i + 50]), part="snippet,statistics,contentDetails")
         except Exception as exc:
-            log.warning("Kênh đang lên: đọc số liệu video lỗi: %s", exc)
+            log.warning("Kênh đang lên: đọc số liệu video lỗi: %s", scrub(exc))
             continue
         out += [_video(v, via.get(v["id"], "tìm kiếm")) for v in res.get("items") or []]
     return out
@@ -340,7 +346,7 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None) -> list:
     try:
         infos = channel_stats(list(data["panel"]), get)
     except Exception as exc:
-        log.warning("Kênh đang lên: không đọc được số đăng ký: %s", exc)
+        log.warning("Kênh đang lên: không đọc được số đăng ký: %s", scrub(exc))
         infos = []
     ranked = rank(con, infos, c, now)           # tính tăng trưởng TRƯỚC khi ghi lần chụp hôm nay
     save_snapshots(con, infos, now)
@@ -351,7 +357,7 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None) -> list:
         try:
             scan = big.scan_channel(ch, c["outlier_ratio"], get, now)
         except Exception as exc:
-            log.info("Kênh đang lên: quét %s lỗi: %s", ch["title"], exc)
+            log.info("Kênh đang lên: quét %s lỗi: %s", ch["title"], scrub(exc))
             continue
         items = scan.get("items") or []
         if not items or (sum(in_market(s["title"]) for s in items) < MIN_MARKET * len(items)

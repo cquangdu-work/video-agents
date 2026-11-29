@@ -55,6 +55,12 @@ DEFAULTS = {"min_subs": 300_000, "max_channels": 12, "rediscover_days": 28, "out
             "watch_per_week": 4, "months_back": 6, "queries": [], "seed_channels": []}
 
 
+def scrub(exc) -> str:
+    """Lời báo lỗi chứa địa chỉ gọi kèm ?key=… (YouTube Data API, Gemini) — che trước khi ghi log (29/11/2026)."""
+    from ..yt_craft import scrub as _scrub
+    return _scrub(exc)
+
+
 def _cfg(cfg: dict) -> dict:
     return {**DEFAULTS, **((cfg or {}).get("big_channels") or {})}
 
@@ -115,7 +121,7 @@ def discover(cfg: dict, now: datetime = None, get=None) -> list:
             res = get("search", q=q["q"], part="snippet", type="video", videoDuration="short", order="viewCount",
                       publishedAfter=after, maxResults=25, relevanceLanguage=q.get("lang", "en"))
         except Exception as exc:
-            log.warning("Tìm '%s' lỗi: %s", q["q"], exc)
+            log.warning("Tìm '%s' lỗi: %s", q["q"], scrub(exc))
             continue
         for it in res.get("items", []):
             cid = it["snippet"]["channelId"]
@@ -195,7 +201,6 @@ def watch(video_id: str, seconds: int, post=None) -> dict:
         r.raise_for_status()
         d = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
     except Exception as exc:
-        from ..yt_craft import scrub                 # lời báo lỗi chứa địa chỉ gọi kèm khoá API
         log.info("Không xem được video %s: %s", video_id, scrub(exc))
         return {}
     if isinstance(d, list):
@@ -302,7 +307,7 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None) -> list:
         try:
             s = scan_channel(ch, c["outlier_ratio"], get, now)
         except Exception as exc:
-            log.warning("Quét kênh %s lỗi: %s", ch.get("title"), exc)
+            log.warning("Quét kênh %s lỗi: %s", ch.get("title"), scrub(exc))
             continue
         if not s:
             continue
