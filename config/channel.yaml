@@ -320,7 +320,7 @@ big_channels:
 # Ba lớp nguồn: CHÍNH THỨC (YouTube quy định / vận hành thế nào), THỰC CHIẾN (người làm YouTube chia sẻ gì), DỮ LIỆU (kênh
 # đang lên, Shorts đang chạy tốt). Code tổng hợp "bảng đồng thuận": chỉ điều nhiều nguồn độc lập cùng nói mới thành lời dặn.
 yt_craft:
-  watch_per_week: 5        # video Gemini xem mỗi tuần (video dài: tiếng + 1 khung/10 giây — đo 29/11: 11 phút ~21.600 token)
+  watch_per_week: 10       # video Gemini xem mỗi tuần: ≤ 2 chính thức, ≤ 2 cùng thị trường, còn lại kênh dạy làm YouTube (11 phút ~21.600 token)
   read_per_week: 4         # bài viết đọc mỗi tuần
   max_age_months: 18       # video kinh nghiệm cũ hơn thì bỏ (YouTube đổi nhanh); nguồn > 24 tháng chỉ tính nửa trọng số
   search_days: 28          # tìm video kinh nghiệm cùng thị trường mỗi 4 tuần (100 đơn vị quota mỗi từ khoá)

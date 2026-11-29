@@ -374,6 +374,33 @@ class WeeklyRunTest(Case):
                         get=fake_get, post=down, search=fake_search)
         self.assertEqual(len(calls), 3 * 2)                # 3 nguồn × (lần đầu + thử lại) rồi dừng
 
+    def test_search_by_relevance_without_news_or_other_platforms(self):
+        seen = []
+
+        def get_json(**p):
+            seen.append(p)
+            return {"items": [
+                {"id": {"videoId": "a" * 11}, "snippet": {"channelTitle": "VTC NEWS", "title": "Làng Youtube triệu đô"}},
+                {"id": {"videoId": "b" * 11}, "snippet": {"channelTitle": "Truyền Hữu",
+                                                          "title": "Hướng Dẫn Bật Kiếm Tiền Trang Cá Nhân Facebook"}},
+                {"id": {"videoId": "c" * 11}, "snippet": {"channelTitle": "Làm Youtube",
+                                                          "title": "YouTube không đề xuất video của bạn"}}]}
+        out = yt_craft.search_practice(CRAFT_CFG["yt_craft"], NOW, get_json=get_json)
+        self.assertEqual([o["source"] for o in out], ["Làm Youtube"])
+        self.assertEqual((seen[0]["order"], seen[0]["regionCode"]), ("relevance", "VN"))
+
+    def test_useless_lessons_hidden_from_report(self):
+        def post(url, params=None, json=None, timeout=None):
+            text = json["contents"][0]["parts"][-1]["text"]
+            if "BÀI HỌC:\n" in text:
+                return Resp({"map": [{"i": 1, "useful": False}, {"i": 2, "useful": True}]})
+            return Resp({"lessons": [lesson("kiem_tien", "Nhiều người vẫn sẵn sàng mua vé sự kiện trực tiếp giá cao."),
+                                     lesson("mo_dau", "Ba giây đầu của Shorts phải cho người xem lý do ở lại.")]})
+        yt_craft.read_item(self.con, yt_craft.link_item("https://youtu.be/abcdefghijk"), post=post)
+        yt_craft.map_lessons(self.con, post)
+        self.assertEqual([g["claim"] for g in yt_craft.new_lessons(self.con)],
+                         ["Ba giây đầu của Shorts phải cho người xem lý do ở lại."])
+
     def test_search_respects_shared_quota(self):
         from src.publish import yt_quota
         yt_quota.spend("upload", 4, now=NOW)                     # hôm nay đã tải 4 video = 6.400 đơn vị

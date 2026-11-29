@@ -139,6 +139,9 @@ RELEVANT = re.compile(r"youtube|shorts?\b|algorithm|recommend|retention|\bhooks?
 SKIP = re.compile(r"\breup\b|re-?up|share key|bán content|\bveo ?\d|\bsora\b|\bgrok\b|google flow|faceless ai|"
                   r"tạo (video|phim) (ngắn )?(bằng )?ai|phim ngắn ai|ai video generator|livestream|live stream|"
                   r"먹방|쇼핑 ?쇼츠|camera|microphone|lighting|gear|giveaway|podcast clip", re.I)
+NEWS_CHANNEL = re.compile(r"\bnews\b|tin tức|\bvtv|\bvtc\b|thời sự|báo |뉴스|\bmbc\b|\bkbs\b|\bsbs\b|\bytn\b|\bjtbc\b",
+                          re.I)     # đài / báo: kể chuyện người làm YouTube, không phải người làm YouTube chia sẻ
+SKIP_EXTRA = re.compile(r"facebook|tiktok|instagram", re.I)   # tìm video YOUTUBE: bỏ video dạy nền tảng khác
 MISSING = re.compile(r"can.t be found|isn.t available|page not found|không tìm thấy trang", re.I)
 URL_RE = re.compile(r"https?://\S+")
 YT_ID = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/)([\w-]{11})")
@@ -268,7 +271,9 @@ def search_practice(c: dict, now: datetime, get_json=None) -> list:
     out = []
     for q in queries:
         yt_quota.spend("search", now=now)
-        params = {"q": q["q"], "part": "snippet", "type": "video", "order": "viewCount", "publishedAfter": after,
+        # xếp theo ĐỘ LIÊN QUAN, không theo lượt xem (29/11: xếp theo lượt xem ra phóng sự "Làng Youtube triệu đô" của
+        # VTC News và video kiếm tiền Facebook — nhiều lượt xem nhưng không dạy gì về cách làm)
+        params = {"q": q["q"], "part": "snippet", "type": "video", "order": "relevance", "publishedAfter": after,
                   "maxResults": 15, "relevanceLanguage": q.get("lang", "vi"), "videoDuration": "medium",
                   "key": os.getenv("YOUTUBE_API_KEY")}
         if q.get("region"):
@@ -276,16 +281,19 @@ def search_practice(c: dict, now: datetime, get_json=None) -> list:
         try:
             res = get_json(**params)
         except Exception as exc:
-            log.warning("Học nghề: tìm '%s' lỗi: %s", q["q"], exc)
+            log.warning("Học nghề: tìm '%s' lỗi: %s", q["q"], scrub(exc))
             continue
         for rank, it in enumerate(res.get("items") or []):
             vid = (it.get("id") or {}).get("videoId")
             sn = it.get("snippet") or {}
-            if vid:
+            title = _unescape(sn.get("title", ""))
+            if SKIP_EXTRA.search(title) and not re.search(r"youtube|유튜브|shorts|쇼츠", title, re.I):
+                continue
+            if vid and not NEWS_CHANNEL.search(_unescape(sn.get("channelTitle", ""))):
                 out.append({"id": f"yt:{vid}", "video_id": vid, "layer": "thuc_chien", "kind": "video",
                             "source": _unescape(sn.get("channelTitle", "?")), "title": _unescape(sn.get("title", "")),
                             "link": f"https://www.youtube.com/watch?v={vid}", "published": sn.get("publishedAt", ""),
-                            "views": 1000 - rank, "local": True,     # thứ tự kết quả (đã xếp theo lượt xem)
+                            "views": 1000 - rank, "local": True,     # thứ tự kết quả tìm kiếm
                             "summary": _unescape(sn.get("description", ""))[:300]})
     return out
 
@@ -343,9 +351,12 @@ MAP_BATCH = 40
 
 
 def map_prompt(listing: str) -> str:
-    return f"""Dưới đây là các bài học về cách làm YouTube (đánh số) và DANH SÁCH ĐIỀU CẦN KIỂM (có mã).
-Với TỪNG bài học, cho biết nó ỦNG HỘ RÕ RÀNG hoặc NÓI NGƯỢC RÕ RÀNG điều nào trong danh sách. Bài học chỉ cùng chủ đề
-mà không khẳng định cùng ý (hoặc ý ngược lại) thì để trống. Đa số bài học không khớp điều nào — đừng cố gắn.
+    return f"""Kênh: {profile()}.
+Dưới đây là các bài học về cách làm YouTube (đánh số) và DANH SÁCH ĐIỀU CẦN KIỂM (có mã). Với TỪNG bài học:
+- "supports" / "contradicts": mã các điều trong danh sách mà bài học ỦNG HỘ RÕ RÀNG / NÓI NGƯỢC RÕ RÀNG. Bài học chỉ
+  cùng chủ đề mà không khẳng định cùng ý (hoặc ý ngược lại) thì để trống. Đa số bài học không khớp điều nào — đừng cố gắn.
+- "useful": true nếu bài học giúp KÊNH TRÊN làm video / phát triển kênh / hiểu luật YouTube tốt hơn; false nếu nói về
+  chuyện khác (vé sự kiện, nền tảng khác, kênh vlog đời sống, tính năng không dùng tới...).
 
 DANH SÁCH ĐIỀU CẦN KIỂM:
 {_claims_listing()}
@@ -353,7 +364,7 @@ DANH SÁCH ĐIỀU CẦN KIỂM:
 BÀI HỌC:
 {listing}
 
-Trả JSON: {{"map": [{{"i": 1, "supports": ["<mã>"], "contradicts": []}}, ...]}}"""
+Trả JSON: {{"map": [{{"i": 1, "supports": ["<mã>"], "contradicts": [], "useful": true}}, ...]}}"""
 
 
 def claims_signature() -> str:
@@ -387,11 +398,11 @@ def map_lessons(con, post=None) -> int:
                 sup = list(dict.fromkeys(x for x in d.get("supports") or [] if isinstance(x, str) and x in CLAIMS))
                 ag = list(dict.fromkeys(x for x in d.get("contradicts") or []
                                         if isinstance(x, str) and x in CLAIMS and x not in sup))
-                got[k] = (sup, ag)
+                got[k] = (sup, ag, 0 if d.get("useful") is False else 1)
         for k, r in enumerate(batch):
-            sup, ag = got.get(k, ([], []))
-            con.execute("UPDATE craft_lessons SET supports = ?, contradicts = ?, mapped = 1 WHERE id = ?",
-                        (json.dumps(sup), json.dumps(ag), r["id"]))
+            sup, ag, useful = got.get(k, ([], [], 1))
+            con.execute("UPDATE craft_lessons SET supports = ?, contradicts = ?, useful = ?, mapped = 1 WHERE id = ?",
+                        (json.dumps(sup), json.dumps(ag), useful, r["id"]))
         con.commit()
         done += len(batch)
     return done
@@ -407,19 +418,22 @@ def gemini(parts: list, video: bool = False, post=None, timeout: int = 300):
     if video:
         conf["mediaResolution"] = "MEDIA_RESOLUTION_LOW"
     body = {"contents": [{"parts": parts}], "generationConfig": conf}
-    for attempt in range(2):
+    # quá tải (503) hay gặp vào tối Chủ nhật giờ Hàn (29/11: 3-4 lần mỗi lượt) -> chờ 20 rồi 60 giây; hết hạn mức (429)
+    # thì thôi ngay, chờ cũng vô ích
+    for attempt, wait in enumerate((20, 60, None)):
         try:
             r = post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                      params={"key": os.getenv("GEMINI_API_KEY")}, json=body, timeout=timeout)
-            if getattr(r, "status_code", 200) in (429, 500, 503) and attempt == 0:
-                time.sleep(20)
+            if getattr(r, "status_code", 200) in (500, 503) and wait:
+                log.info("Học nghề: Gemini quá tải (%s) — chờ %s giây", r.status_code, wait)
+                time.sleep(wait)
                 continue
             r.raise_for_status()
             texts = [p["text"] for p in r.json()["candidates"][0]["content"]["parts"] if p.get("text")]
             return json.loads(texts[0])
         except Exception as exc:
             log.info("Học nghề: Gemini lỗi (%s)", scrub(exc))
-            if attempt == 0 and "429" not in str(exc):
+            if attempt == 0 and "429" not in str(exc):       # trả sai khuôn / lỗi mạng: thử lại một lần
                 continue
             return None
     return None
@@ -856,7 +870,8 @@ def metadata_block(data: dict = None) -> str:
 def new_lessons(con, since: str = "", n: int = 5, unmatched: bool = False, diverse: bool = False) -> list:
     """Bài học đáng kể nhất (nặng nhất, mới nhất), gộp các câu gần giống nhau (đếm số nguồn cùng nói)."""
     from .utils import similarity
-    rows = con.execute("SELECT * FROM craft_lessons WHERE at >= ? ORDER BY id DESC LIMIT 400", (since,)).fetchall()
+    rows = con.execute("SELECT * FROM craft_lessons WHERE at >= ? AND COALESCE(useful, 1) = 1 ORDER BY id DESC"
+                       " LIMIT 400", (since,)).fetchall()
     groups = []
     for r in sorted(rows, key=lambda r: -lesson_weight(r)):
         if not lesson_weight(r) or (unmatched and (json.loads(r["supports"] or "[]")

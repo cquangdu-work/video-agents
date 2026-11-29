@@ -281,7 +281,7 @@ big_channels:
 # Agent Học nghề YouTube + Kênh đang lên (giải thích ở config/channel.yaml). Nguồn chính thức + kênh dạy làm YouTube tiếng
 # Anh dùng chung với kênh Việt; video kinh nghiệm cùng thị trường + kênh đang lên theo Hàn Quốc.
 yt_craft:
-  watch_per_week: 5
+  watch_per_week: 10
   read_per_week: 4
   max_age_months: 18
   search_days: 28

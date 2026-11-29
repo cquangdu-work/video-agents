@@ -176,7 +176,8 @@ CREATE TABLE IF NOT EXISTS craft_lessons (   -- bài học rút từ các nguồ
     contradicts TEXT,                -- JSON: mã các điều nguồn nói ngược
     published   TEXT,
     at          TEXT,
-    mapped      INTEGER              -- 1 = đã qua lượt gắn vào điều cần kiểm (yt_craft.map_lessons)
+    mapped      INTEGER,             -- 1 = đã qua lượt gắn vào điều cần kiểm (yt_craft.map_lessons)
+    useful      INTEGER              -- 0 = lượt gắn chấm "kênh này không dùng được" (không hiện trong báo cáo)
 );
 CREATE TABLE IF NOT EXISTS channel_snapshots (   -- số đăng ký kênh khác, chụp mỗi tuần (src/analysis/rising.py)
     channel_id TEXT,
@@ -213,7 +214,7 @@ _ADDED_COLUMNS = [("video_stats", "engaged_views", "INTEGER"),       # 19/11/202
                   ("videos", "ig_post_msg", "INTEGER"), ("videos", "ig_post_id", "TEXT"),
                   ("videos", "ig_post_due", "TEXT"),
                   # agent Học nghề (29/11/2026): bảng tạo buổi chiều, cột gắn-điều-cần-kiểm thêm sau lượt chạy thử đầu
-                  ("craft_lessons", "mapped", "INTEGER")]
+                  ("craft_lessons", "mapped", "INTEGER"), ("craft_lessons", "useful", "INTEGER")]
 
 
 def connect() -> sqlite3.Connection:
