@@ -455,6 +455,14 @@ publish:
       tong-hop:
         title: "숫자로 본 한 주"
         description: "한 주 동안의 데이터 이야기를 챕터별로 모은 영상."
+  naver:
+    # NAVER CLIP (Du tham gia Clip Creator, 01/12/2026). Naver KHÔNG có API đăng clip -> sau ✅ bot gửi gói tự đăng
+    # (src/publish/naver.py): video bản KHÔNG nhạc nền (output/naver_<id>.mp4, dựng cùng lúc với bản phát hành) + chữ,
+    # và bài ảnh 4:5 + chữ (bài viết ảnh đã duyệt cùng video). Du đăng bằng app Clip Creator rồi bấm "✅ Đã đăng".
+    enabled: true
+    videos_per_day: 1        # gói video mỗi ngày (kênh làm 2 Shorts/ngày; nhiệm vụ chỉ cần 10 video/tháng)
+    mission: {clips: 10, posts: 15}   # nhiệm vụ cơ bản: 10 동영상 클립 HOẶC 15 게시물 클립 / tháng (đủ cả hai: bốc thăm thêm)
+    remind_days: 5           # còn ≤ 5 ngày cuối tháng mà chưa đạt -> nhắc mỗi ngày
   tiktok:
     # BẬT 21/11/2026 (Du: "đổi luôn"): tài khoản TikTok của Du (đăng ký ở Hàn, Target user của app Sandbox) chuyển từ
     # kênh Việt sang kênh Hàn. Vẫn là hộp thư: bot đẩy bản nháp, Du mở app dán chú thích + bật "AI" rồi đăng.

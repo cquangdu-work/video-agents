@@ -452,6 +452,16 @@ def main():
                                                   f"Remotion lỗi: {type(exc).__name__}: {exc}", "render",
                                                   script_id=args.script_id))
 
+    if engine == "web" and not args.out:
+        # bản cho Naver Clip (kênh Hàn, src/publish/naver.py): cùng hình, chỉ giọng + hiệu ứng, KHÔNG nhạc nền —
+        # nhạc YouTube Audio Library có thể chỉ được phép trên YouTube; vài giây ffmpeg, không dựng lại hình
+        from .publish import naver
+        if naver.enabled(cfg):
+            try:
+                mix_web(raw, full_wav, None, OUTPUT / f"naver_{args.script_id}.mp4")
+            except Exception as exc:
+                log.warning("Không dựng được bản cho Naver Clip: %s", exc)
+
     if engine != "web":
         # ---- 2. Render hình theo thời lượng giọng
         files = []

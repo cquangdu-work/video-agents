@@ -1,0 +1,139 @@
+"""Test gói tự đăng Naver Clip (src/publish/naver.py) — không gọi mạng, Telegram giả.
+
+    python -m unittest tests.test_naver -v
+"""
+import json
+from datetime import datetime, timezone
+from unittest import mock
+
+from src import db, review
+from src import telegram_bot as tg
+from src.publish import naver
+from tests.test_phase4 import CFG, DbCase, cb, text
+
+NAVER_CFG = json.loads(json.dumps(CFG))
+NAVER_CFG["daily"] = {"utc_offset_hours": 9}
+NAVER_CFG["publish"]["naver"] = {"enabled": True, "videos_per_day": 1, "mission": {"clips": 10, "posts": 15},
+                                 "remind_days": 5}
+DESC = ("2024년 한국 출산율은 0.75명이에요.\n▶ 시리즈 「이번 달 통계」 #이번달통계\n"
+        "전체 보기: https://www.youtube.com/playlist?list=PL1\n출처: KOSIS\n배경음악: New Land — ALBIS (YouTube 오디오 보관함)\n"
+        "#출산율 #한국 #Shorts #숫자세계 #통계 #인구 #저출산")
+NOW = datetime(2026, 12, 10, 3, tzinfo=timezone.utc)          # 12:00 giờ Hàn
+
+
+class NaverCase(DbCase):
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+        for name in ("send_message", "send_document", "answer_callback", "clear_buttons"):
+            p = mock.patch.object(tg, name, side_effect=lambda *a, _n=name, **k: self.sent.append((_n, a, k)) or 77)
+            p.start(); self.addCleanup(p.stop)
+        for attr, val in (("ROOT", self.root), ("OUTPUT", self.root / "output")):
+            p = mock.patch.object(naver, attr, val); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(review, "load_config", return_value=NAVER_CFG); p.start(); self.addCleanup(p.stop)
+        (self.root / "output").mkdir()
+        (self.root / "output" / "final_6.mp4").write_bytes(b"release")
+        self.vid = self.new_video()
+        self.con.execute("UPDATE videos SET title = ?, description = ?, status = 'published' WHERE id = ?",
+                         ("한국 출산율 0.75명, 215개국 중 214위", DESC, self.vid))
+        self.con.commit()
+
+    def video(self):
+        return db.get_video(self.con, self.vid)
+
+    def add_post(self):
+        img = self.root / "igpost_6.jpg"
+        img.write_bytes(b"jpg")
+        db.update_video(self.con, self.vid, ig_post="한국 출산율이 0.75명이에요.\n\n출처: KOSIS", ig_post_image=str(img))
+
+    def docs(self):
+        return [c[1][0] for c in self.sent if c[0] == "send_document"]
+
+    def texts(self):
+        return [c[1][0] for c in self.sent if c[0] == "send_message"]
+
+
+class ClipTextTest(NaverCase):
+    def test_clip_text_is_ready_to_paste(self):
+        t = naver.clip_text(self.video())
+        self.assertTrue(t.startswith("한국 출산율 0.75명, 215개국 중 214위"))
+        self.assertNotIn("youtube.com", t)                   # link YouTube không hợp Naver
+        self.assertNotIn("#Shorts", t)
+        self.assertNotIn("배경음악", t)                       # bản Naver không có nhạc nền
+        self.assertIn("#출산율 #한국 #숫자세계 #통계 #인구", t)  # tối đa 5 hashtag
+        self.assertNotIn("#저출산", t)
+        self.assertTrue(t.endswith(naver.AI_NOTE))          # luật chương trình: ghi rõ phần dùng AI
+        self.assertLessEqual(len(t), naver.CLIP_TEXT_MAX)
+
+
+class PackageTest(NaverCase):
+    def test_package_uses_the_no_music_version_and_is_sent_once(self):
+        (self.root / "output" / "naver_6.mp4").write_bytes(b"voice only")
+        self.add_post()
+        self.assertTrue(naver.send_package(self.con, self.video(), NAVER_CFG, NOW))
+        self.assertEqual([p.name for p in self.docs()], ["naver_6.mp4", "igpost_6.jpg"])
+        texts = self.texts()
+        self.assertEqual(len(texts), 2)                                       # chữ video + chữ bài, để chép
+        self.assertTrue(texts[1].startswith("한국 출산율이 0.75명이에요.") and texts[1].endswith(naver.AI_NOTE))
+        buttons = [c[2].get("buttons") for c in self.sent if c[0] == "send_message"]
+        self.assertEqual([b[0][0][1] for b in buttons], [f"nv:{self.vid}", f"np:{self.vid}"])
+        self.sent.clear()
+        self.assertFalse(naver.send_package(self.con, self.video(), NAVER_CFG, NOW))   # mỗi video một lần
+        self.assertEqual(self.sent, [])
+
+    def test_falls_back_to_release_file_and_says_so(self):
+        naver.send_package(self.con, self.video(), NAVER_CFG, NOW)
+        (doc, kw) = [(c[1][0], c[2]) for c in self.sent if c[0] == "send_document"][0]
+        self.assertEqual(doc.name, "final_6.mp4")
+        self.assertIn("CÓ nhạc nền", kw["caption"])
+
+    def test_one_video_package_a_day_but_posts_always(self):
+        self.assertTrue(naver.send_package(self.con, self.video(), NAVER_CFG, NOW))
+        other = dict(self.video(), id=self.vid + 100, ig_post=None, fb_post=None)       # Shorts thứ hai cùng ngày
+        self.sent.clear()
+        self.assertFalse(naver.send_package(self.con, other, NAVER_CFG, NOW))       # hết suất video, không có bài
+        img = self.root / "p.jpg"; img.write_bytes(b"x")
+        with_post = dict(other, id=self.vid + 200, ig_post="둘째 글", ig_post_image=str(img))
+        self.assertTrue(naver.send_package(self.con, with_post, NAVER_CFG, NOW))    # bài ảnh vẫn gửi
+        self.assertEqual([p.name for p in self.docs()], ["p.jpg"])
+
+    def test_disabled_or_long_video_sends_nothing(self):
+        off = json.loads(json.dumps(NAVER_CFG)); off["publish"]["naver"]["enabled"] = False
+        self.assertFalse(naver.send_package(self.con, self.video(), off, NOW))
+        self.assertFalse(naver.send_package(self.con, dict(self.video(), script_id=None), NAVER_CFG, NOW))
+        self.assertEqual(self.sent, [])
+
+
+class ProgressTest(NaverCase):
+    def test_marks_count_once_per_month(self):
+        self.assertIn("1/10 video · 0/15 bài — chưa đạt", naver.mark(self.con, "clip", 1, NAVER_CFG, NOW))
+        self.assertIn("1/10 video", naver.mark(self.con, "clip", 1, NAVER_CFG, NOW))      # bấm lại: không đếm 2 lần
+        for i in range(2, 11):
+            line = naver.mark(self.con, "clip", i, NAVER_CFG, NOW)
+        self.assertIn("10/10 video · 0/15 bài — ✅ đạt nhiệm vụ cơ bản", line)
+        # sang tháng sau: đếm lại từ đầu
+        self.assertEqual(naver.progress(self.con, NAVER_CFG, datetime(2027, 1, 2, 3, tzinfo=timezone.utc)), (0, 0))
+
+    def test_buttons_and_command(self):
+        review.handle_update(self.con, cb(f"nv:{self.vid}"), NAVER_CFG)
+        self.assertEqual(naver.progress(self.con, NAVER_CFG)[0], 1)
+        self.assertTrue(any("Naver Clip tháng" in t for t in self.texts()))
+        self.sent.clear()
+        review.handle_update(self.con, text("/naver"), NAVER_CFG)
+        self.assertIn("1/10 video", self.texts()[0])
+        (self.root / "output" / "naver_6.mp4").write_bytes(b"voice only")
+        review.handle_update(self.con, text(f"/naver {self.vid}"), NAVER_CFG)      # gửi lại gói
+        self.assertEqual([p.name for p in self.docs()], ["naver_6.mp4"])
+
+    def test_month_end_reminder_once_a_day_only_when_behind(self):
+        naver.send_package(self.con, self.video(), NAVER_CFG, datetime(2026, 12, 20, 3, tzinfo=timezone.utc))
+        self.sent.clear()
+        self.assertFalse(naver.remind(self.con, NAVER_CFG, datetime(2026, 12, 20, 3, tzinfo=timezone.utc)))  # còn sớm
+        late = datetime(2026, 12, 28, 3, tzinfo=timezone.utc)                                               # còn 4 ngày
+        self.assertTrue(naver.remind(self.con, NAVER_CFG, late))
+        self.assertIn("Còn 4 ngày", self.texts()[0])
+        self.assertIn(f"#{self.vid}", self.texts()[0])                     # gói đã gửi mà chưa đăng
+        self.assertFalse(naver.remind(self.con, NAVER_CFG, late))         # mỗi ngày một lần
+        for i in range(15):
+            naver.mark(self.con, "post", 500 + i, NAVER_CFG, late)
+        self.assertFalse(naver.remind(self.con, NAVER_CFG, datetime(2026, 12, 29, 3, tzinfo=timezone.utc)))  # đã đạt

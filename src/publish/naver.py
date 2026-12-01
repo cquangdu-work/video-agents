@@ -1,0 +1,213 @@
+"""Gói đăng NAVER CLIP (kênh Hàn — Du tham gia chương trình Clip Creator, 01/12/2026).
+
+Naver KHÔNG có API đăng clip: chỉ đăng được bằng app Clip Creator / app Naver (thông báo chính thức "클립 크리에이터
+프로그램 유의사항" — đọc nguyên văn 01/12/2026). Vì vậy sau khi Du bấm ✅ ở video, bot gửi Du một GÓI để tự đăng
+từ điện thoại (~1-2 phút):
+  - 동영상 클립: file video BẢN CHO NAVER (chỉ giọng + hiệu ứng, KHÔNG nhạc nền — nhạc YouTube Audio Library có thể
+    chỉ được phép dùng trên YouTube; nhạc trong trình biên tập Clip thì Naver đã xử lý bản quyền: muốn có nhạc thì
+    chọn trong app) + chữ mô tả để chép;
+  - 게시물 클립: ảnh 4:5 + chữ của bài viết ảnh đã duyệt cùng video (bài Facebook / Instagram tiếng Hàn).
+Du đăng xong bấm "✅ Đã đăng" -> bot đếm tiến độ nhiệm vụ tháng (cơ bản: 10 video HOẶC 15 bài; làm đủ CẢ HAI được bốc
+thăm thêm), cuối tháng còn thiếu thì nhắc.
+
+Luật của chương trình cần giữ (nguyên văn thông báo):
+  - "자막 생성, 색 보정 등 보조적인 수단으로 AI를 일부 활용할 수 있으나 이 경우 이와 같은 사정을 알 수 있도록 클립
+    콘텐츠 내 관련 안내를 추가해 주세요. 단, 클립의 전체 혹은 대부분을 AI를 활용하여 생성한 경우, 참여로 인정되지
+    않으며..." -> mọi chữ trong gói kèm dòng AI_NOTE, và nhắc Du bật "AI 활용" khi đăng;
+  - "동일한 내용을 단순 반복한 클립 콘텐츠는 참여로 인정되지 않아..." / "타 플랫폼의 워터마크가 삽입된 콘텐츠는 활동
+    개수에 포함되지 않을 수 있으니" -> video của kênh chỉ có logo của chính kênh;
+  - "동영상 클립의 경우 영상으로 구성된 것에 한하여" -> chỉ Shorts (video dài 16:9 không gửi);
+  - clip phải giữ công khai tới ngày công bố kết quả.
+"""
+import logging
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .. import db
+from .. import telegram_bot as tg
+
+log = logging.getLogger(__name__)
+
+ROOT = Path(__file__).resolve().parents[2]
+OUTPUT = ROOT / "output"
+AI_NOTE = ("※ AI 활용 안내: 공개 통계(출처 표기)의 수치를 직접 확인해 차트로 만들었고, 대본 작성과 내레이션 음성에"
+           " AI를 활용했습니다.")
+MUSIC_LINE = ("배경음악:", "Nhạc nền:")        # mô tả YouTube ghi công nhạc — bản Naver không có nhạc nền
+CLIP_TEXT_MAX = 1000
+HASHTAGS_MAX = 5
+
+
+def cfg_of(cfg: dict) -> dict:
+    """`publish.naver` khi đã bật, không thì {}."""
+    n = ((cfg or {}).get("publish") or {}).get("naver") or {}
+    return n if n.get("enabled") else {}
+
+
+def enabled(cfg: dict) -> bool:
+    return bool(cfg_of(cfg))
+
+
+def video_path(script_id) -> Path:
+    """File video cho Naver (dựng cùng lúc với bản phát hành — assemble.py)."""
+    return OUTPUT / f"naver_{script_id}.mp4"
+
+
+def _tz(cfg: dict) -> timezone:
+    return timezone(timedelta(hours=float((cfg.get("daily") or {}).get("utc_offset_hours", 9))))
+
+
+def clip_text(video: dict) -> str:
+    """Chữ mô tả 동영상 클립: tiêu đề + mô tả YouTube (bỏ link YouTube, #Shorts, dòng ghi công nhạc) + tối đa 5
+    hashtag + dòng AI_NOTE."""
+    from .facebook import caption
+    tags, lines = [], []
+    for line in caption(video).splitlines():
+        s = line.strip()
+        if s.startswith(MUSIC_LINE):
+            continue
+        if s.startswith("#"):
+            tags += [w for w in s.split() if w.startswith("#")]
+            continue
+        lines.append(line)
+    body = "\n".join(lines).strip()
+    tags = list(dict.fromkeys(tags))[:HASHTAGS_MAX]
+    tail = ("\n\n" + " ".join(tags) if tags else "") + "\n\n" + AI_NOTE
+    return body[:CLIP_TEXT_MAX - len(tail)].rstrip() + tail
+
+
+def post_parts(video: dict):
+    """(chữ, ảnh) của 게시물 클립 = bài viết ảnh đã duyệt cùng video (Instagram, không có thì Facebook), hoặc None."""
+    text = (video.get("ig_post") or video.get("fb_post") or "").strip()
+    image = video.get("ig_post_image") or video.get("fb_post_image")
+    if not text or not image or not Path(image).exists():
+        return None
+    return text + "\n\n" + AI_NOTE, Path(image)
+
+
+def _today(cfg: dict, now: datetime = None) -> str:
+    return (now or datetime.now(timezone.utc)).astimezone(_tz(cfg)).date().isoformat()
+
+
+def packages_today(con, cfg: dict, now: datetime = None) -> int:
+    day = _today(cfg, now)
+    return con.execute("SELECT COUNT(*) FROM state WHERE key LIKE 'naver_pkg_%' AND value = ?", (day,)).fetchone()[0]
+
+
+def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool = False) -> bool:
+    """Gửi Du gói đăng Naver Clip của một Shorts vừa duyệt (mỗi video một lần trừ khi `force`). Video: tối đa
+    `videos_per_day` gói / ngày; bài ảnh: luôn gửi khi video có bài. Trả True nếu đã gửi gì đó."""
+    ncfg = cfg_of(cfg)
+    if not ncfg or not video.get("script_id"):
+        return False
+    key = f"naver_pkg_{video['id']}"
+    if db.get_state(con, key) and not force:
+        return False
+    want_video = force or packages_today(con, cfg, now) < int(ncfg.get("videos_per_day", 1))
+    post = post_parts(video)
+    if not want_video and not post:
+        return False
+    sent = False
+    if want_video:
+        path = video_path(video["script_id"])
+        note = "bản KHÔNG nhạc nền (muốn có nhạc: chọn nhạc trong trình biên tập Clip — Naver đã xử lý bản quyền)"
+        if not path.exists():
+            path = ROOT / str(video.get("file") or "")
+            note = ("bản phát hành CÓ nhạc nền YouTube Audio Library (chưa có bản riêng cho Naver) — nhạc này có thể"
+                    " chỉ được phép trên YouTube")
+        if path.exists():
+            tg.send_document(path, caption=(f"📦 Naver Clip — 동영상 클립 cho video #{video['id']}: {note}.\n"
+                                            "App Clip Creator: 만들기 → 동영상 → chọn file này → dán chữ ở tin dưới →"
+                                            " bật 'AI 활용' → 등록. Đăng xong bấm ✅ ở tin dưới."))
+            tg.send_message(clip_text(video), buttons=[[("✅ Đã đăng video Naver", f"nv:{video['id']}")]])
+            sent = True
+        else:
+            log.warning("Không có file video #%s để gửi gói Naver", video["id"])
+    if post:
+        text, image = post
+        tg.send_document(image, caption=(f"📦 Naver Clip — 게시물 클립 (bài ảnh) cho video #{video['id']}: 만들기 →"
+                                         " 게시물 → chọn ảnh này → dán chữ ở tin dưới → bật 'AI 활용' → 등록."))
+        tg.send_message(text, buttons=[[("✅ Đã đăng bài Naver", f"np:{video['id']}")]])
+        sent = True
+    if sent:
+        db.set_state(con, key, _today(cfg, now))
+    return sent
+
+
+def _month(cfg: dict, now: datetime = None) -> str:
+    return _today(cfg, now)[:7]
+
+
+def progress(con, cfg: dict, now: datetime = None) -> tuple:
+    """(số video, số bài) Du đã đăng lên Naver Clip trong tháng này (theo ngày bấm ✅, giờ của Du)."""
+    month = _month(cfg, now)
+    count = lambda kind: con.execute("SELECT COUNT(*) FROM state WHERE key LIKE ? AND value LIKE ?",
+                                     (f"naver_{kind}_%", f"{month}%")).fetchone()[0]
+    return count("clip"), count("post")
+
+
+def mission(cfg: dict) -> tuple:
+    m = cfg_of(cfg).get("mission") or {}
+    return int(m.get("clips", 10)), int(m.get("posts", 15))
+
+
+def progress_line(con, cfg: dict, now: datetime = None) -> str:
+    (clips, posts), (need_c, need_p) = progress(con, cfg, now), mission(cfg)
+    basic = clips >= need_c or posts >= need_p
+    both = clips >= need_c and posts >= need_p
+    state = ("✅ đủ cả hai (được bốc thăm thêm)" if both else
+             "✅ đạt nhiệm vụ cơ bản" if basic else "chưa đạt nhiệm vụ cơ bản")
+    return (f"Naver Clip tháng {_month(cfg, now)[5:]}: {clips}/{need_c} video · {posts}/{need_p} bài — {state}"
+            f" (cơ bản: {need_c} video HOẶC {need_p} bài)")
+
+
+def mark(con, kind: str, video_id: int, cfg: dict, now: datetime = None) -> str:
+    """Du bấm "✅ Đã đăng" (kind: clip | post). Bấm lại không đếm hai lần. Trả câu báo tiến độ."""
+    key = f"naver_{kind}_{video_id}"
+    if not db.get_state(con, key):
+        db.set_state(con, key, _today(cfg, now))
+    return progress_line(con, cfg, now)
+
+
+def pending(con, cfg: dict, now: datetime = None) -> tuple:
+    """(video, bài) đã gửi gói trong tháng mà Du chưa bấm "đã đăng" — id video."""
+    month = _month(cfg, now)
+    ids = [int(r[0].rsplit("_", 1)[1]) for r in con.execute(
+        "SELECT key FROM state WHERE key LIKE 'naver_pkg_%' AND value LIKE ?", (f"{month}%",))]
+    clip = [i for i in ids if not db.get_state(con, f"naver_clip_{i}")]
+    post = [i for i in ids if not db.get_state(con, f"naver_post_{i}")
+            and post_parts(db.get_video(con, i) or {})]
+    return clip, post
+
+
+def remind(con, cfg: dict, now: datetime = None) -> bool:
+    """Cuối tháng (còn ≤ `remind_days` ngày, giờ của Du) mà chưa đạt nhiệm vụ cơ bản -> nhắc Du, mỗi ngày một lần,
+    kèm các gói đã gửi mà chưa đăng."""
+    ncfg = cfg_of(cfg)
+    if not ncfg:
+        return False
+    local = (now or datetime.now(timezone.utc)).astimezone(_tz(cfg))
+    nxt = (local.replace(day=28) + timedelta(days=4)).replace(day=1)
+    left = (nxt.date() - local.date()).days               # tính cả hôm nay
+    (clips, posts), (need_c, need_p) = progress(con, cfg, now), mission(cfg)
+    if left > int(ncfg.get("remind_days", 5)) or clips >= need_c or posts >= need_p:
+        return False
+    key = f"naver_remind_{local.date().isoformat()}"
+    if db.get_state(con, key):
+        return False
+    db.set_state(con, key, "1")
+    clip, post = pending(con, cfg, now)
+    tg.send_message(f"⏰ Còn {left} ngày hết tháng. {progress_line(con, cfg, now)}"
+                    + (f"\nGói video đã gửi chưa đăng: {', '.join('#' + str(i) for i in clip)}" if clip else "")
+                    + (f"\nGói bài ảnh đã gửi chưa đăng: {', '.join('#' + str(i) for i in post)}" if post else "")
+                    + "\nGửi lại một gói: /naver <số video>")
+    return True
+
+
+def status_text(con, cfg: dict, now: datetime = None) -> str:
+    if not enabled(cfg):
+        return "Naver Clip chưa bật cho kênh này (publish.naver.enabled)."
+    clip, post = pending(con, cfg, now)
+    return ("📦 " + progress_line(con, cfg, now)
+            + (f"\nGói video chưa đăng: {', '.join('#' + str(i) for i in clip)}" if clip else "")
+            + (f"\nGói bài ảnh chưa đăng: {', '.join('#' + str(i) for i in post)}" if post else "")
+            + "\nGửi lại gói của một video: /naver <số video>")

@@ -35,7 +35,7 @@ OUTPUT = ROOT / "output"
 CONFIG_PATH = lang.config_path()          # kênh đang chạy (CHANNEL_CONFIG; mặc định kênh Việt)
 
 _YT_LINK = re.compile(r"(?:youtu\.be/|youtube\.com/(?:shorts/|watch\?v=|live/))([\w-]{11})")
-_CALLBACK = re.compile(r"^(ok|no|done|retry|tt|fb|fp|ig|ip):(\d+)$")
+_CALLBACK = re.compile(r"^(ok|no|done|retry|tt|fb|fp|ig|ip|nv|np):(\d+)$")
 
 
 def load_config() -> dict:
@@ -322,6 +322,11 @@ def publish(con, video: dict, cfg: dict) -> None:
         push_fb_post(con, video, cfg)
         schedule_instagram(con, video, cfg)
         schedule_ig_post(con, video, cfg)
+        try:                                # gói tự đăng Naver Clip (kênh Hàn, src/publish/naver.py)
+            from .publish import naver
+            naver.send_package(con, db.get_video(con, video["id"]), cfg)
+        except Exception:
+            log.exception("Gửi gói Naver Clip lỗi (video vẫn đăng các nơi khác bình thường)")
 
 
 # --------------------------------------------------------- bài viết Facebook (src/fb_post.py)
@@ -862,6 +867,14 @@ def _handle_callback(con, cq: dict, cfg: dict) -> None:
         if video["status"] in ("approved", "publishing", "published"):
             push_fb_post(con, video, cfg)
 
+    elif action in ("nv", "np"):    # Du báo đã tự đăng lên Naver Clip (video / bài ảnh)
+        from .publish import naver
+        line = naver.mark(con, "clip" if action == "nv" else "post", video_id, cfg)
+        tg.answer_callback(cq["id"], "Đã ghi ✅")
+        if mid:
+            tg.clear_buttons(mid)
+        tg.send_message("📦 " + line)
+
     elif action == "ig":            # thử đăng lại Instagram: đăng ngay
         tg.answer_callback(cq["id"], "Đang đăng lại Instagram…")
         if mid:
@@ -1220,6 +1233,9 @@ def _handle_message(con, msg: dict) -> None:
     if _fold(text).split()[0] == "/facebook":
         _connect_facebook(con, msg, text)
         return
+    if _fold(text).split()[0] == "/naver":            # tiến độ Naver Clip tháng này / gửi lại gói của một video
+        _handle_naver(con, text)
+        return
     if text.lower() in ("/tiktok", "tiktok"):
         _start_tiktok(con)
         return
@@ -1408,13 +1424,31 @@ def retry_quota_waits(con, cfg: dict, now: datetime = None) -> list:
     return done
 
 
+def _handle_naver(con, text: str) -> None:
+    """/naver -> tiến độ nhiệm vụ tháng; /naver <số video> -> gửi lại gói đăng của video đó."""
+    from .publish import naver
+    cfg = load_config()
+    m = re.search(r"#?(\d+)", text)
+    if not m:
+        tg.send_message(naver.status_text(con, cfg))
+        return
+    video = db.get_video(con, int(m.group(1)))
+    if not video or not video.get("script_id") or video["status"] not in ("approved", "publishing", "published"):
+        tg.send_message(f"Không gửi được: video #{m.group(1)} không phải Shorts đã duyệt.")
+        return
+    if not naver.send_package(con, video, cfg, force=True):
+        tg.send_message(f"Không có file / bài để gửi cho video #{video['id']} (hoặc Naver Clip chưa bật).")
+
+
 def housekeeping(con, cfg: dict, now: datetime = None) -> None:
     """Các việc chạy định kỳ trong vòng lặp listen; lỗi ở đây không được làm sập bot."""
+    from .publish import naver
     yt = cfg["publish"]["youtube"]
     for job in (lambda: retry_quota_waits(con, cfg, now),
                 lambda: remind_token(con, yt, now), lambda: check_scheduled(con, now, cfg),
                 lambda: publish_instagram_due(con, cfg, now), lambda: publish_ig_posts_due(con, cfg, now),
-                lambda: remind_facebook_access(con, now), lambda: remind_tiktok_inbox(con, cfg, now)):
+                lambda: remind_facebook_access(con, now), lambda: remind_tiktok_inbox(con, cfg, now),
+                lambda: naver.remind(con, cfg, now)):
         try:
             job()
         except Exception:
