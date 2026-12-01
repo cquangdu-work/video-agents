@@ -794,6 +794,8 @@ class WebExperienceTest(Case):
         self.assertEqual(yt_craft.clean_url(REAL["https://redir/3"]), "https://posteverywhere.ai/blog/youtube-shorts-strategy")
         # bài trên blog.naver.com không phải bài về Naver Clip
         self.assertEqual(yt_craft.guess_platform("https://blog.naver.com/abc/1"), "youtube")
+        # trang danh sách Reddit trộn bài nhiều người (chạy thật 01/12: r/NewTubers/best/) -> bỏ
+        self.assertIsNone(yt_craft.web_item("https://www.reddit.com/r/NewTubers/best/", {"platform": "youtube"}))
 
     def test_discover_with_paid_key_skips_sellers(self):
         items = yt_craft.web_discover(WEB_CFG["yt_craft"]["web_queries"][0], post=self.post,

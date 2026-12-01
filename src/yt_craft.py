@@ -534,6 +534,8 @@ def web_item(url: str, q: dict, title: str = "", get=None):
     host = urlparse(url).netloc.lower()
     if not url or WEB_SKIP.search(host):
         return None
+    if host.endswith("reddit.com") and "/comments/" not in url:
+        return None      # trang danh sách (r/NewTubers/best/) trộn bài nhiều người — chỉ nhận từng chủ đề (chạy thật 01/12)
     plat = q.get("platform") or "youtube"
     m = YT_ID.search(url)
     if m and "youtu" in host:
