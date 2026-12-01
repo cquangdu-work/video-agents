@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 from .. import lang
+from . import geo
 from .base import brand
 
 log = logging.getLogger(__name__)
@@ -112,6 +113,8 @@ def render(props: dict, out: Path, concurrency: int = 3, crf: int = 23, composit
 # Không đổi gì phía Biên kịch/Sản xuất: cùng spec, chỉ đổi cách vẽ.
 # =====================================================================================
 
+LOCATOR_MIN_SECONDS = 2.2    # cảnh định vị: bản đồ cần ~1,5 giây để tô + hiện tên
+MAX_LOCATED = 3              # tối đa bấy nhiêu NƯỚC được định vị trong một video (mỗi nước một lần)
 WEB_KINDS = {"intro", "statement", "big_number", "versus", "bar_chart", "percent", "line_chart",
              "map", "bar_race"}
 CLIPS = WEB / "public" / "clips"
@@ -441,6 +444,9 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
             sfx.append({"name": name, "at": round(max(at, 0), 3), "volume": vol})
 
     prev_family, bar_charts = None, 0
+    # video BÀI BÁO (không biểu đồ / bản đồ / cuộc đua nào): câu nhắc tên nước -> cảnh định vị (web_map.locator_props)
+    article = not world and not any(sc.get("template") in ("map", "bar_race", "line_chart") for sc in spec)
+    located = set()
     for i, sc in enumerate(spec):
         tpl, p = sc.get("template"), dict(sc.get("params") or {})
         start, end = round(t, 3), round(t + float(sc["seconds"]), 3)
@@ -485,6 +491,18 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
                 log.warning("Cảnh %d (%s) không dựng được bằng Remotion (%s) — dùng Manim", i + 1, tpl, exc)
                 kind = out["kind"] = "clip"
 
+        if kind == "statement" and article and dur >= LOCATOR_MIN_SECONDS and len(located) < MAX_LOCATED:
+            text = str(p.get("text") or voice)
+            codes = geo.countries_in(text + " " + voice)
+            if 1 <= len(codes) <= 2 and not set(codes) & located:
+                from .web_map import locator_props
+                try:
+                    out.update(locator_props(codes, text, colors))
+                    kind = out["kind"] = "map"
+                    located |= set(codes)
+                    add_sfx("rise", start + 0.3, 0.2)
+                except Exception as exc:          # nước không có trên bản đồ: giữ cảnh chữ
+                    log.info("Cảnh %d: không định vị được %s (%s)", i + 1, codes, exc)
         if kind == "statement":
             text = str(p.get("text") or voice)
             out.update(text=text, style=int(p.get("style") or 0), n=p.get("n"),

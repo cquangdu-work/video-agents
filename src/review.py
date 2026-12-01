@@ -27,6 +27,7 @@ import yaml
 
 from . import db, lang
 from . import telegram_bot as tg
+from .publish import music_rights
 
 log = logging.getLogger("review")
 
@@ -446,7 +447,7 @@ def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
         db.set_state(con, key, "uploading")
         video = db.get_video(con, r["id"])
         try:
-            res = instagram.upload_reel(ROOT / video["file"], instagram.caption(video, cfg),
+            res = instagram.upload_reel(music_rights.file_for(video, "instagram", cfg), instagram.caption(video, cfg),
                                         bool(icfg.get("ai_generated", True)))
         except Exception as exc:
             log.exception("Đăng Instagram lỗi")
@@ -613,7 +614,7 @@ def push_facebook(con, video: dict, cfg: dict) -> None:
             state = "PUBLISHED"
     db.set_state(con, key, "uploading")
     try:
-        res = facebook.upload_reel(ROOT / video["file"], facebook.caption(video), state, at,
+        res = facebook.upload_reel(music_rights.file_for(video, "facebook", cfg), facebook.caption(video), state, at,
                                    bool(fcfg.get("ai_generated", True)))
     except facebook.FacebookAuthError as exc:
         db.set_state(con, key, "")
@@ -705,7 +706,7 @@ def push_tiktok(con, video: dict, cfg: dict) -> None:
     if not os.getenv("TIKTOK_CLIENT_KEY"):          # chưa tạo app TikTok: bỏ qua, không nhắc
         return
     try:
-        res = tiktok.upload_draft(ROOT / video["file"])
+        res = tiktok.upload_draft(music_rights.file_for(video, "tiktok", cfg))
     except tiktok.TikTokAuthError as exc:
         if db.get_state(con, "tt_auth_nagged") != datetime.now(timezone.utc).strftime("%Y-%m-%d"):
             db.set_state(con, "tt_auth_nagged", datetime.now(timezone.utc).strftime("%Y-%m-%d"))

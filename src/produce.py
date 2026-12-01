@@ -68,6 +68,7 @@ def _check_scene(i: int, sc: dict):
                         i + 1, params["value"])
             tpl = sc["template"] = "big_number"
             params.setdefault("suffix", "%")
+    rebase_units(tpl, params)           # trước khi tính số lẻ: 1.3 십억 -> 13억
     if tpl in ("big_number", "percent", "versus", "line_chart", "bar_chart", "bar_race", "map"):
         values = spec_values(params)
         need = max((_decimals_for(v) for v in values), default=0)
@@ -138,6 +139,26 @@ def _check_scene(i: int, sc: dict):
             log.warning("Cảnh %d: xs không tăng dần — thay bằng mốc 1..%d", i + 1, len(xs))
     official_names(params)
     return sc
+
+
+def rebase_units(tpl: str, params: dict) -> None:
+    """Kênh Hàn: "1.3 십억 km" -> "13억 km" (lang.ko_rebase) cho số lớn / so găng / cột — người Hàn đọc bậc 만/억."""
+    from . import lang
+    key = "unit" if tpl == "bar_chart" else "suffix"
+    if tpl not in ("big_number", "versus", "bar_chart") or not params.get(key):
+        return
+    _, unit = lang.ko_rebase(1.0, params[key])
+    if unit == params[key]:
+        return
+    holders = ([params] if tpl == "big_number" else [params.get(s) for s in ("left", "right")]
+               if tpl == "versus" else params.get("items") or [])
+    try:
+        for h in holders:
+            if isinstance(h, dict) and "value" in h:
+                h["value"] = round(lang.ko_rebase(float(h["value"]), params[key])[0], 6)
+    except (TypeError, ValueError):
+        return
+    params[key] = unit
 
 
 # Vùng lãnh thổ phải ghi theo cách gọi chính thức của Việt Nam (geo.PREFERRED_NAMES):

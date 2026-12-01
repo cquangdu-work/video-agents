@@ -84,10 +84,13 @@ export const Story: React.FC<StoryProps> = ({ brand, scenes, words, source, sfx,
           </HookContext.Provider>
         </Sequence>
       ))}
-      {finding && <FindingCard f={finding} brand={brand} t={t} />}
+      {/* 01/12/2026: một khối chữ mỗi lúc. Thẻ cuối có phụ đề câu cuối -> bỏ câu của thẻ (số lớn + nhãn + lời mời);
+          thẻ đầu hiện đủ câu mở đầu = đúng lời đang đọc -> tạm ẩn phụ đề tới lúc thẻ mờ đi */}
+      {finding && <FindingCard f={finding} brand={brand} t={t} withText={!!hideCaptions} />}
       {finding && opening ? <FindingCard f={finding} brand={brand} t={t} opening={opening} /> : null}
       {!hideLogo && !scenes.some((sc) => sc.kind === "intro") && <CornerLogo brand={brand} />}
-      {!hideCaptions && <Captions words={words} t={t} brand={brand} size={captionSize} />}
+      {!hideCaptions && !(finding && opening && t < opening - 0.3) &&
+        <Captions words={words} t={t} brand={brand} size={captionSize} />}
       {src && current?.kind !== "clip" && (
         <div style={{ position: "absolute", bottom: 46, left: 40, right: 40, textAlign: "center", fontSize: 24,
           fontWeight: 500, color: brand.muted }}>{LANG === "ko" ? "출처" : "Nguồn"}: {src}</div>

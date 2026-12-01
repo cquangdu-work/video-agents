@@ -43,6 +43,11 @@ def collect(cfg: dict, con) -> int:
     from . import themes                 # CHỦ ĐỀ TUẦN của video dài: bảng số của chủ đề lấy trước xoay vòng
     if themes.wanted(con, cfg):
         cfg = themes.with_theme(cfg)
+    from .sources.datatable import with_used     # chỉ số CHƯA dùng đi trước; ưu tiên đã dùng không chiếm chỗ
+    try:
+        cfg = with_used(cfg, con)
+    except Exception as exc:
+        log.warning("Không đọc được danh sách chỉ số đã dùng (bỏ qua): %s", exc)
     items = fetch_all(cfg)
     log.info("Lấy được %d ý tưởng thô từ các nguồn", len(items))
     added = db.insert_raw_ideas(con, items, cfg["dedup"]["title_similarity_threshold"])

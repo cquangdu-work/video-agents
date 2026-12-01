@@ -15,6 +15,7 @@ Ngôn ngữ của kênh (`channel.language`: vi | ko) quyết định:
 """
 import functools
 import os
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -165,6 +166,28 @@ def with_unit(value: str, unit: str) -> str:
     if not unit:
         return value
     return f"{value}{unit}" if code() == "ko" else f"{value} {unit}"
+
+
+# Bậc số kiểu Anh dịch thẳng sang tiếng Hàn ("1.3 십억 km" = 1,3 tỷ km): người Hàn nói "13억 km". Ca thật 30/11/2026
+# kênh Hàn video #18 (nguồn tiếng Anh "1.3 billion km"): lời đọc "13억 km" nhưng cảnh số lớn hiện "1.3 / 십억 km".
+_KO_REBASE = (("천억", 1000, "억"), ("백억", 100, "억"), ("십억", 10, "억"), ("천만", 1000, "만"), ("십만", 10, "만"))
+_KO_COUNT = re.compile(r"\s*(명|개|건|대|원|마리|가구|회|곳|그루|채)\b")
+
+
+def ko_rebase(value: float, unit: str) -> tuple:
+    """Kênh Hàn: đổi đơn vị có bậc kiểu Anh về 만/억 -> (giá trị, đơn vị). (1.3, "십억 km") -> (13, "억 km");
+    (2.5, "백만 명") -> (250, "만 명"). "백만 톤 / 백만 달러" giữ nguyên (cách viết thường gặp trong thống kê Hàn).
+    Kênh khác hoặc đơn vị bình thường: trả nguyên."""
+    unit = str(unit or "")
+    if code() != "ko":
+        return value, unit
+    stripped = unit.lstrip()
+    for prefix, factor, base in _KO_REBASE:
+        if stripped.startswith(prefix):
+            return value * factor, base + stripped[len(prefix):]
+    if stripped.startswith("백만") and _KO_COUNT.match(stripped[2:]):
+        return value * 100, "만" + stripped[2:]
+    return value, unit
 
 
 def scale_divisors() -> tuple:

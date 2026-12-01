@@ -85,6 +85,8 @@ KINDS = [
      "chép đúng đơn vị của nguồn: billion = tỷ = 10억, million = triệu = 100만"),
     ("bia_so", r"không có trong bài nguồn|BỊA SỐ", "con số không có trong nguồn (thường do tự tính)",
      "chỉ dùng số có sẵn — tóm tắt đã tính sẵn tỷ số, số năm"),
+    ("loi_khuyen", r"^lời khuyên —", "khuyên người xem làm gì (nên / hãy / đừng)",
+     "kể số liệu và ý nghĩa của nó, để người xem tự rút ra — không bảo người xem làm gì"),
     ("hook_do", r"đố người xem", "câu mở đầu đố người xem mà không trả lời ngay",
      "câu 2 trả lời ngay bằng con số (vd “Thứ 91.”)"),
     ("dinh_nghia", r"định nghĩa chỉ số", "câu định nghĩa chỉ số ở 15 giây đầu",

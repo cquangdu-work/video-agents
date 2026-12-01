@@ -501,6 +501,7 @@ def content_problems(script: dict, summary: str) -> list:
                                     if isinstance(s, dict)], summary)
     out += claims.scale_problems([str(s.get("voice", "")) for s in script.get("scenes") or [] if isinstance(s, dict)],
                                  summary)
+    out += claims.advice_problems([s.get("voice", "") for s in script.get("scenes") or [] if isinstance(s, dict)])
     why = claims.why_hook_problem(script, summary)
     return out + ([why] if why else [])
 

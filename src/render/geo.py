@@ -11,6 +11,7 @@ Hai bản đồ:
 """
 import json
 import math
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -194,6 +195,54 @@ def name_index() -> dict:
 def code_of(label) -> str:
     """'Việt Nam' -> 'VNM', 'Na Uy' -> 'NOR', '한국' -> 'KOR'; không biết thì None."""
     return name_index().get(str(label or "").strip().lower())
+
+
+_KO_JOSA = r"(?:은|는|이|가|을|를|의|에서|에게|에|과|와|도|으로|로|만|보다|까지|처럼|인|산|계)"
+
+
+@lru_cache(maxsize=2)
+def _mention_patterns(language: str) -> list:
+    """[(regex, mã)] tên nước dài trước (để "Guinea-Bissau" thắng "Guinea"). Kênh Việt so ĐÚNG CHỮ HOA ("Anh", "Mỹ"
+    là tên nước; "anh", "thẩm mỹ" thì không); kênh Hàn cho phép trợ từ dính sau tên ("일본의", "한국인") nhưng không
+    nhận tên nằm giữa từ khác ("인도적")."""
+    if language == "ko":
+        names = {n: c for c, n in names_ko().items() if n and len(n) >= 2}
+        return [(re.compile(rf"(?<![가-힣]){re.escape(n)}(?={_KO_JOSA}?(?![가-힣]))"), c)
+                for n, c in sorted(names.items(), key=lambda kv: -len(kv[0]))]
+    names = {}
+    if has_map("world"):
+        for c, w in load_map("world")["countries"].items():
+            if w.get("name"):
+                names[w["name"]] = c
+                names.setdefault(re.sub(r"\s*\(Trung Quốc\)$", "", w["name"]), c)     # "Hồng Kông"
+    for n, c in VI_TO_CODE.items():
+        names.setdefault(n.upper() if len(n) <= 3 and n.isascii() else " ".join(w[:1].upper() + w[1:]
+                                                                                  for w in n.split()), c)
+    # cách gọi tắt hay gặp trong lời đọc ("robot Nhật", "người Hàn")
+    names.setdefault("Nhật", "JPN")
+    names.setdefault("Hàn", "KOR")
+    # "Anh ấy / Anh ta" là đại từ, không phải nước Anh; "Nhật ký" không phải Nhật Bản
+    after = {"Anh": r"(?!\s+(?:ấy|ta|em|chị|trai|họ)\b)", "Nhật": r"(?!\s+(?:ký|kí|thực|trình)\b)"}
+    return [(re.compile(rf"(?<!\w){re.escape(n)}(?![\w-]){after.get(n, '')}"), c)
+            for n, c in sorted(names.items(), key=lambda kv: -len(kv[0])) if len(n) >= 2]
+
+
+def countries_in(text: str) -> list:
+    """Mã các nước được NHẮC TÊN trong một câu, theo thứ tự xuất hiện (cảnh định vị trên bản đồ — web.build_story)."""
+    from .. import lang
+    text = str(text or "")
+    taken, found = [], []
+    for rx, code in _mention_patterns(lang.code()):
+        for m in rx.finditer(text):
+            if any(a < m.end() and m.start() < b for a, b in taken):
+                continue
+            taken.append(m.span())
+            found.append((m.start(), code))
+    out = []
+    for _, code in sorted(found):
+        if code not in out:
+            out.append(code)
+    return out
 
 
 def sgg_code(label):

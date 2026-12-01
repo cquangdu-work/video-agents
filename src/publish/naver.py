@@ -50,8 +50,11 @@ def enabled(cfg: dict) -> bool:
 
 
 def video_path(script_id) -> Path:
-    """File video cho Naver (dựng cùng lúc với bản phát hành — assemble.py)."""
-    return OUTPUT / f"naver_{script_id}.mp4"
+    """File video cho Naver: bản không nhạc nền (dựng cùng lúc với bản phát hành — assemble.py, music_rights.py);
+    video dựng trước 01/12/2026 mang tên cũ naver_<id>.mp4."""
+    from .music_rights import no_music_path
+    path = no_music_path(script_id)
+    return path if path.exists() else OUTPUT / f"naver_{script_id}.mp4"
 
 
 def _tz(cfg: dict) -> timezone:

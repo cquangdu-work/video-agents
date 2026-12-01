@@ -439,6 +439,35 @@ def why_hook_problem(script: dict, summary: str) -> str:
     return ""
 
 
+# LỜI KHUYÊN (01/12/2026, Du: "đảm bảo không bị vi phạm quy tắc"). Chính sách kiếm tiền của YouTube (answer/1311392):
+# kênh có giọng AI đưa lời khuyên sức khoẻ / tài chính / pháp lý không được kiếm tiền; CLAUDE.md: kênh chỉ GIẢI THÍCH
+# số liệu. Trước đây chỉ có một dòng nhắc trong prompt; ý tưởng bài báo sức khoẻ ngày càng nhiều (thuốc giảm cholesterol,
+# người thức khuya nghỉ hưu sớm — 29-30/11) -> chặn bằng code câu BẢO người xem làm gì. Lời mời xem / đoán / tưởng
+# tượng ("hãy cùng xem", "thử đoán", "상상해 보세요") không phải lời khuyên.
+_ADVICE_VI = re.compile(
+    r"\b(?:bạn|các bạn|mọi người|ai cũng)\s+(?:nên|không nên|chớ|đừng|cần phải|phải)\b"
+    r"|\bhãy\s+(?!cùng\b|xem\b|nhìn\b|để ý\b|theo dõi\b|tưởng tượng\b|thử đoán\b|đoán\b|nhớ lại\b|chú ý\b)\w+"
+    r"|\b(?:nên|đừng|chớ|tránh)\s+(?:ăn|uống|ngủ|thức khuya|tập|dùng|mua|bán|đầu tư|gửi tiết kiệm|vay|hút|tiêm|"
+    r"đi khám|bỏ|cắt giảm|bổ sung)\b", re.I)
+_ADVICE_KO = re.compile(
+    r"(?<!보)(?:세요|십시오)(?=[.!?\s]|$)|(?:는|은) (?:게|것이) 좋(?:습니다|아요|겠)|(?:추천|권장)(?:합니다|해요|드립니다)"
+    r"|(?:드시|피하시|줄이시|늘리시|투자하시|사시|챙기시)(?:고|는|길)")
+
+
+def advice_problems(texts) -> list:
+    """Câu lời đọc bảo người xem làm gì -> lời báo lỗi (lỗi chặn, crew.content_problems)."""
+    rx = _ADVICE_KO if lang.code() == "ko" else _ADVICE_VI
+    out = []
+    for text in texts:
+        text = " ".join(str(text or "").split())
+        m = rx.search(text)
+        if m:
+            out.append(f"lời khuyên — câu “{_short(text)}” bảo người xem làm gì (“{m.group(0).strip()}”): kênh chỉ"
+                       " giải thích số liệu, không khuyên (YouTube không cho kiếm tiền nội dung AI khuyên về sức khoẻ /"
+                       " tài chính) — kể số liệu, để người xem tự rút ra")
+    return out
+
+
 def script_comparison_problems(script: dict, summary: str) -> list:
     """comparison_problems trên lời đọc của mọi cảnh trong một kịch bản."""
     return comparison_problems([s.get("voice", "") for s in script.get("scenes") or []

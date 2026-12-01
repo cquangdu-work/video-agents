@@ -236,6 +236,21 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _free_stale_url(con, url: str, now: datetime = None) -> bool:
+    """Ý tưởng bảng số CÙNG địa chỉ đã có từ hơn datatable.REVIVE_DAYS ngày mà CHƯA từng thành video -> đổi địa chỉ của
+    dòng cũ (thêm "#cu<id>", giữ lịch sử, kịch bản cũ vẫn trỏ đúng) để ý tưởng được nạp lại thành dòng MỚI (id mới:
+    main chỉ đọc 60 ý tưởng thô mới nhất). Không thì một chỉ số đã bị Biên tập bỏ qua một lần là mất vĩnh viễn."""
+    from .sources.datatable import REVIVE_DAYS
+    if not url:
+        return False
+    since = ((now or datetime.now(timezone.utc)) - timedelta(days=REVIVE_DAYS)).isoformat(timespec="seconds")
+    cur = con.execute(
+        "UPDATE ideas SET source_url = source_url || '#cu' || id WHERE source_url = ? AND created_at < ?"
+        " AND NOT EXISTS (SELECT 1 FROM scripts s JOIN videos v ON v.script_id = s.id WHERE s.idea_id = ideas.id)",
+        (url, since))
+    return cur.rowcount > 0
+
+
 def insert_raw_ideas(con, items, sim_threshold: float = 0.55) -> int:
     """Nạp ý tưởng thô, bỏ qua cái đã có (trùng URL hoặc tiêu đề quá giống).
 
@@ -252,6 +267,8 @@ def insert_raw_ideas(con, items, sim_threshold: float = 0.55) -> int:
         if not is_data_source(it.get("source")) and any(
                 similarity(it["title"], old) >= sim_threshold for old in existing):
             continue
+        if is_data_source(it.get("source")):
+            _free_stale_url(con, it.get("url", ""))
         try:
             con.execute(
                 "INSERT INTO ideas (title, title_norm, summary, source_name, source_url, lang, created_at)"

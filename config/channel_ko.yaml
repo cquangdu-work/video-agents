@@ -167,6 +167,28 @@ sources:
          origin: "세계보건기구(WHO)", per: người trưởng thành}
       - {slug: coffee-bean-production, kind: race, group: top, scale: 1000,
          name: "커피 생산량", unit: "천 톤", origin: "FAO"}
+      # 01/12/2026: kho bảng số cạn -> thêm 11 bảng (đã thử tải, có Hàn Quốc) — xem channel.yaml
+      - {slug: share-electricity-nuclear, kind: map, name: "원자력 발전 비율", unit: "%",
+         origin: "Ember, Energy Institute", per: số điện}
+      - {slug: nuclear-energy-generation, kind: race, group: top, name: "원자력 발전량", unit: "TWh",
+         origin: "Ember, Energy Institute"}
+      - {slug: share-electricity-solar, kind: map, name: "태양광 발전 비율", unit: "%",
+         origin: "Ember, Energy Institute", per: số điện}
+      - {slug: solar-energy-consumption, kind: race, group: top, start_year: 2010, name: "태양광 발전량",
+         unit: "TWh", origin: "Ember, Energy Institute"}
+      - {slug: per-capita-electricity-generation, kind: map, name: "1인당 발전량", unit: "kWh",
+         origin: "Ember, Energy Institute", period: ngày}
+      - {slug: aquaculture-farmed-fish-production, kind: race, group: top, scale: 1000000,
+         name: "양식 수산물 생산량", unit: "백만 톤", origin: "FAO"}
+      - {slug: human-development-index, kind: map, name: "인간개발지수(HDI)", unit: "점", origin: "유엔개발계획(UNDP)"}
+      - {slug: electricity-generation, kind: race, group: top, name: "총 발전량", unit: "TWh",
+         origin: "Ember, Energy Institute"}
+      - {slug: share-of-adults-defined-as-obese, kind: map, name: "성인 비만율", unit: "%",
+         origin: "세계보건기구(WHO)", per: người trưởng thành}
+      - {slug: share-electricity-wind, kind: map, name: "풍력 발전 비율", unit: "%",
+         origin: "Ember, Energy Institute", per: số điện}
+      - {slug: mean-years-of-schooling-long-run, kind: map, name: "평균 교육 연수(15–64세)", unit: "년",
+         origin: "Lee & Lee, Barro & Lee"}
 
   reddit:
     subreddits: []

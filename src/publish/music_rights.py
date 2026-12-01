@@ -1,0 +1,46 @@
+"""Nhạc nền CHỈ trên nền tảng được phép (01/12/2026, Du: "đảm bảo không bị vi phạm quy tắc").
+
+Nhạc nền của kênh tải từ YouTube Audio Library. Trang chính thức của thư viện (support.google.com/youtube/answer/3376882,
+đọc 01/12/2026) chỉ nói nhạc "copyright-safe" với Content ID của YouTube, và ghi rõ YouTube không hướng dẫn về các vấn
+đề nhạc có thể gặp NGOÀI nền tảng — không có câu nào cho phép dùng trên Facebook / Instagram / TikTok / Naver. Trước đó
+mọi Reel Facebook / Instagram và bản nháp TikTok đều mang nhạc này (chỉ Naver Clip đã dùng bản không nhạc).
+
+Vì vậy: YouTube nhận bản phát hành (có nhạc); nền tảng khác nhận bản KHÔNG nhạc nền (cùng hình, giọng + âm hiệu ứng do
+code tự tổng hợp), assemble dựng cùng lúc bằng một lượt ffmpeg. Muốn mở lại cho nền tảng nào (khi có nhạc được cấp
+phép cho nơi đó): thêm tên vào `publish.music_platforms` trong cấu hình kênh. TikTok: Du có thể chọn nhạc có bản
+quyền của chính TikTok trong app khi đăng từ hộp thư.
+"""
+import logging
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+OUTPUT = ROOT / "output"
+DEFAULT_PLATFORMS = ("youtube",)
+
+log = logging.getLogger(__name__)
+
+
+def music_platforms(cfg: dict) -> tuple:
+    value = ((cfg or {}).get("publish") or {}).get("music_platforms")
+    return tuple(value) if isinstance(value, (list, tuple)) else DEFAULT_PLATFORMS
+
+
+def no_music_path(script_id) -> Path:
+    """Bản không nhạc nền của một Short (assemble.py dựng)."""
+    return OUTPUT / f"nomusic_{script_id}.mp4"
+
+
+def file_for(video: dict, platform: str, cfg: dict) -> Path:
+    """File đem đăng lên `platform`. Nền tảng không được dùng nhạc mà chưa có bản không nhạc (video dựng trước 01/12/2026,
+    hoặc dựng bằng engine dự phòng Manim) -> bản phát hành, kèm cảnh báo trong log."""
+    main = ROOT / video["file"]
+    if platform in music_platforms(cfg) or not video.get("script_id"):
+        return main
+    clean = no_music_path(video["script_id"])
+    if clean.exists():
+        return clean
+    old = OUTPUT / f"naver_{video['script_id']}.mp4"          # tên cũ (chỉ kênh Hàn dựng, trước 01/12/2026)
+    if old.exists():
+        return old
+    log.warning("Video #%s chưa có bản không nhạc nền — %s nhận bản có nhạc", video.get("id"), platform)
+    return main

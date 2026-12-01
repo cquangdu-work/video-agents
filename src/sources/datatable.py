@@ -51,6 +51,68 @@ def anchored(idea: dict) -> bool:
     return any(name in text for name in ANCHOR_NAMES.get(lang.code(), ()))
 
 
+# CHỈ SỐ ĐÃ DÙNG (01/12/2026). Ca thật 27-30/11, cả hai kênh: `priority` của chủ đề tuần (src/themes.py) ghim CÙNG một bộ
+# chỉ số mỗi ngày (tỷ suất sinh, tuổi thọ, tuổi trung vị) — ý tưởng của chúng đã có trong kho nên bị bỏ trùng URL -> cả
+# tuần KHÔNG có ý tưởng số liệu mới, dây chuyền chỉ còn bài báo (hình toàn chữ, xem kém nhất kênh: 0-84 lượt). Xoay vòng
+# giờ lấy chỉ số CHƯA dùng trước; chỉ số dùng lâu rồi mà chưa từng thành video thì được làm lại (db.insert_raw_ideas).
+REVIVE_DAYS = 30
+_WB_URL = re.compile(r"data\.worldbank\.org/indicator/([^?#]+)\?([^#]*)")
+_OWID_URL = re.compile(r"ourworldindata\.org/grapher/([^?#]+)")
+_KOSIS_URL = re.compile(r"kosis\.kr/.*[?&]tblId=([^&#]+)")
+
+
+def url_key(url: str):
+    """(nhóm, khoá) của một ý tưởng bảng số theo địa chỉ nguồn: ("wb", mã) hai nước | ("wb_race", mã) | ("wb_world", mã)
+    | ("owid", slug) | ("kosis", mã bảng). Không phải bảng số -> None."""
+    url = str(url or "")
+    m = _WB_URL.search(url)
+    if m:
+        query = dict(p.split("=", 1) for p in m.group(2).split("&") if "=" in p)
+        if query.get("view") == "map":
+            return "wb_world", m.group(1)
+        return ("wb" if query.get("locations", "").count("-") == 1 else "wb_race"), m.group(1)
+    m = _OWID_URL.search(url)
+    if m:
+        return "owid", m.group(1)
+    m = _KOSIS_URL.search(url)
+    if m:
+        return "kosis", m.group(1)
+    return None
+
+
+def used_keys(con, now=None) -> dict:
+    """{nhóm: {khoá: lần dùng gần nhất}}: chỉ số đã ra ý tưởng trong REVIVE_DAYS ngày, hoặc đã từng thành video."""
+    from datetime import datetime, timedelta, timezone
+    since = ((now or datetime.now(timezone.utc)) - timedelta(days=REVIVE_DAYS)).isoformat(timespec="seconds")
+    rows = con.execute(
+        "SELECT i.source_url, i.created_at, EXISTS(SELECT 1 FROM scripts s JOIN videos v ON v.script_id = s.id"
+        " WHERE s.idea_id = i.id) AS made FROM ideas i WHERE i.source_name IN (%s)"
+        % ",".join("?" * len(DATA_SOURCES)), tuple(DATA_SOURCES)).fetchall()
+    out = {}
+    for url, at, made in rows:
+        key = url_key(url)
+        if key and (made or str(at or "") >= since):
+            group = out.setdefault(key[0], {})
+            group[key[1]] = max(group.get(key[1], ""), str(at or ""))
+    return out
+
+
+def with_used(cfg: dict, con) -> dict:
+    """Bản sao cấu hình, mỗi nguồn bảng số mang `used` của nhóm mình (worldbank.todays_indicators đọc)."""
+    used = used_keys(con)
+    src = dict(cfg.get("sources") or {})
+    if isinstance(src.get("worldbank"), dict):
+        wb = dict(src["worldbank"], used=used.get("wb", {}))
+        for sub, group in (("races", "wb_race"), ("world", "wb_world")):
+            if isinstance(wb.get(sub), dict):
+                wb[sub] = {**wb[sub], "used": used.get(group, {})}
+        src["worldbank"] = wb
+    for name in ("owid", "kosis"):
+        if isinstance(src.get(name), dict):
+            src[name] = {**src[name], "used": used.get(name, {})}
+    return {**cfg, "sources": src}
+
+
 def vn_number(x: float) -> str:
     """Viết số theo kiểu của KÊNH (src/lang.py), làm tròn vừa đủ để ĐỌC được: kênh Việt 36226.97 -> '36.227',
     83.74 -> '83,7', 0.721 -> '0,72' (kênh Hàn: '36,227', '83.7', '0.72'). Biên kịch chép nguyên dạng này

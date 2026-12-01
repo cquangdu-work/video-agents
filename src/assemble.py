@@ -455,14 +455,13 @@ def main():
                                                   script_id=args.script_id))
 
     if engine == "web" and not args.out:
-        # bản cho Naver Clip (kênh Hàn, src/publish/naver.py): cùng hình, chỉ giọng + hiệu ứng, KHÔNG nhạc nền —
-        # nhạc YouTube Audio Library có thể chỉ được phép trên YouTube; vài giây ffmpeg, không dựng lại hình
-        from .publish import naver
-        if naver.enabled(cfg):
-            try:
-                mix_web(raw, full_wav, None, OUTPUT / f"naver_{args.script_id}.mp4")
-            except Exception as exc:
-                log.warning("Không dựng được bản cho Naver Clip: %s", exc)
+        # bản KHÔNG nhạc nền cho Facebook / Instagram / TikTok / Naver Clip (src/publish/music_rights.py): cùng hình, chỉ
+        # giọng + hiệu ứng — nhạc YouTube Audio Library chỉ chắc chắn được phép trên YouTube; vài giây ffmpeg
+        from .publish import music_rights
+        try:
+            mix_web(raw, full_wav, None, music_rights.no_music_path(args.script_id))
+        except Exception as exc:
+            log.warning("Không dựng được bản không nhạc nền: %s", exc)
 
     if engine != "web":
         # ---- 2. Render hình theo thời lượng giọng

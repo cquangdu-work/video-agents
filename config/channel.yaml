@@ -129,7 +129,9 @@ sources:
       focus: [VNM, KOR]
       indicators: [SP.DYN.LE00.IN, NY.GDP.PCAP.CD, SP.DYN.TFRT.IN, IT.NET.USER.ZS,
                    SP.POP.65UP.TO.ZS, SP.URB.TOTL.IN.ZS, EG.USE.ELEC.KH.PC, SP.DYN.IMRT.IN,
-                   AG.LND.FRST.ZS, SL.AGR.EMPL.ZS, SL.TLF.CACT.FE.ZS, SH.XPD.CHEX.GD.ZS]
+                   AG.LND.FRST.ZS, SL.AGR.EMPL.ZS, SL.TLF.CACT.FE.ZS, SH.XPD.CHEX.GD.ZS,
+                   # 01/12/2026: thêm (năm nào thiếu số > 15% nước thì tự bỏ — worldbank.pick_world_year)
+                   NE.EXP.GNFS.ZS, NV.IND.MANF.ZS, SP.DYN.CBRT.IN, IT.CEL.SETS.P2, SE.XPD.TOTL.GD.ZS]
 
   # KOSIS — cổng thống kê quốc gia Hàn Quốc (cần KOSIS_API_KEY trong .env, không có thì bỏ qua).
   # Mỗi ngày đưa vào `per_day` bảng, xoay vòng. kind: nationality_race | vietnam_by_category
@@ -194,6 +196,32 @@ sources:
          unit: "kcal", origin: "FAO"}
       - {slug: share-electricity-coal, kind: map, name: "Tỷ lệ điện từ than", unit: "%",
          origin: "Ember, Energy Institute", per: số điện}
+      # 01/12/2026: kho bảng số cạn (mỗi bảng × năm số liệu chỉ ra MỘT ý tưởng) -> dây chuyền trôi sang bài báo, hình toàn
+      # chữ, xem kém nhất kênh. Thêm 12 bảng, đã thử tải: ≥ 47 nước (cuộc đua) / ≥ 146 nước (bản đồ), có Việt Nam.
+      - {slug: share-electricity-solar, kind: map, name: "Tỷ lệ điện từ năng lượng mặt trời", unit: "%",
+         origin: "Ember, Energy Institute", per: số điện}
+      - {slug: solar-energy-consumption, kind: race, group: top, start_year: 2010,
+         name: "Sản lượng điện mặt trời", unit: "TWh", origin: "Ember, Energy Institute"}
+      - {slug: share-electricity-hydro, kind: map, name: "Tỷ lệ điện từ thủy điện", unit: "%",
+         origin: "Ember, Energy Institute", per: số điện}
+      - {slug: cashew-nut-production, kind: race, group: top, scale: 1000,
+         name: "Sản lượng hạt điều", unit: "nghìn tấn", origin: "FAO"}
+      - {slug: share-electricity-wind, kind: map, name: "Tỷ lệ điện từ gió", unit: "%",
+         origin: "Ember, Energy Institute", per: số điện}
+      - {slug: aquaculture-farmed-fish-production, kind: race, group: top, scale: 1000000,
+         name: "Sản lượng thủy sản nuôi trồng", unit: "triệu tấn", origin: "FAO"}
+      - {slug: per-capita-electricity-generation, kind: map, name: "Sản lượng điện bình quân mỗi người",
+         unit: "kWh", origin: "Ember, Energy Institute", period: ngày}
+      - {slug: electricity-generation, kind: race, group: top, name: "Tổng sản lượng điện", unit: "TWh",
+         origin: "Ember, Energy Institute"}
+      - {slug: human-development-index, kind: map, name: "Chỉ số phát triển con người (HDI)", unit: "điểm",
+         origin: "UNDP"}
+      - {slug: banana-production, kind: race, group: top, scale: 1000000, name: "Sản lượng chuối",
+         unit: "triệu tấn", origin: "FAO"}
+      - {slug: share-of-adults-defined-as-obese, kind: map, name: "Tỷ lệ người trưởng thành béo phì", unit: "%",
+         origin: "Tổ chức Y tế Thế giới (WHO)", per: người trưởng thành}
+      - {slug: mean-years-of-schooling-long-run, kind: map, name: "Số năm đi học trung bình (15-64 tuổi)",
+         unit: "năm", origin: "Lee & Lee, Barro & Lee"}
 
   # Reddit chặn đường JSON công khai (403) với nhiều IP, nhất là IP đám mây của VM;
   # src/sources/reddit.py tự chuyển sang đường RSS. TẮT từ 19/11/2026: đo cả laptop lẫn VM, RSS

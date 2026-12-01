@@ -389,7 +389,8 @@ def fetch_world_maps(cfg: dict, indicators: list, today: date = None) -> list:
     names = {c: n for c, n in country_names().items() if c in world}    # tên theo ngôn ngữ kênh
     focus = cfg.get("focus") or ["VNM", "KOR"]
     items = []
-    for ind in todays_indicators(pool, int(cfg.get("per_day", 1)), today, cfg.get("priority")):
+    for ind in todays_indicators(pool, int(cfg.get("per_day", 1)), today, cfg.get("priority"),
+                                 cfg.get("used")):
         try:
             scale = float(ind.get("scale", 1) or 1)
             by_year = fetch_world_table(ind["code"], set(world))
@@ -409,17 +410,27 @@ def fetch_world_maps(cfg: dict, indicators: list, today: date = None) -> list:
     return items
 
 
-def todays_indicators(indicators: list, per_day: int, today: date = None, priority=()) -> list:
-    """Chọn per_day chỉ số cho hôm nay, xoay vòng hết danh sách rồi mới lặp lại. priority: mã chỉ số /
-    slug được yêu cầu (người xem, Du, video đột biến — src/topics.py) được lấy TRƯỚC xoay vòng."""
+def _key(i) -> str:
+    return (i.get("code") or i.get("slug")) if isinstance(i, dict) else None
+
+
+def todays_indicators(indicators: list, per_day: int, today: date = None, priority=(), used=None,
+                      key=_key) -> list:
+    """Chọn per_day chỉ số cho hôm nay. priority: mã chỉ số / slug được yêu cầu (người xem, Du, video đột biến —
+    src/topics.py; chủ đề tuần — src/themes.py) lấy TRƯỚC. used: {khoá: lần dùng gần nhất} (datatable.used_keys) —
+    chỉ số CHƯA dùng đi trước theo xoay vòng, đã dùng xếp sau (dùng lâu nhất trước); chỉ số ưu tiên đã dùng không
+    chiếm chỗ (ca thật 27-30/11/2026: chủ đề tuần ghim cùng 3 chỉ số đã có trong kho -> cả tuần 0 ý tưởng số liệu)."""
     if not indicators or per_day <= 0:
         return []
     n = min(per_day, len(indicators))
+    used = used or {}
     wanted = set(priority or ())
-    first = [i for i in indicators if isinstance(i, dict) and (i.get("code") or i.get("slug")) in wanted][:n]
+    first = [i for i in indicators if key(i) in wanted and key(i) not in used][:n]
     start = ((today or date.today()).toordinal() * per_day) % len(indicators)
     rotation = [indicators[(start + k) % len(indicators)] for k in range(len(indicators))]
-    return (first + [i for i in rotation if i not in first])[:n]
+    fresh = [i for i in rotation if key(i) not in used]
+    stale = sorted((i for i in rotation if key(i) in used), key=lambda i: str(used[key(i)]))
+    return (first + [i for i in fresh + stale if i not in first])[:n]
 
 
 def fetch_worldbank(cfg: dict, today: date = None) -> list:
@@ -427,7 +438,8 @@ def fetch_worldbank(cfg: dict, today: date = None) -> list:
     if len(countries) < 2:
         return []
     items = []
-    for ind in todays_indicators(cfg.get("indicators", []), int(cfg.get("per_day", 2)), today, cfg.get("priority")):
+    for ind in todays_indicators(cfg.get("indicators", []), int(cfg.get("per_day", 2)), today, cfg.get("priority"),
+                                 cfg.get("used")):
         try:
             series = fetch_indicator(ind, [c["iso3"] for c in countries[:2]],
                                      int(cfg.get("start_year", 1960)))
@@ -452,7 +464,8 @@ def fetch_races(cfg: dict, today: date = None) -> list:
         return []
     focus = cfg.get("focus") or []
     items = []
-    for ind in todays_indicators(cfg.get("indicators", []), int(cfg.get("per_day", 1)), today, cfg.get("priority")):
+    for ind in todays_indicators(cfg.get("indicators", []), int(cfg.get("per_day", 1)), today, cfg.get("priority"),
+                                 cfg.get("used")):
         try:
             series = fetch_indicator(ind, [c["iso3"] for c in countries],
                                      int(cfg.get("start_year", 1990)))

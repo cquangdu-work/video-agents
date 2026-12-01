@@ -72,6 +72,9 @@ def map_props(p: dict, colors: dict) -> dict:
     n = len(order)
     low, high = colors["surface"], colors["accent"]
     shade = {k: _mix(low, high, 0.15 + 0.85 * r / max(n - 1, 1)) for r, k in enumerate(order)}
+    locator = bool(p.get("locator"))      # cảnh ĐỊNH VỊ (locator_props): nước được nhắc tên tô màu nhấn, không số
+    if locator:
+        shade = {k: high for k in data}
     vn_color = shade.get(anchor, colors["muted"])         # màu đảo tự vẽ = màu nước "ta"
     fmt = lambda v: fmt_num(v, label_decimals(v, dec))
 
@@ -113,14 +116,31 @@ def map_props(p: dict, colors: dict) -> dict:
 
     marks = []
     for code, key in FOCUS:
-        if code in data:
+        if code in data and not locator:
             marks.append({"d": _path(countries[code]["rings"], to_xy), "color": colors[key]})
 
     out = {"region": region, "title": str(p.get("title", "")), "outline": " ".join(outline), "fills": fills,
            "islands": island_pts, "islandColor": vn_color, "islandLabels": island_labels, "marks": marks}
+    if locator:
+        names = []
+        for code in data:
+            marks.append({"d": _path(countries[code]["rings"], to_xy), "color": high})
+            # tâm của vùng LỚN NHẤT (Nga trải -180..180°, Mỹ có Alaska: tâm khung chung rơi ra nước khác)
+            ring = max(countries[code]["rings"], key=lambda r: _extent(r))
+            x, y = _px(to_xy((min(q[0] for q in ring) + max(q[0] for q in ring)) / 2,
+                             (min(q[1] for q in ring) + max(q[1] for q in ring)) / 2))
+            size = 40 if region == "asia" else 34
+            text = display_name(code)
+            half = _label_width(text, size) / 2
+            x = min(max(x, 40 + half), 1040 - half)              # tên không tràn mép khung
+            names.append({"text": text, "x": round(x, 1), "y": round(y - size * 0.9, 1), "anchor": "middle",
+                          "size": size, "color": colors["text"]})
+        out["names"] = names
+        if region == "asia":
+            return out
 
     # thang màu thấp -> cao
-    if order:
+    if order and not locator:
         caption = " · ".join(x for x in (str(p.get("year") or ""), str(p.get("unit") or "")) if x)
         out["legend"] = {"stops": [_mix(low, high, 0.15 + 0.85 * i / 9) for i in range(10)],
                          "lo": fmt(data[order[0]][1]), "hi": fmt(data[order[-1]][1]), "caption": caption,
@@ -168,6 +188,10 @@ def map_props(p: dict, colors: dict) -> dict:
         inset_labels.append({"text": name, "x": round(x, 1), "y": y, "anchor": text_anchor, "size": size,
                              "color": colors[anchor_key]})
     mark = [_px(to_xy(lon0, lat1)), _px(to_xy(lon1, lat0))]
+    if locator:                               # ô phóng to vẫn có (tên đảo), không bảng số
+        out["inset"] = {"frame": frame, "shapes": inset_shapes, "islands": inset_islands, "labels": inset_labels,
+                        "mark": mark, "background": colors["background"]}
+        return out
     total = int(p.get("total") or n)
     rows = []
     for code, key in FOCUS:
@@ -189,6 +213,19 @@ def map_props(p: dict, colors: dict) -> dict:
                       "mark": mark, "background": colors["background"]},
                panel=panel, ranksShown=ranks_shown)
     return out
+
+
+def locator_props(codes: list, title: str, colors: dict) -> dict:
+    """Cảnh ĐỊNH VỊ (01/12/2026): câu nhắc tên một-hai nước -> bản đồ châu Á / thế giới, các nước đó sáng màu nhấn kèm
+    tên, KHÔNG số. Video bài báo (không có bảng số) trước đó toàn cảnh chữ trên nền trống — 6/6 video mới nhất 30/11,
+    xem kém nhất kênh, và "slideshow chữ theo khuôn" là đúng kiểu YouTube không cho kiếm tiền. Dùng chung map_props nên
+    Hoàng Sa, Trường Sa (kênh Việt) / Dokdo, 동해 (kênh Hàn) vẫn luôn được vẽ, cùng màu nước mình khi nước mình sáng."""
+    from .geo import display_name, region_for
+    region = region_for(codes)
+    if region not in ("asia", "world"):
+        raise ValueError(f"không định vị được {codes}")
+    items = [{"code": c, "label": display_name(c), "value": 1.0} for c in codes]
+    return map_props({"title": title, "region": region, "items": items, "locator": True}, colors)
 
 
 # ------------------------------------------------------------------------- bản đồ 17 시도 (kênh Hàn, 24/11/2026)

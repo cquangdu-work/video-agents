@@ -8,7 +8,10 @@ import { pop, ramp } from "../lib/anim";
 // câu đó. Người tắt tiếng / xem lặp lại vẫn mang về đúng một điều.
 // opening: THẺ MỞ ĐẦU (24/11/2026) — cùng nội dung, hiện ĐỦ ngay khung đầu (người xem quyết định lướt trong 1-2 giây)
 // rồi mờ đi trong 0,3 giây cuối, mở ra cảnh đầu đã chạy sẵn. Thẻ cuối = thẻ đầu -> video phát lặp liền mạch.
-export const FindingCard: React.FC<{ f: Finding; brand: Brand; t: number; opening?: number }> = ({ f, brand, t, opening }) => {
+// withText (thẻ cuối): false khi phụ đề câu cuối đang chạy — hai khối chữ khác nhau cùng lúc thì người xem không đọc
+// kịp cái nào (khung cuối video 30/11/2026: câu mở đầu trên thẻ + phụ đề "mạng an toàn" + lời mời theo dõi).
+export const FindingCard: React.FC<{ f: Finding; brand: Brand; t: number; opening?: number; withText?: boolean }> = (
+  { f, brand, t, opening, withText = true }) => {
   const start = opening ? 0 : f.start, end = opening ? opening : f.end;
   if (t < start || t > end + 0.05) return null;
   const tl = t - start;
@@ -28,8 +31,10 @@ export const FindingCard: React.FC<{ f: Finding; brand: Brand; t: number; openin
           color: brand.accent, transform: `scale(${num})`, textShadow: `0 0 70px ${brand.accent}66`,
           whiteSpace: "nowrap" }}>{f.value}</div>
       )}
-      <div style={{ marginTop: 44, fontSize: long ? 50 : 58, fontWeight: 800, lineHeight: 1.3, color: brand.text,
-        textAlign: "center", wordBreak: "keep-all", opacity: txt, transform: `translateY(${(1 - txt) * 24}px)` }}>{f.text}</div>
+      {(opening || withText) && (
+        <div style={{ marginTop: 44, fontSize: long ? 50 : 58, fontWeight: 800, lineHeight: 1.3, color: brand.text,
+          textAlign: "center", wordBreak: "keep-all", opacity: txt, transform: `translateY(${(1 - txt) * 24}px)` }}>{f.text}</div>
+      )}
       {cta > 0 && (
         <div style={{ marginTop: 50, fontSize: 36, fontWeight: 700, color: brand.muted, opacity: cta, textAlign: "center",
           wordBreak: "keep-all" }}>▶ {f.cta}</div>

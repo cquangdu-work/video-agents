@@ -546,14 +546,15 @@ def fetch_kosis(cfg: dict, today: date = None) -> list:
     per_day = int(cfg.get("per_day", 1))
     if not tables or per_day <= 0:
         return []
-    start = ((today or date.today()).toordinal() * per_day) % len(tables)
-    rotation = [tables[(start + k) % len(tables)] for k in range(len(tables))]
-    # bảng của CHỦ ĐỀ TUẦN (src/themes.py) lấy trước xoay vòng: "DT_x" hoặc "DT_x:sgg" (cùng bảng, cấp 시군구)
-    pri = set(cfg.get("priority") or [])
+    # bảng của CHỦ ĐỀ TUẦN (src/themes.py) lấy trước xoay vòng: "DT_x" hoặc "DT_x:sgg" (cùng bảng, cấp 시군구);
+    # bảng CHƯA dùng đi trước (datatable.used_keys — khoá theo mã bảng trong địa chỉ nguồn, nên cấp tỉnh và 시군구
+    # của cùng một bảng tính chung một lần dùng)
+    from .worldbank import todays_indicators
     key = lambda t: f"{t.get('tbl')}:{t['level']}" if t.get("level") else str(t.get("tbl"))
-    first = [t for t in tables if key(t) in pri][:per_day]
+    by_tbl = cfg.get("used") or {}
+    used = {key(t): by_tbl[str(t.get("tbl"))] for t in tables if str(t.get("tbl")) in by_tbl}
     items = []
-    for t in (first + [t for t in rotation if t not in first])[:per_day]:
+    for t in todays_indicators(tables, per_day, today, cfg.get("priority"), used, key=key):
         build = BUILDERS.get(t.get("kind"))
         if not build:
             log.warning("KOSIS: không biết dạng bảng %s", t.get("kind"))
