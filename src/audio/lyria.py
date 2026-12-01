@@ -45,6 +45,9 @@ PALETTES = {
 }
 
 
+RECITATION_TRIES = 3
+
+
 def generated(folder: Path = MUSIC_DIR) -> list:
     return [t for t in scan_library(folder) if TAG in t["name"]]
 
@@ -108,10 +111,19 @@ def refill(cfg: dict, folder: Path = MUSIC_DIR, now: datetime = None, post=None)
         while (folder / file_name(mood, day, k)).exists():
             k += 1
         path = folder / file_name(mood, day, k)
-        try:
-            generate(prompt_for(mood, f"{day}-{mood}-{k}"), path, post=post)
-        except Exception as exc:
-            log.warning("Không tạo được nhạc Lyria (%s): %s", mood, exc)
+        ok = False
+        for attempt in range(RECITATION_TRIES):
+            try:
+                generate(prompt_for(mood, f"{day}-{mood}-{k}-{attempt}"), path, post=post)
+                ok = True
+                break
+            except Exception as exc:
+                # "recitation": Google chặn bài tạo ra giống bài có sẵn — NGẪU NHIÊN (đo 01/12/2026: cùng kiểu mô tả, lượt
+                # sau lại qua) -> thử phối khí khác. Lỗi khác (hết tiền, trần, mạng): dừng cả lượt.
+                log.warning("Không tạo được nhạc Lyria (%s, lần %d): %s", mood, attempt + 1, exc)
+                if "recitation" not in str(exc):
+                    break
+        if not ok:
             break
         log.info("Nhạc Lyria mới: %s", path.name)
         made.append(path)

@@ -357,6 +357,26 @@ class LyriaPoolTest(unittest.TestCase):
             self.assertEqual(lyria.refill(self.CFG, tmp, now + timedelta(days=14), post=self._post(calls)), [])
         self.assertEqual(lyria.refill({"music": {}}, tmp, now), [])         # chưa bật: không gọi gì
 
+    def test_recitation_block_is_retried(self):
+        # ca thật 01/12/2026: lượt đầu bị chặn "recitation", cùng kiểu mô tả gọi lại thì qua
+        from src import gemini_paid
+        from src.audio import lyria
+        tmp = Path(tempfile.mkdtemp())
+        calls, ok = [], self._post([])
+
+        class Blocked:
+            status_code = 400
+            text = '{"error":{"message":"Request blocked due to copyright/recitation content.","code":"recitation"}}'
+
+        def flaky(url, headers=None, json=None, timeout=None):
+            calls.append(json)
+            return Blocked() if len(calls) == 1 else ok(url, headers, json, timeout)
+        cfg = {"music": {"generate": {"enabled": True, "per_week": 1, "target_per_mood": 5}}}
+        with mock.patch.object(gemini_paid, "available", return_value=True), \
+                mock.patch.object(gemini_paid, "key", return_value="k"), mock.patch.object(gemini_paid, "record"):
+            made = lyria.refill(cfg, tmp, datetime(2026, 12, 1, tzinfo=timezone.utc), post=flaky)
+        self.assertEqual((len(made), len(calls)), (1, 2))
+
     def test_generated_tracks_are_preferred_and_credited(self):
         from src.audio import music
         tracks = [{"name": "calm-Osaka Rain - ALBIS.mp3", "mood": "calm"},
