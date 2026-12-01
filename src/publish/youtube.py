@@ -410,6 +410,21 @@ def get_status(video_id: str) -> dict:
     return items[0]["status"] if items else {}
 
 
+def privacy_statuses(video_ids: list, token: str = None) -> dict:
+    """{id video: chế độ hiển thị} của các video TRÊN KÊNH MÌNH (token chủ kênh nên thấy cả video riêng tư; 1 đơn vị /
+    50 video). Video không còn trên YouTube (đã xoá / bị gỡ) -> "deleted"."""
+    token = token or access_token()
+    out = {}
+    for i in range(0, len(video_ids), 50):
+        chunk = video_ids[i:i + 50]
+        r = requests.get(f"{API_URL}/videos", timeout=30, params={"part": "status", "id": ",".join(chunk)},
+                         headers={"Authorization": f"Bearer {token}"})
+        r.raise_for_status()
+        got = {it["id"]: (it.get("status") or {}).get("privacyStatus") for it in r.json().get("items", [])}
+        out.update({vid: got.get(vid) or "deleted" for vid in chunk})
+    return out
+
+
 def unschedule(video_id: str) -> dict:
     """Bỏ giờ hẹn công khai, để video RIÊNG TƯ vô thời hạn (không xoá — xoá thì Du tự làm).
     Cập nhật phần status là ghi đè cả phần đó, nên chép lại mọi thuộc tính đang có trừ publishAt."""

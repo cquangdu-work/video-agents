@@ -129,6 +129,23 @@ def is_year_number(value: float, title: str, suffix: str, voice: str = "") -> bo
 
 LOCATOR_MIN_SECONDS = 1.8    # cảnh định vị tô + hiện tên trong ~0,9 giây (MapView, s.locator)
 MAX_LOCATED = 3              # tối đa bấy nhiêu NƯỚC được định vị trong một video (mỗi nước một lần)
+# Cảnh có HÌNH (bản đồ, cuộc đua, biểu đồ, thanh so găng có cờ, vòng %) — cảnh chữ / số lớn trên nền trống không tính
+PICTURE_KINDS = {"map", "bar_race", "line_chart", "bar_chart", "versus", "percent"}
+
+
+def has_picture(spec: list) -> bool:
+    """Video có ít nhất một cảnh hình, hoặc một câu nhắc tên 1-2 nước (sẽ thành cảnh định vị trên bản đồ — build_story).
+    Daily không dựng video bài báo toàn chữ (01/12/2026: 6/6 video 30/11 là chữ + số trên nền xanh đậm, xem kém nhất)."""
+    for sc in spec or []:
+        if not isinstance(sc, dict):
+            continue
+        if sc.get("template") in PICTURE_KINDS:
+            return True
+        if sc.get("template") == "statement":
+            p = sc.get("params") or {}
+            if 1 <= len(geo.countries_in(f"{p.get('text') or ''} {sc.get('voice') or ''}")) <= 2:
+                return True
+    return False
 WEB_KINDS = {"intro", "statement", "big_number", "versus", "bar_chart", "percent", "line_chart",
              "map", "bar_race"}
 CLIPS = WEB / "public" / "clips"

@@ -46,7 +46,12 @@ KNOBS = {
     "opening": {"label": "Thẻ mở đầu", "center": 1.2, "step": 1.2, "lo": 0.0, "hi": 2.4},
 }
 METRIC = "avg_view_pct"     # mục tiêu của kênh là tỷ lệ xem hết -> % thời lượng được xem
-SHRINK = 3.0                # mỗi mức như có sẵn 3 video "trung bình": ít video thì không kết luận mạnh
+# Núm đo bằng thước khác (01/12/2026): thẻ mở đầu chỉ ảnh hưởng GIÂY ĐẦU -> đo bằng tỷ lệ người xem không lướt qua
+# (engagedViews / views). Đo bằng % thời lượng thì không thấy: kênh Hàn thẻ 2,4 giây ~24% xem tiếp so với ~43% của video
+# mở bằng bản đồ / cuộc đua, nhưng % thời lượng của chúng gần như nhau.
+KNOB_METRIC = {"opening": "engaged_pct"}
+METRIC_LABEL = {"avg_view_pct": "thời lượng được xem", "engaged_pct": "xem tiếp (không lướt qua)"}
+SHRINK = 3.0               # mỗi mức như có sẵn 3 video "trung bình": ít video thì không kết luận mạnh
 MIN_SAMPLES = 3             # dưới số video này không cập nhật gì
 SHIFT_MIN_N = 4             # mức mới phải có ít nhất chừng này video mới được dời khung về nó
 SHIFT_MARGIN = 0.3          # ... và hơn tâm khung ít nhất chừng này độ lệch chuẩn
@@ -108,9 +113,37 @@ def arms(knob: str, data: dict = None) -> list:
     return sorted({round(min(k["hi"], max(k["lo"], c + d * k["step"])), 3) for d in (-1, 0, 1)})
 
 
+def metric_of(knob: str) -> str:
+    return KNOB_METRIC.get(knob, METRIC)
+
+
+def _norm(knob: str, stats: dict) -> tuple:
+    """(trung bình chung, độ lệch chuẩn) theo THƯỚC ĐO của núm này."""
+    n = (stats.get("norm") or {}).get(knob)
+    if n:
+        return float(n["mean"]), float(n.get("sd") or 1.0)
+    return float(stats["mean"]), float(stats.get("sd") or 1.0)
+
+
+def plan(cfg: dict = None) -> tuple:
+    """(núm đang THỬ, {núm: giá trị KHOÁ}) theo cấu hình kênh `style.test` / `style.fixed` (01/12/2026).
+
+    6 núm x 3 mức với ~15 video/tuần thì mỗi mức chỉ vài video — kết quả là nhiễu. Chỉ thử vài núm quan trọng; núm
+    không thử dùng tâm khung (mức đã thắng rõ thì khung đã tự dời về nó); núm khoá dùng đúng giá trị khoá.
+    Không cấu hình `test` = thử mọi núm như trước."""
+    st = (cfg or {}).get("style") or {}
+    fixed = {}
+    for k, v in (st.get("fixed") or {}).items():
+        if k in KNOBS and v is not None:
+            fixed[k] = round(min(KNOBS[k]["hi"], max(KNOBS[k]["lo"], float(v))), 3)
+    test = st.get("test")
+    tested = set(KNOBS) if test is None else {k for k in test if k in KNOBS}
+    return tested - set(fixed), fixed
+
+
 def posterior(knob: str, value, stats: dict) -> tuple:
     """(trung bình, độ lệch chuẩn) ước lượng cho một mức — co về trung bình chung khi ít video."""
-    mu, sd = float(stats["mean"]), float(stats.get("sd") or 1.0)
+    mu, sd = _norm(knob, stats)
     st = ((stats.get("knobs") or {}).get(knob) or {}).get(_key(value)) or {"n": 0, "mean": mu}
     n = st["n"]
     return (n * st["mean"] + SHRINK * mu) / (n + SHRINK), sd / math.sqrt(n + SHRINK)
@@ -148,6 +181,7 @@ def assign(con, script_id: int, cfg: dict = None, legacy_spec: bool = False) -> 
             return row["assigned"]
         data = _data()
         on = ((cfg or {}).get("style") or {}).get("experiments", True) and not data.get("paused")
+        tested, fixed = plan(cfg)
         rng = random.Random(int(script_id) * 7919 + 17)        # cố định theo kịch bản: chạy lại vẫn vậy
         out = dict(row["assigned"]) if row else {}             # main đã gán sẵn độ dài lúc viết kịch bản
         for knob in KNOBS:
@@ -155,7 +189,9 @@ def assign(con, script_id: int, cfg: dict = None, legacy_spec: bool = False) -> 
                 continue
             if knob == "length" or (knob == "pace" and legacy_spec):
                 out[knob] = None        # độ dài chỉ gán được TRƯỚC khi viết (main); kịch bản cũ: không thử
-            elif on:
+            elif knob in fixed:
+                out[knob] = fixed[knob]
+            elif on and knob in tested:
                 out[knob] = choose(knob, data, rng)
             else:                                                  # tạm dừng thử: dùng tâm khung
                 out[knob] = round(float(window(knob, data)["center"]), 3)
@@ -194,6 +230,11 @@ def choose_length(cfg: dict, seed: int):
         data = _data()
         if not ((cfg or {}).get("style") or {}).get("experiments", True) or data.get("paused"):
             return None
+        tested, fixed = plan(cfg)
+        if "length" in fixed:
+            return fixed["length"]
+        if "length" not in tested:
+            return round(float(window("length", data)["center"]), 3)
         return choose("length", data, random.Random(int(seed) * 104729 + 3))
     except Exception as exc:
         log.warning("Không chọn được độ dài thử nghiệm: %s", exc)
@@ -237,11 +278,11 @@ def with_pacing(cfg: dict, st: dict) -> dict:
 
 # ------------------------------------------------------------- học mỗi tuần
 def _samples(con, rows: list) -> list:
-    """[(các núm đã dùng ĐÚNG mức được gán, % xem)] của các video đã đo."""
+    """[(các núm đã dùng ĐÚNG mức được gán, dòng số đo)] của các video đã đo (có ít nhất một thước đo)."""
     out = []
+    metrics = {METRIC, *KNOB_METRIC.values()}
     for r in rows:
-        v = r.get(METRIC)
-        if v is None or not r.get("script_id"):
+        if not r.get("script_id") or all(r.get(m) is None for m in metrics):
             continue
         st = get(con, r["script_id"])
         if not st:
@@ -252,8 +293,13 @@ def _samples(con, rows: list) -> list:
             if a is not None and b is not None and abs(float(a) - float(b)) < 1e-6:
                 used[knob] = float(b)
         if used:
-            out.append((used, float(v)))
+            out.append((used, r))
     return out
+
+
+def _mean_sd(vals: list) -> tuple:
+    mean = sum(vals) / len(vals)
+    return mean, (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5 or 1.0
 
 
 def _bounds(knob: str, w: dict) -> tuple:
@@ -268,8 +314,8 @@ def evolve(data: dict, now: datetime = None) -> list:
     stats, notes = data.get("stats") or {}, []
     if not stats.get("based_on"):
         return notes
-    sd = float(stats.get("sd") or 1.0)
     for knob, k in KNOBS.items():
+        sd = _norm(knob, stats)[1]
         w = window(knob, data)
         c = round(float(w["center"]), 3)
         vals = arms(knob, data)
@@ -287,9 +333,9 @@ def evolve(data: dict, now: datetime = None) -> list:
             continue                                         # Du đã chặn hướng này
         data.setdefault("windows", {})[knob] = {**w, "center": new}
         raw = lambda v: (group.get(_key(v)) or {})
-        note = (f"{k['label']}: tự dời khung về {fmt(knob, new)} — {fmt(knob, best)} được xem"
-                f" {raw(best).get('mean', 0):.0f}% ({n_best} video), {fmt(knob, c)} {raw(c).get('mean', 0):.0f}%"
-                f" ({raw(c).get('n', 0)} video)")
+        note = (f"{k['label']}: tự dời khung về {fmt(knob, new)} — {fmt(knob, best)}"
+                f" {METRIC_LABEL[metric_of(knob)]} {raw(best).get('mean', 0):.0f}% ({n_best} video),"
+                f" {fmt(knob, c)} {raw(c).get('mean', 0):.0f}% ({raw(c).get('n', 0)} video)")
         notes.append(note)
         _history(data, knob, c, new, "tự học", now)
     return notes
@@ -338,18 +384,27 @@ def update(con, rows: list, now: datetime = None) -> list:
     now = now or datetime.now(timezone.utc)
     data, notes, changed = _data(), [], False
     samples = _samples(con, rows)
-    if len(samples) >= MIN_SAMPLES:
-        vals = [v for _, v in samples]
-        mean = sum(vals) / len(vals)
-        sd = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5 or 1.0
-        groups = {}
-        for used, v in samples:
-            for knob, x in used.items():
+    main = [float(r[METRIC]) for _, r in samples if r.get(METRIC) is not None]
+    if len(main) >= MIN_SAMPLES:
+        mean, sd = _mean_sd(main)
+        groups, norm = {}, {}
+        for knob in KNOBS:
+            m = metric_of(knob)
+            pts = [(used[knob], float(r[m])) for used, r in samples if knob in used and r.get(m) is not None]
+            if m != METRIC:
+                # thước đo riêng: chưa đủ video thì CHƯA so (không co về trung bình của một thước đo khác)
+                if len(pts) < MIN_SAMPLES:
+                    continue
+                mu, s = _mean_sd([v for _, v in pts])
+                norm[knob] = {"metric": m, "n": len(pts), "mean": round(mu, 3), "sd": round(s, 3)}
+            for x, v in pts:
                 groups.setdefault(knob, {}).setdefault(_key(x), []).append(v)
-        data["stats"] = {"metric": METRIC, "based_on": len(samples), "mean": round(mean, 3), "sd": round(sd, 3),
+        data["stats"] = {"metric": METRIC, "based_on": len(main), "mean": round(mean, 3), "sd": round(sd, 3),
                          "knobs": {k: {x: {"n": len(vs), "mean": round(sum(vs) / len(vs), 3)}
                                        for x, vs in g.items()} for k, g in groups.items()},
                          "updated_at": now.isoformat(timespec="seconds")}
+        if norm:
+            data["stats"]["norm"] = norm
         notes = evolve(data, now)
         changed = True
     prod = production_prefs(rows)
@@ -422,18 +477,25 @@ def _leader(knob: str, data: dict) -> str:
         return ""
     best = max(vals, key=lambda v: posterior(knob, v, stats)[0])
     g = group[_key(best)]
-    return f"{fmt(knob, best)} ({g['mean']:.0f}% thời lượng được xem, {g['n']} video)"
+    return f"{fmt(knob, best)} ({g['mean']:.0f}% {METRIC_LABEL[metric_of(knob)]}, {g['n']} video)"
 
 
-def status_text(data: dict = None) -> str:
+def status_text(data: dict = None, cfg: dict = None) -> str:
     data = _data() if data is None else data
+    tested, fixed = plan(cfg)
     head = ("⏸ Đang TẠM DỪNG thử — mọi video dùng tâm khung (/kieu bat để thử tiếp)" if data.get("paused") else
-            "🎛 Phong cách dựng đang thử (mỗi video một tổ hợp, Chủ nhật so % thời lượng được xem):")
+            "🎛 Phong cách dựng (núm 🧪 đang thử: mỗi video một mức, Chủ nhật so số đo; núm 📌 cố định):")
     lines = [head]
     for knob, k in KNOBS.items():
         lead = _leader(knob, data)
-        lines.append(f"• {k['label']}: " + " · ".join(fmt(knob, v) for v in arms(knob, data))
-                     + (f" — dẫn: {lead}" if lead else ""))
+        if knob in fixed:
+            lines.append(f"📌 {k['label']}: khoá {fmt(knob, fixed[knob])} (cấu hình style.fixed)")
+        elif knob in tested:
+            lines.append(f"🧪 {k['label']}: " + " · ".join(fmt(knob, v) for v in arms(knob, data))
+                         + f" — đo bằng % {METRIC_LABEL[metric_of(knob)]}" + (f" — dẫn: {lead}" if lead else ""))
+        else:
+            lines.append(f"📌 {k['label']}: {fmt(knob, window(knob, data)['center'])} (tâm khung)"
+                         + (f" — dẫn: {lead}" if lead else ""))
     if not (data.get("stats") or {}).get("based_on"):
         lines.append(f"(Chưa đủ số liệu: cần ≥ {MIN_SAMPLES} video dựng theo cách này có % xem.)")
     lines.append("Chỉnh: /giong nhanh|cham · /nhac to|nho · /nhip nhanh|cham · /chu to|nho · /video ngan|dai"
@@ -448,22 +510,28 @@ def latest_applied(con, knob: str):
     return json.loads(r["applied"] or "{}").get(knob) if r else None
 
 
-def weekly_lines(con, now: datetime = None, notes=()) -> list:
+def weekly_lines(con, now: datetime = None, notes=(), cfg: dict = None) -> list:
     """Mục "🎬 Học cách dựng" của báo cáo tuần."""
     data = _data()
+    tested, fixed = plan(cfg)
     lines = ["", "🎬 Học cách dựng:"]
     stats = data.get("stats") or {}
     if stats.get("based_on"):
         for knob, k in KNOBS.items():
             g = (stats.get("knobs") or {}).get(knob) or {}
             if g:
-                lines.append(f"  {k['label']}: " + " · ".join(
+                lines.append(f"  {k['label']} (% {METRIC_LABEL[metric_of(knob)]}): " + " · ".join(
                     f"{fmt(knob, float(x))} {v['mean']:.0f}% (n={v['n']})"
                     for x, v in sorted(g.items(), key=lambda kv: float(kv[0]))))
     else:
         lines.append("  Đang thử: " + "; ".join(
-            f"{k['label'].lower()} {' / '.join(fmt(knob, v) for v in arms(knob, data))}" for knob, k in KNOBS.items()))
+            f"{k['label'].lower()} {' / '.join(fmt(knob, v) for v in arms(knob, data))}" for knob, k in KNOBS.items()
+            if knob in tested))
         lines.append(f"  (cần ≥ {MIN_SAMPLES} video dựng theo cách này có % xem mới so được)")
+    if fixed or set(KNOBS) - tested:
+        lines.append("  Cố định: " + "; ".join(
+            f"{k['label'].lower()} {fmt(knob, fixed[knob] if knob in fixed else window(knob, data)['center'])}"
+            for knob, k in KNOBS.items() if knob not in tested))
     lines += [f"  ↪ {n}" for n in notes]
     loss = (data.get("production") or {}).get("template_loss") or {}
     if len(loss) >= 2:
@@ -485,7 +553,7 @@ def main():
         st = assign(con, sid, load_config(), legacy_spec=True)
         print(f"Kịch bản #{sid}:", ", ".join(f"{KNOBS[k]['label']} {fmt(k, v)}" for k, v in st.items()))
         return
-    print(status_text())
+    print(status_text(cfg=load_config()))
     print(production_block() or "(chưa đủ số liệu giữ chân theo loại cảnh)")
 
 

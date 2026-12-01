@@ -130,6 +130,28 @@ class PickTest(DailyCase):
         self.assertEqual([c["id"] for c in picked], [3, 2, 1])
         self.assertEqual([c["streak"] for c in picked], [0, 1, 1])
 
+    def test_at_most_one_article_in_three_shorts(self):
+        # 01/12/2026: bài báo xem kém hơn bảng số; 30/11 cả 6 video hai kênh là bài báo toàn chữ
+        from src.sources import datatable as dt
+        self.script(1, 30.0); self.script(2, 20.0)
+        self.con.execute("UPDATE ideas SET source_name=? WHERE id=2", (dt.OWID_SOURCE,))   # 1: bài báo, 2: bảng số
+        self.script(9, 25.0)
+        self.con.execute("UPDATE ideas SET source_name=? WHERE id=9", (dt.WB_SOURCE,))
+        vid = db.upsert_video(self.con, 9, "f", "T", "D", [], [])
+        db.update_video(self.con, vid, tg_message_id=5)                 # video gần nhất: bảng số
+        self.con.commit()
+        self.assertEqual([c["id"] for c in daily.pick_candidates(self.con, CFG)], [1, 2])
+        self.script(8, 25.0)                                             # thêm một bài báo đã gửi gần đây
+        vid = db.upsert_video(self.con, 8, "f", "T", "D", [], [])
+        db.update_video(self.con, vid, tg_message_id=6)
+        self.con.execute("UPDATE videos SET created_at=? WHERE script_id=9", (iso(1),))
+        self.con.commit()
+        self.assertEqual(daily.recent_families(self.con), ["bai-bao", "viet-han"])
+        picked = daily.pick_candidates(self.con, CFG)
+        self.assertEqual([(c["id"], c["art_cap"]) for c in picked], [(2, False), (1, True)])
+        self.assertFalse(daily.article_capped(["viet-han", "the-gioi", "bai-bao"], CFG))   # đã cách 2 Shorts
+        self.assertFalse(daily.article_capped(["bai-bao"], {"daily": {"article_every": 1}}))  # 1 = không giới hạn
+
     def test_too_short_legacy_script_is_skipped_before_spending_tts(self):
         # Ca thật trên VM: kịch bản đời cũ 3 cảnh ~115 từ có điểm CAO NHẤT nên bị chọn trước
         self.script(1, 26.5, words=110)
@@ -227,6 +249,25 @@ class RunTest(DailyCase):
         self.ran.clear()
         self.assertEqual(daily.run_daily(runner=self.runner()), 0)   # chạy lại trong ngày
         self.assertEqual(self.ran, [])
+
+    def test_text_only_article_is_not_built_and_does_not_use_up_attempts(self):
+        # spec bài báo toàn chữ / số trên nền trống (ca thật video Hàn #19, 30/11) -> không dựng, không tốn giọng đọc
+        import yaml
+        for sid in (1, 2, 3):
+            self.script(sid, 30 - sid)
+        only_text = [{"template": "statement", "voice": "Sao cách 130 tỷ năm.", "params": {"text": "130 tỷ năm"}},
+                     {"template": "big_number", "voice": "Oxy chỉ bằng 1/240.", "params": {"value": 240}}]
+        with_map = only_text + [{"template": "statement", "voice": "Nhật Bản phóng tàu năm 2024.", "params": {}}]
+        (self.root / "specs" / "script_1.yaml").write_text(yaml.safe_dump(only_text, allow_unicode=True), "utf-8")
+        (self.root / "specs" / "script_2.yaml").write_text(yaml.safe_dump(only_text, allow_unicode=True), "utf-8")
+        (self.root / "specs" / "script_3.yaml").write_text(yaml.safe_dump(with_map, allow_unicode=True), "utf-8")
+        made = daily.run_daily(skip_ideas=True, runner=self.runner())
+        self.assertEqual(made, 1)
+        self.assertEqual(self.ran, [("assemble", "3"), ("review", "3")])   # câu nhắc Nhật Bản -> cảnh định vị
+        self.assertEqual(db.get_state(self.con, "textonly_1"), "1")
+        self.assertIsNone(db.get_state(self.con, "prod_fail_1"))          # không phải lỗi của kịch bản
+        self.assertEqual([c["id"] for c in daily.pick_candidates(self.con, CFG)], [])
+        self.assertEqual(self.msgs, [])
 
     def test_falls_back_to_next_script_and_reports(self):
         self.script(1, 26.5); self.script(2, 25.5); self.script(3, 20.0)

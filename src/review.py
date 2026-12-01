@@ -1125,7 +1125,7 @@ def _handle_style(con, text: str) -> bool:
         return False
     try:
         if t == "/kieu":
-            tg.send_message(style.status_text())
+            tg.send_message(style.status_text(cfg=load_config()))
         elif t in ("/kieu tat", "/kieu bat"):
             style.set_paused(t.endswith("tat"))
             tg.send_message("⏸ Tạm dừng thử nghiệm: video kế tiếp dùng tâm khung của mỗi núm. /kieu bat để thử tiếp."

@@ -291,6 +291,46 @@ class RichSceneTimeTest(unittest.TestCase):
         self.assertEqual(got[1]["voice"], self.Q)
 
 
+class VisualFirstTest(unittest.TestCase):
+    """01/12/2026: mở bằng bản đồ / cuộc đua ~43% người xem không lướt qua (kênh Hàn), mở bằng chữ ~23%."""
+    HOOK = "Hàn Quốc đứng thứ 23 trong 209 nước về tỷ lệ rừng."
+    MAP = {"title": "Tỷ lệ rừng", "region": "world", "items": [{"label": "Hàn Quốc", "value": 64.1, "code": "KOR"}]}
+
+    def test_hook_moves_onto_the_map_right_after_it_and_no_words_are_lost(self):
+        spec = [{"template": "intro"},
+                {"template": "statement", "seconds": 3, "voice": self.HOOK, "params": {"text": "Thứ 23"}},
+                {"template": "map", "seconds": 5, "voice": "Câu hai.", "params": self.MAP},
+                {"template": "big_number", "seconds": 3, "voice": "Câu ba.", "params": {"value": 64.1}}]
+        got = crew.visual_first(spec)
+        self.assertEqual([s["template"] for s in got], ["intro", "map", "big_number"])
+        self.assertEqual(got[1]["voice"], f"{self.HOOK} Câu hai.")     # gộp: bản đồ không tô lại lần hai
+        self.assertEqual(got[1]["seconds"], 8)
+        self.assertEqual(spec[2]["voice"], "Câu hai.")                  # spec gốc không bị sửa
+
+    def test_far_visual_is_copied_to_the_front_and_kept_in_place(self):
+        spec = [{"template": "big_number", "seconds": 2, "voice": self.HOOK, "params": {"value": 23}},
+                {"template": "statement", "seconds": 2, "voice": self.HOOK, "params": {"text": "Rừng"}},
+                {"template": "percent", "seconds": 3, "voice": "Câu hai.", "params": {"value": 64.1}},
+                {"template": "bar_race", "seconds": 6, "voice": "Câu ba dài.", "params": {"years": [1990, 2020]}}]
+        got = crew.visual_first(spec)
+        self.assertEqual([s["template"] for s in got], ["bar_race", "percent", "bar_race"])
+        self.assertEqual((got[0]["voice"], got[0]["seconds"], got[0].get("lead")), (self.HOOK, 4.0, True))
+        got[0]["params"]["years"].append(2030)
+        self.assertEqual(got[2]["params"]["years"], [1990, 2020])        # bản sao riêng, không dính hình gốc
+        # bản sao ở đầu: hình còn quay lại sau nên không bị luật "≥ 5 giây" bắt, không bị đổi thành đường
+        self.assertEqual(crew.short_rich_scenes(got[:1], 3.4), [])
+        self.assertEqual(crew.short_race_to_line(got[:1], 3.4)[0]["template"], "bar_race")
+
+    def test_nothing_changes_when_video_opens_on_a_picture_or_has_none(self):
+        opens = [{"template": "map", "seconds": 5, "voice": self.HOOK, "params": self.MAP},
+                 {"template": "statement", "seconds": 3, "voice": "Câu hai."}]
+        self.assertEqual(crew.visual_first(opens), opens)
+        article = [{"template": "statement", "seconds": 3, "voice": self.HOOK},
+                   {"template": "versus", "seconds": 3, "voice": "Câu hai."}]
+        self.assertEqual(crew.visual_first(article), article)
+        self.assertEqual(crew.visual_first([]), [])
+
+
 class MapSceneBuildTest(unittest.TestCase):
     """Dựng cảnh bản đồ (không render: chặn play/wait) cho cả hai nhánh. Lỗi thật 12/11: biến
     thứ hạng đặt tên `low` đè lên màu `low` của thang màu -> mọi bản đồ thế giới sập."""

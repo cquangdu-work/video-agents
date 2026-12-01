@@ -399,6 +399,35 @@ def _paid_lines(now) -> list:
     return ["", line] if line else []
 
 
+def sync_privacy(con, token: str = None, fetch=None) -> list:
+    """Chế độ hiển thị THẬT trên YouTube của mọi video đã đăng -> cột videos.youtube_privacy. Ca thật 01/12/2026: Du tự
+    chuyển video Hàn #7 sang riêng tư, DB vẫn ghi công khai nên agent Cộng đồng báo 404 mỗi sáng. Video đang hẹn giờ
+    vẫn "private" tới giờ công khai (không đổi gì). Trả về dòng báo cáo cho video vừa THÔI công khai."""
+    from ..publish import youtube
+    rows = con.execute("SELECT id, youtube_id, youtube_privacy FROM videos"
+                       " WHERE status = 'published' AND youtube_id IS NOT NULL").fetchall()
+    if not rows:
+        return []
+    got = (fetch or youtube.privacy_statuses)([r["youtube_id"] for r in rows], token)
+    gone = []
+    for r in rows:
+        new = got.get(r["youtube_id"])
+        if not new or new == r["youtube_privacy"]:
+            continue
+        db.update_video(con, r["id"], youtube_privacy=new)
+        log.info("Video #%s trên YouTube: %s -> %s", r["id"], r["youtube_privacy"], new)
+        if r["youtube_privacy"] in (None, "public") and new != "public":
+            gone.append(f"  #{r['id']}: {new}")
+    return (["", "🔒 Video không còn công khai trên YouTube (đồng bộ mỗi tuần):"] + gone) if gone else []
+
+
+def _quota_lines(now) -> list:
+    """Hạn mức YouTube Data API 7 ngày qua (chung hai kênh) và việc nào ăn nhiều nhất (src/publish/yt_quota.py)."""
+    from ..publish import yt_quota
+    line = yt_quota.week_line(now)
+    return ["", line] if line else []
+
+
 def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
     now = now or datetime.now(timezone.utc)
     videos = published_videos(con)
@@ -422,13 +451,18 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
     from .. import community, fb_insights, growth, ig_insights, learning, style, topics, yt_craft, yt_insights, yt_news
     from . import big_channels, rising
     style_notes, growth_lines, insight_lines, big_lines, fb_lines = [], [], [], [], []
-    rising_lines, craft_lines = [], []
+    rising_lines, craft_lines, privacy_lines = [], [], []
     if not dry_run:
         from ..publish import youtube
         try:
             token = youtube.access_token()
         except Exception:
             token = None
+        if token:
+            try:
+                privacy_lines = sync_privacy(con, token)      # video Du tự ẩn / bị gỡ: DB biết để các agent bỏ qua
+            except Exception as exc:
+                log.warning("Đồng bộ chế độ hiển thị lỗi: %s", exc)
         try:
             # AGENT TĂNG TRƯỞNG: đo cả kênh, tiến độ YPP, video đột biến -> ưu tiên + xếp hàng làm tiếp
             growth_lines = growth.update(con, cfg, rows, now, token)
@@ -509,6 +543,7 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
 
     report =format_report(rows, len(videos), source, weight_notes, insights)
     for part, what in ((lambda: growth_lines, "tăng trưởng"),
+                       (lambda: privacy_lines, "chế độ hiển thị"),
                        (lambda: insight_lines, "hiểu YouTube"),
                        (lambda: big_lines, "học kênh lớn"),
                        (lambda: rising_lines, "kênh đang lên"),
@@ -516,10 +551,11 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
                        (lambda: fb_lines, "Facebook"),
                        (lambda: yt_news.report_lines(con, now), "tin YouTube"),
                        (lambda: learning.weekly_lines(con, now), "tự học"),
-                       (lambda: style.weekly_lines(con, now, style_notes), "học cách dựng"),
+                       (lambda: style.weekly_lines(con, now, style_notes, cfg), "học cách dựng"),
                        (lambda: community.weekly_lines(con, now), "cộng đồng"),
                        (lambda: topics.weekly_lines(con, now), "chủ đề được yêu cầu"),
-                       (lambda: _paid_lines(now), "Gemini trả phí")):
+                       (lambda: _paid_lines(now), "Gemini trả phí"),
+                       (lambda: _quota_lines(now), "hạn mức YouTube")):
         try:
             report = "\n".join([report] + part())
         except Exception as exc:

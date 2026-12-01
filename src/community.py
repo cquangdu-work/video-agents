@@ -49,6 +49,8 @@ def recent_videos(con, days: int = 60, limit: int = 30) -> list:
         "SELECT v.id, v.youtube_id, v.title, i.summary, i.source_url FROM videos v"
         " LEFT JOIN scripts s ON s.id = v.script_id LEFT JOIN ideas i ON i.id = s.idea_id"
         " WHERE v.status = 'published' AND v.youtube_id IS NOT NULL"
+        # video còn hẹn giờ / Du tự ẩn / bị gỡ (weekly.sync_privacy): chưa / không có bình luận để đọc (từng 404 mỗi sáng)
+        " AND COALESCE(v.youtube_privacy, 'public') = 'public'"
         " AND COALESCE(v.published_at, v.created_at) >= ? ORDER BY v.id DESC LIMIT ?", (since, limit)).fetchall()
     return [dict(r) for r in rows]
 

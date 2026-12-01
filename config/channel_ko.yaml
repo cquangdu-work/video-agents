@@ -253,6 +253,13 @@ pacing:
 
 style:
   experiments: true
+  # Chỉ THỬ vài núm (01/12/2026, Du duyệt): 6 núm x 3 mức với ~15 video/tuần thì mỗi mức vài video, kết quả nhiễu.
+  # Núm không thử dùng tâm khung (mức đã thắng rõ thì khung tự dời về đó); Du vẫn dời được bằng /giong, /nhac...
+  test: [length, opening]
+  # KHOÁ thẻ mở đầu = 0 giây (01/12/2026): khung đầu là HÌNH của cảnh, không phải thẻ chữ trên nền trống. Đo tới
+  # 01/12: video mở bằng bản đồ / cuộc đua ~43% (Hàn) / ~55% (Việt) người xem không lướt qua, mở bằng chữ / thẻ
+  # ~23% / ~46%. Sau ~1 tuần so lại; bỏ dòng này là thử lại 0 / 1,2 / 2,4 giây (đo bằng tỷ lệ xem tiếp).
+  fixed: {opening: 0}
 
 community:
   enabled: true       # bật 24/11/2026: kênh có bình luận đầu tiên; nháp trả lời tiếng Hàn + bản dịch, Du ✅ mới đăng
@@ -265,6 +272,11 @@ growth:
 # khớp `words` được ưu tiên tới khi đủ theme_shorts Short; thứ Bảy video dài = các Short đó, tiêu đề = `title`.
 # wb = mã World Bank, owid = slug OWID, kosis = bảng KOSIS ("DT_x" hoặc "DT_x:sgg"). Căn cứ chọn: quét YouTube 24/11.
 longform:
+  # TẠM DỪNG từ 01/12/2026 (Du duyệt): 5 video dài của hai kênh được tổng cộng 3 lượt xem, mỗi tuần tốn 3.200 đơn vị
+  # hạn mức YouTube + ~1 giờ dựng + thời gian duyệt. Timer vẫn chạy: thứ Bảy soát số kênh, đủ resume_when thì tự làm
+  # lại. Chủ đề tuần (themes) cũng nghỉ theo. Dựng tay: python -m src.longform --force
+  paused: true
+  resume_when: {subscribers: 300, short_views: 10000}
   max_chapters: 8
   themes_start: "2026-11-22"
   theme_shorts: 4

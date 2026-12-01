@@ -14,6 +14,7 @@ dài có script_id rỗng, không đẩy TikTok.
 import argparse
 import json
 import logging
+import os
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -446,6 +447,38 @@ def send(result: dict) -> int:
         con.close()
 
 
+def paused_reason(cfg: dict, con=None, stats=None) -> str:
+    """Lý do bỏ qua video dài tuần này ("" = làm). TẠM DỪNG từ 01/12/2026 (Du duyệt): 5 video dài của hai kênh được tổng
+    cộng 3 lượt xem — kênh mới, ít người đăng ký thì video dài không có ai đề xuất / tìm tới, trong khi mỗi tuần tốn 3.200
+    đơn vị hạn mức YouTube (hai lần tải), ~1 giờ dựng và thời gian Du duyệt. Tự bật lại khi kênh có ≥ `subscribers`
+    người đăng ký HOẶC một Short ≥ `short_views` lượt xem (`longform.resume_when`). stats: (người đăng ký, lượt xem
+    Short cao nhất) — để test; mặc định đọc YouTube (2 đơn vị hạn mức)."""
+    lf = (cfg or {}).get("longform") or {}
+    if not lf.get("paused"):
+        return ""
+    want = lf.get("resume_when") or {}
+    need_subs, need_views = int(want.get("subscribers", 300)), int(want.get("short_views", 10_000))
+    try:
+        subs, best = stats if stats is not None else _channel_reach(con)
+    except Exception as exc:
+        return f"video dài đang tạm dừng (không đọc được số kênh: {exc})"
+    if subs >= need_subs or best >= need_views:
+        log.info("Video dài tự bật lại: %d người đăng ký, Short cao nhất %d lượt xem", subs, best)
+        return ""
+    return (f"video dài đang tạm dừng — kênh {subs} người đăng ký, Short cao nhất {best:,} lượt xem; tự bật lại khi"
+            f" ≥ {need_subs} người đăng ký hoặc một Short ≥ {need_views:,} lượt xem")
+
+
+def _channel_reach(con) -> tuple:
+    """(người đăng ký, lượt xem công khai cao nhất của một Short) — 1 đơn vị + 1 đơn vị / 50 video."""
+    from .publish import youtube
+    subs = youtube.channel_stats(youtube.access_token())["subscribers"]
+    ids = [r["youtube_id"] for r in con.execute("SELECT youtube_id FROM videos WHERE status='published'"
+                                                " AND youtube_id IS NOT NULL AND script_id IS NOT NULL")]
+    views = youtube.public_stats(ids, os.getenv("YOUTUBE_API_KEY", "")) if ids else {}
+    return subs, max((v["views"] for v in views.values()), default=0)
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -453,6 +486,7 @@ def main():
     from dotenv import load_dotenv
     load_dotenv(ROOT / ".env")
     ap = argparse.ArgumentParser(description="Video dài hằng tuần")
+    ap.add_argument("--force", action="store_true", help="dựng cả khi video dài đang tạm dừng (longform.paused)")
     ap.add_argument("--no-send", action="store_true")
     ap.add_argument("--concurrency", type=int, default=3)
     ap.add_argument("--thumb", type=int, metavar="ID_VIDEO",
@@ -472,6 +506,16 @@ def main():
             youtube.set_thumbnail(v["youtube_id"], out)
             print("Đã gắn lên YouTube:", v["youtube_id"])
         return
+    if not a.force:
+        from .main import load_config
+        con = db.connect()
+        try:
+            why = paused_reason(load_config(), con)
+        finally:
+            con.close()
+        if why:
+            print(f"Bỏ qua tuần này: {why}")
+            return
     try:
         result = build(concurrency=a.concurrency)
     except RuntimeError as exc:

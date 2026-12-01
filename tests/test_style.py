@@ -249,7 +249,7 @@ class TelegramTest(StyleCase):
         return self.sent[-1] if self.sent else ""
 
     def test_du_steers_with_or_without_diacritics(self):
-        self.assertIn("Phong cách dựng đang thử", self.say("/kieu"))
+        self.assertIn("Phong cách dựng (núm 🧪 đang thử", self.say("/kieu"))
         self.assertIn("Nhạc nền: khung thử mới -6 dB · -3 dB · 0 dB", self.say("/Nhạc  nhỏ"))
         self.assertIn("khung thử mới ×1,05 · ×1,10 · ×1,12", self.say("/giong nhanh"))
         self.assertIn("khung thử mới 2 giây · 2,5 giây", self.say("/nhịp nhanh"))    # sàn cứng 2 giây
@@ -306,9 +306,56 @@ class ReportTest(StyleCase):
         self.assertIn("đang thử: tốc độ đọc ×1,00 / ×1,05 / ×1,10".lower(), text.lower())
         self.stats("tempo", {1.0: (3, 41.0), 1.05: (2, 55.0)})
         text = "\n".join(style.weekly_lines(self.con, notes=["Tốc độ đọc: tự dời khung"]))
-        self.assertIn("Tốc độ đọc: ×1,00 41% (n=3) · ×1,05 55% (n=2)", text)
+        self.assertIn("Tốc độ đọc (% thời lượng được xem): ×1,00 41% (n=3) · ×1,05 55% (n=2)", text)
         self.assertIn("↪ Tốc độ đọc: tự dời khung", text)
         self.assertIn("dẫn: ×1,05 (55% thời lượng được xem, 2 video)", style.status_text())
+
+
+class PlanTest(StyleCase):
+    """01/12/2026: chỉ thử vài núm (style.test), khoá thẻ mở đầu (style.fixed), thẻ mở đầu đo bằng tỷ lệ xem tiếp."""
+    CFG = {"style": {"experiments": True, "test": ["length", "opening"], "fixed": {"opening": 0}}}
+
+    def test_only_listed_knobs_are_tried_and_fixed_ones_never_move(self):
+        self.assertEqual(style.plan(self.CFG), ({"length"}, {"opening": 0.0}))
+        self.assertEqual(style.plan({}), (set(style.KNOBS), {}))                  # không cấu hình: thử mọi núm
+        seen = Counter()
+        for sid in range(1, 121):
+            st = style.assign(self.con, sid, self.CFG)
+            self.assertEqual(st["opening"], 0.0)                               # khoá: khung đầu là hình
+            self.assertEqual((st["tempo"], st["music"], st["pace"], st["captions"]), (1.05, 0.0, 2.5, 88.0))
+            seen[style.choose_length(self.CFG, sid)] += 1
+        self.assertEqual(set(seen), {30.0, 40.0, 50.0})                         # độ dài vẫn được thử
+        self.assertEqual(style.choose_length({"style": {"test": ["tempo"]}}, 1), 40.0)   # không thử: tâm khung
+        self.assertEqual(style.choose_length({"style": {"fixed": {"length": 99}}}, 1), 60.0)  # kẹp giới hạn cứng
+        text = style.status_text(cfg=self.CFG)
+        self.assertIn("📌 Thẻ mở đầu: khoá 0 giây", text)
+        self.assertIn("🧪 Độ dài video: 30 giây · 40 giây · 50 giây", text)
+        self.assertIn("📌 Tốc độ đọc: ×1,05 (tâm khung)", text)
+        self.assertIn("Cố định: tốc độ đọc ×1,05", "\n".join(style.weekly_lines(self.con, cfg=self.CFG)))
+
+    def video(self, sid, pct, engaged, opening):
+        assigned = {"tempo": 1.05, "music": 0.0, "pace": 2.5, "captions": 88.0, "opening": opening}
+        self.con.execute("INSERT INTO video_styles (script_id, assigned, applied, at) VALUES (?,?,?,'x')",
+                         (sid, json.dumps(assigned), json.dumps(assigned)))
+        self.con.commit()
+        return {"script_id": sid, "avg_view_pct": pct, "engaged_pct": engaged}
+
+    def test_opening_card_is_judged_by_viewers_who_did_not_swipe(self):
+        # số đo kiểu kênh Hàn 01/12: % thời lượng gần như nhau, tỷ lệ xem tiếp khác hẳn
+        rows = ([self.video(k, 70.0 + k % 3, 22.0 + k % 2, 2.4) for k in range(1, 6)]
+                + [self.video(k, 70.0 + k % 3, 45.0 + k % 2, 0.0) for k in range(6, 11)])
+        style.update(self.con, rows)
+        stats = learned.load_learned()["style"]["stats"]
+        self.assertEqual(stats["norm"]["opening"]["metric"], "engaged_pct")
+        self.assertEqual(stats["knobs"]["opening"]["2.4"]["mean"], 22.6)
+        self.assertGreater(style.posterior("opening", 0.0, stats)[0], style.posterior("opening", 2.4, stats)[0] + 10)
+        self.assertEqual(style.arms("opening"), [0.0, 1.2])          # khung tự dời về phía không thẻ
+        self.assertIn("xem tiếp", style.status_text())
+        # thước đo riêng mà chưa đủ video: chưa so (không co về trung bình của % thời lượng)
+        self.con.execute("DELETE FROM video_styles"); self.con.commit()
+        rows = [self.video(k, 60.0, None, 2.4) for k in range(1, 5)] + [self.video(5, 60.0, 30.0, 0.0)]
+        style.update(self.con, rows)
+        self.assertNotIn("opening", learned.load_learned()["style"]["stats"]["knobs"])
 
 
 if __name__ == "__main__":

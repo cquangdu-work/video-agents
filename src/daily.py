@@ -160,6 +160,31 @@ def recent_families(con, n: int = 5) -> list:
     return [topic_family(r["source_name"]) for r in rows]
 
 
+ARTICLE = "bai-bao"
+
+
+def article_capped(recent: list, cfg: dict) -> bool:
+    """Đã có bài báo trong (N-1) Shorts gần nhất (`daily.article_every`, mặc định 3 = tối đa 1 bài báo trong mỗi 3
+    Shorts liền nhau). Đo tới 01/12/2026: bài báo xem kém hơn bảng số (kênh Hàn trung vị ~930 so với ~1.220 lượt; 6/6
+    video ngày 30/11 là bài báo toàn chữ). Chỉ HẠ ưu tiên: không còn kịch bản bảng số thì bài báo vẫn được dựng."""
+    every = int((cfg.get("daily") or {}).get("article_every", 3))
+    return every > 1 and ARTICLE in recent[:every - 1]
+
+
+def spec_has_picture(script_id: int) -> bool:
+    """Spec cảnh của kịch bản có ít nhất một cảnh HÌNH (src/render/web.has_picture). Chưa có spec / đọc lỗi -> True
+    (không chặn nhầm)."""
+    path = SPEC_DIR / f"script_{script_id}.yaml"
+    if not path.exists():
+        return True
+    try:
+        from .render.web import has_picture
+        return has_picture(yaml.safe_load(path.read_text(encoding="utf-8")) or [])
+    except Exception as exc:
+        log.warning("Không đọc được spec #%s để soát cảnh hình: %s", script_id, exc)
+        return True
+
+
 def streak(family: str, recent: list) -> int:
     """Mảng này đã chiếm bao nhiêu video LIÊN TIẾP gần nhất (0 = video gần nhất là mảng khác)."""
     k = 0
@@ -192,6 +217,7 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
     min_numbers = cfg["daily"].get("min_script_numbers", 4)
     since = ((now or datetime.now(timezone.utc)) - timedelta(days=max_age)).isoformat(timespec="seconds")
     recent = recent_families(con)
+    capped = article_capped(recent, cfg)
     rows = con.execute(
         "SELECT s.id, s.body, i.scores, i.source_name, i.summary, i.title FROM scripts s"
         " JOIN ideas i ON i.id = s.idea_id"
@@ -207,6 +233,8 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
     for r in rows:
         if int(db.get_state(con, f"prod_fail_{r['id']}", "0")) >= MAX_FAILS_PER_SCRIPT:
             continue
+        if db.get_state(con, f"textonly_{r['id']}"):
+            continue                       # bài báo toàn chữ đã bị bỏ qua ở lượt trước (spec không có cảnh hình nào)
         words = script_words(r["body"])
         if words < min_words:
             # Chặn TRƯỚC khi tốn quota giọng đọc + công dựng: kịch bản đời cũ (3 cảnh,
@@ -252,11 +280,14 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
                                                         else 1),
                     "fresh": is_fresh({"summary": r["summary"]}),
                     "theme": bool(theme and themes.matches(theme, r["title"], r["summary"])),
-                    "long": words > max_words, "learned": bonus, "boost": boost})
+                    "long": words > max_words, "learned": bonus, "boost": boost,
+                    "art_cap": capped and family == ARTICLE})
     # Kịch bản DÀI hơn độ dài mới (viết trước 19/11 cho video 60-90 giây) xếp sau cùng: chỉ dựng khi
     # không còn kịch bản nào đúng khổ 45-60 giây (assemble đọc nhanh tối đa 1,12 lần vẫn ra ~80 giây)
     # số VỪA CÔNG BỐ (kosis.build_monthly_map) dựng trước nhất: giá trị của nó nằm ở chỗ ra ngay ngày công bố
-    return sorted(out, key=lambda c: (c["long"], not c["fresh"], not c["theme"], c["streak"], not c["has_final"],
+    # bài báo khi vừa có bài báo trong 2 Shorts gần nhất (article_capped) xếp sau mọi kịch bản bảng số
+    return sorted(out, key=lambda c: (c["long"], c["art_cap"], not c["fresh"], not c["theme"], c["streak"],
+                                      not c["has_final"],
                                       -(c["score"] + PREF_WEIGHT * (c["learned"] + c["boost"])), -c["id"]))
 
 
@@ -413,7 +444,7 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
 
     made, attempts = 0, 0
     mix = todays_mix(con, cfg)
-    skipped = []
+    skipped, text_only = [], []
     for c in candidates:
         if made >= want - already or attempts >= int(cfg["daily"].get("max_attempts", 2)):
             break
@@ -423,12 +454,22 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
         attempts += 1
         failed, retry_later = None, False
         for name, key, args in plan_steps(c["id"]):
+            if key in ("assemble", "review") and c["family"] == ARTICLE and not spec_has_picture(c["id"]):
+                # BÀI BÁO TOÀN CHỮ (01/12/2026): spec không có bản đồ / biểu đồ / thanh / vòng % nào, không nhắc nước nào
+                # để định vị -> không dựng (chưa tốn giọng đọc). Không tính là hỏng, không tính lượt thử.
+                db.set_state(con, f"textonly_{c['id']}", "1")
+                text_only.append(c["id"])
+                log.info("Bỏ qua kịch bản #%d: bài báo không có cảnh hình nào (toàn chữ / số trên nền trống)", c["id"])
+                break
             ok, tail = runner(name, key, args, log_file)
             if not ok:
                 retry_later = tail.splitlines()[:1] == [f"mã thoát {EXIT_RETRY_LATER}"]
                 hint = explain(tail)
                 failed = f"Kịch bản #{c['id']} hỏng ở bước “{name}”: {tail}" + (f"\n→ {hint}" if hint else "")
                 break
+        if c["id"] in text_only:
+            attempts -= 1
+            continue
         if retry_later:
             # Hết quota giọng đọc: KHÔNG phải lỗi của kịch bản -> không tính lần hỏng
             # (kẻo 2 hôm hết quota là kịch bản bị loại oan), và không thử kịch bản kế
@@ -457,6 +498,9 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
         if not ok:
             log.warning("Agent Cộng đồng lỗi (không ảnh hưởng video): %s", tail.splitlines()[:1])
 
+    if made + already < want and text_only:
+        problems.append(f"Bỏ qua bài báo toàn chữ ({', '.join(f'#{i}' for i in text_only)}): không có bản đồ / biểu đồ"
+                        " nào — video kiểu này bị lướt qua nhiều nhất (luật 01/12).")
     if made + already < want and skipped and made + already > 0:
         problems.append(f"Hôm nay {made + already}/{want} video: kịch bản còn lại ({', '.join(f'#{i}' for i in skipped)})"
                         " trùng mảng hoặc dạng với video đã làm hôm nay — để dành cho ngày sau.")

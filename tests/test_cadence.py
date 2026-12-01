@@ -78,6 +78,27 @@ class QuotaTest(unittest.TestCase):
         yt_quota.spend("upload")
         self.assertEqual(yt_quota.used(), 1600)
 
+    def test_breakdown_says_which_job_used_the_quota_and_old_days_are_dropped(self):
+        # 01/12/2026: 7 ngày liền 5.250-8.900 trên trần 9.000 mà file chỉ có tổng — không biết việc nào ăn hạn mức
+        start = datetime(2026, 11, 1, 20, 0, tzinfo=timezone.utc)
+        for d in range(20):
+            yt_quota.spend("search", now=start + timedelta(days=d))
+        now = start + timedelta(days=19)
+        yt_quota.spend("upload", now=now)
+        rows = yt_quota.breakdown(7, now)
+        self.assertEqual(len(rows), 7)
+        day, total, parts = rows[-1]
+        self.assertEqual(total, 1700)
+        self.assertEqual(parts, {"vi/test_cadence upload": 1600, "vi/test_cadence search": 100})
+        data = json.loads(Path(os.environ["YT_QUOTA_FILE"]).read_text(encoding="utf-8"))
+        days = [k for k in data if k != "by"]
+        self.assertEqual(len(days), yt_quota.KEEP_DAYS)                      # giữ 14 ngày
+        self.assertEqual(sorted(data["by"]), sorted(days))                   # phần chia cũng bị dọn theo
+        self.assertEqual(yt_quota.used(now), 1700)
+        line = yt_quota.week_line(now)
+        self.assertIn("cao nhất 1,700", line)
+        self.assertIn("vi/test_cadence search", line)
+
 
 class BotCase(p4.DbCase):
     """Như test_phase4.ReviewFlowTest nhưng không kế thừa các test của nó."""

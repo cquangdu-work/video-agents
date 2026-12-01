@@ -12,6 +12,8 @@ Services -> YouTube Data API v3 -> Quotas. Lỗi đọc/ghi file không bao gi�
 import json
 import logging
 import os
+import re
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -71,15 +73,40 @@ def _update(fn):
         return out
 
 
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _caller() -> str:
+    """Ai gọi spend: "<kênh>/<module>" (vd "ko/youtube_check") — để biết việc nào ăn hạn mức (01/12/2026: 7 ngày liền
+    dùng 5.250-8.900 trên trần 9.000 mà file chỉ có tổng)."""
+    try:
+        mod = sys._getframe(2).f_globals.get("__name__", "?").rsplit(".", 1)[-1]
+    except ValueError:
+        mod = "?"
+    try:
+        from .. import lang
+        return f"{lang.code()}/{mod}"
+    except Exception:
+        return mod
+
+
 def spend(kind: str, n: int = 1, now: datetime = None) -> None:
-    """Ghi n lệnh loại `kind` (COSTS) vào ngày hạn mức hiện tại. Lỗi -> chỉ ghi log."""
+    """Ghi n lệnh loại `kind` (COSTS) vào ngày hạn mức hiện tại, kèm phần chia theo kênh / module gọi
+    (khoá "by": {ngày: {"vi/youtube_check search": đơn vị}}). Lỗi -> chỉ ghi log."""
     cost = COSTS.get(kind, 1) * n
     day = quota_day(now)
+    label = f"{_caller()} {kind}"
 
     def add(data):
         data[day] = int(data.get(day, 0)) + cost
-        for old in sorted(data)[:-KEEP_DAYS]:
+        by = data.setdefault("by", {})
+        by.setdefault(day, {})
+        by[day][label] = int(by[day].get(label, 0)) + cost
+        days = sorted(k for k in data if _DAY.match(k))
+        for old in days[:-KEEP_DAYS]:
             data.pop(old, None)
+        for old in [d for d in by if d not in data]:
+            by.pop(old, None)
     try:
         _update(add)
     except Exception as exc:
@@ -96,3 +123,37 @@ def used(now: datetime = None) -> int:
 
 def can_upload(now: datetime = None) -> bool:
     return used(now) + COSTS["upload"] <= UPLOAD_CEILING
+
+
+def breakdown(days: int = 7, now: datetime = None) -> list:
+    """[(ngày, tổng, {việc: đơn vị})] của `days` ngày hạn mức gần nhất (mới nhất cuối)."""
+    try:
+        data = _update(lambda d: json.loads(json.dumps(d)))
+    except Exception as exc:
+        log.warning("Không đọc được bộ đếm hạn mức YouTube: %s", exc)
+        return []
+    today = quota_day(now)
+    keys = [k for k in sorted(data) if _DAY.match(k) and k <= today][-days:]
+    return [(k, int(data[k]), dict((data.get("by") or {}).get(k) or {})) for k in keys]
+
+
+def week_line(now: datetime = None) -> str:
+    """Một dòng cho báo cáo tuần: hạn mức 7 ngày (chung hai kênh) và việc nào ăn nhiều nhất."""
+    rows = breakdown(7, now)
+    if not rows:
+        return ""
+    peak = max(rows, key=lambda r: r[1])
+    by = {}
+    for _, _, parts in rows:
+        for k, v in parts.items():
+            by[k] = by.get(k, 0) + v
+    total = sum(by.values())
+    top = sorted(by.items(), key=lambda kv: -kv[1])[:4]
+    tail = (" — nhiều nhất: " + ", ".join(f"{k} {100 * v / total:.0f}%" for k, v in top)) if total else ""
+    return (f"🔌 Hạn mức YouTube API (chung hai kênh, trần {UPLOAD_CEILING:,}/ngày): trung bình"
+            f" {sum(r[1] for r in rows) / len(rows):,.0f}/ngày, cao nhất {peak[1]:,} ({peak[0]}){tail}")
+
+
+if __name__ == "__main__":
+    for day, total, parts in breakdown(14):
+        print(day, total, ", ".join(f"{k} {v}" for k, v in sorted(parts.items(), key=lambda kv: -kv[1])))

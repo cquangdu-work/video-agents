@@ -132,3 +132,20 @@ class LongformUpgradeTest(unittest.TestCase):
             t = longform.intro_text(self.V, "15/11–21/11", 1)
         self.assertIn("Xe điện: Việt Nam hạng 2", t)
         self.assertIn("3 câu chuyện", t)
+
+
+class PauseTest(unittest.TestCase):
+    """01/12/2026: video dài tạm dừng (5 video, tổng 3 lượt xem) tới khi kênh đủ lớn."""
+    CFG = {"longform": {"paused": True, "resume_when": {"subscribers": 300, "short_views": 10000}}}
+
+    def test_paused_until_the_channel_is_big_enough(self):
+        self.assertEqual(longform.paused_reason({"longform": {}}), "")
+        why = longform.paused_reason(self.CFG, stats=(8, 1385))
+        self.assertIn("tạm dừng", why)
+        self.assertIn("8 người đăng ký", why)
+        self.assertEqual(longform.paused_reason(self.CFG, stats=(300, 0)), "")       # đủ người đăng ký
+        self.assertEqual(longform.paused_reason(self.CFG, stats=(3, 12000)), "")     # có Short đột biến
+
+    def test_unknown_numbers_keep_it_paused(self):
+        with mock.patch.object(longform, "_channel_reach", side_effect=RuntimeError("401")):
+            self.assertIn("không đọc được", longform.paused_reason(self.CFG, con=None))

@@ -30,6 +30,9 @@ class RotationTest(unittest.TestCase):
         self.assertIsNone(themes.current(CFG, date(2026, 11, 21)))
         self.assertIsNone(themes.current({"daily": {}}, date(2026, 11, 25)))
         self.assertEqual(themes.week_start(CFG, date(2026, 11, 26)), date(2026, 11, 22))
+        # video dài tạm dừng (01/12/2026) -> không ghim chủ đề nào cho Shorts
+        paused = {**CFG, "longform": {**CFG["longform"], "paused": True}}
+        self.assertIsNone(themes.current(paused, date(2026, 11, 22)))
 
     def test_matches_and_priority_injection(self):
         t = THEMES[0]

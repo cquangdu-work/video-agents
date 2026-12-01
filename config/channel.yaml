@@ -295,6 +295,13 @@ pacing:
 # Phân tích so % thời lượng được xem mỗi Chủ nhật. Khung và số liệu nằm ở data/learned.yaml ("style").
 style:
   experiments: true   # false = mọi video dùng tâm khung, không thử. Du cũng tạm dừng được: /kieu tat
+  # Chỉ THỬ vài núm (01/12/2026, Du duyệt): 6 núm x 3 mức với ~15 video/tuần thì mỗi mức vài video, kết quả nhiễu.
+  # Núm không thử dùng tâm khung (mức đã thắng rõ thì khung tự dời về đó); Du vẫn dời được bằng /giong, /nhac...
+  test: [length, opening]
+  # KHOÁ thẻ mở đầu = 0 giây (01/12/2026): khung đầu là HÌNH của cảnh, không phải thẻ chữ trên nền trống. Đo tới
+  # 01/12: video mở bằng bản đồ / cuộc đua ~43% (Hàn) / ~55% (Việt) người xem không lướt qua, mở bằng chữ / thẻ
+  # ~23% / ~46%. Sau ~1 tuần so lại; bỏ dòng này là thử lại 0 / 1,2 / 2,4 giây (đo bằng tỷ lệ xem tiếp).
+  fixed: {opening: 0}
 
 # ---------- Agent Cộng đồng + agent Tăng trưởng (src/community.py, src/growth.py) ----------
 community:
@@ -309,6 +316,11 @@ growth:
 # Trong tuần: bảng số của chủ đề lấy trước, ý tưởng/kịch bản khớp `words` ưu tiên tới khi đủ theme_shorts Short;
 # thứ Bảy video dài = các Short đó, tiêu đề = `title` (từ khoá người ta tìm). wb = mã World Bank, owid = slug OWID.
 longform:
+  # TẠM DỪNG từ 01/12/2026 (Du duyệt): 5 video dài của hai kênh được tổng cộng 3 lượt xem, mỗi tuần tốn 3.200 đơn vị
+  # hạn mức YouTube + ~1 giờ dựng + thời gian duyệt. Timer vẫn chạy: thứ Bảy soát số kênh, đủ resume_when thì tự làm
+  # lại. Chủ đề tuần (themes) cũng nghỉ theo. Dựng tay: python -m src.longform --force
+  paused: true
+  resume_when: {subscribers: 300, short_views: 10000}
   max_chapters: 8
   themes_start: "2026-11-22"
   theme_shorts: 3

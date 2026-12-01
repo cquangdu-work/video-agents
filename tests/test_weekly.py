@@ -149,6 +149,7 @@ class WeeklyRunTest(unittest.TestCase):
                        "src.fb_insights.update", "src.ig_insights.update", "src.backup.send_weekly",
                        "src.publish.playlists.backfill", "src.yt_craft.update", "src.analysis.rising.update"):
             p = mock.patch(target, return_value=[]); p.start(); self.addCleanup(p.stop)
+        p = mock.patch("src.publish.youtube.privacy_statuses", return_value={}); p.start(); self.addCleanup(p.stop)
         self.root, self.con = root, db.connect()
         self.addCleanup(self.con.close)
 
@@ -176,6 +177,22 @@ class WeeklyRunTest(unittest.TestCase):
             self.assertEqual((prefs.call_count, style_up.call_count), (1, 1))
             weekly.run_weekly(dry_run=True, now=NOW)
             self.assertEqual((prefs.call_count, style_up.call_count), (1, 1))
+
+    def test_privacy_sync_marks_hidden_videos_and_community_skips_them(self):
+        # ca thật 01/12/2026: Du tự chuyển video Hàn #7 sang riêng tư; DB vẫn "công khai" -> agent Cộng đồng 404 mỗi sáng
+        from src import community
+        for n in (1, 2, 3, 4):
+            self.video(n, days_ago=3)
+        db.update_video(self.con, 1, youtube_privacy="public")
+        db.update_video(self.con, 2, youtube_privacy="private")          # đang hẹn giờ công khai
+        seen = {"yt000000001": "private", "yt000000002": "private", "yt000000003": "deleted",
+                "yt000000004": "public"}
+        lines = weekly.sync_privacy(self.con, "tok", fetch=lambda ids, token: {i: seen[i] for i in ids})
+        self.assertEqual(lines[2:], ["  #1: private", "  #3: deleted"])   # hẹn giờ không phải "thôi công khai"
+        got = {r["id"]: r["youtube_privacy"] for r in self.con.execute("SELECT id, youtube_privacy FROM videos")}
+        self.assertEqual(got, {1: "private", 2: "private", 3: "deleted", 4: "public"})
+        self.assertEqual([v["id"] for v in community.recent_videos(self.con)], [4])
+        self.assertEqual(weekly.sync_privacy(self.con, "tok", fetch=lambda ids, token: {i: seen[i] for i in ids}), [])
 
     def test_few_videos_report_honestly_and_change_nothing(self):
         self.video(1, pct=60.0); self.video(2, days_ago=1, pct=90.0)     # video 2 còn quá mới

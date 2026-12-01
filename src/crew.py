@@ -6,6 +6,7 @@ Mỗi bước nhận đầu ra JSON của bước trước. Import crewai để 
 
 LLM lấy từ biến môi trường MODEL (chuẩn litellm, ví dụ gemini/gemini-2.5-flash).
 """
+import copy
 import json
 import logging
 import os
@@ -733,7 +734,7 @@ def short_rich_scenes(spec: list, wps: float) -> list:
     for voice, idx in _voice_runs(spec):
         weights = [max(float(spec[i].get("seconds") or 0), 0.1) for i in idx]
         for i, w in zip(idx, weights):
-            need = RICH_MIN_SECONDS.get(spec[i].get("template"))
+            need = RICH_MIN_SECONDS.get(spec[i].get("template")) if not spec[i].get("lead") else None
             have = len(voice.split()) / wps * w / sum(weights)
             if need and have < need:
                 out.append(f"cảnh {i + 1} ({spec[i]['template']}) chỉ có ~{have:.1f} giây lời, cần"
@@ -760,7 +761,7 @@ def absorb_statements(spec: list, wps: float) -> list:
     i = 0
     while i < len(spec):
         sc = spec[i]
-        need = RICH_MIN_SECONDS.get(sc.get("template"))
+        need = RICH_MIN_SECONDS.get(sc.get("template")) if not sc.get("lead") else None
         voice = " ".join(str(sc.get("voice") or "").split())
         alone = all(" ".join(str(spec[j].get("voice") or "").split()) != voice
                     for j in (i - 1, i + 1) if 0 <= j < len(spec))
@@ -790,7 +791,8 @@ def short_race_to_line(spec: list, wps: float) -> list:
             continue
         sc = spec[idx[0]]
         p = sc.get("params") or {}
-        if sc.get("template") != "bar_race" or len(voice.split()) / wps >= RICH_MIN_SECONDS["bar_race"] * RICH_MARGIN:
+        if (sc.get("template") != "bar_race" or sc.get("lead")
+                or len(voice.split()) / wps >= RICH_MIN_SECONDS["bar_race"] * RICH_MARGIN):
             continue
         years, items = p.get("years") or [], [it for it in p.get("items") or [] if isinstance(it, dict)]
         if len(years) < 2 or not items:
@@ -806,6 +808,44 @@ def short_race_to_line(spec: list, wps: float) -> list:
         sc["params"] = {k: v for k, v in p.items() if k in ("title", "unit", "source", "decimals")}
         sc["params"].update(xs=list(years), series=series)
     return spec
+
+
+LEAD_VISUALS = ("map", "bar_race", "line_chart")
+
+
+def visual_first(spec: list) -> list:
+    """Tự sửa: video có bản đồ / cuộc đua / biểu đồ đường mà cảnh MỞ ĐẦU lại là chữ -> câu mở đầu nằm trên chính hình đó.
+
+    Đo 01/12/2026 trên Shorts đã đăng: mở bằng bản đồ / cuộc đua thì ~43% (kênh Hàn) / ~55% (kênh Việt) người xem không
+    lướt qua; mở bằng cảnh chữ / số trên nền trống chỉ ~23% / ~46% — giây đầu quyết định YouTube có đẩy video tiếp không.
+    Lời đọc giữ nguyên thứ tự, chỉ đổi HÌNH của câu mở đầu:
+      - hình nằm NGAY sau câu mở đầu -> gộp làm một cảnh (bản đồ không phải tô lại từ đầu ở cảnh thứ hai);
+      - hình nằm xa hơn -> cảnh mở đầu dùng bản sao của hình (cùng số liệu do code điền), hình gốc vẫn ở chỗ cũ.
+    Cảnh bản sao đánh dấu "lead": khung đầu (HookContext) tô bản đồ ~0,3 giây và hình còn quay lại sau, nên không bị
+    luật "cảnh nhiều chi tiết cần ≥ 5 giây" bắt."""
+    runs = [(v, idx) for v, idx in _voice_runs(spec) if v]
+    if not runs:
+        return spec
+    hook, first = runs[0]
+    if any(spec[i].get("template") in LEAD_VISUALS for i in first):
+        return spec
+    later = next((j for j in range(first[-1] + 1, len(spec)) if spec[j].get("template") in LEAD_VISUALS), None)
+    if later is None:
+        return spec
+    spec = [dict(sc) for sc in spec]
+    seconds = sum(float(spec[i].get("seconds") or 0) for i in first)
+    target = dict(spec[later], params=copy.deepcopy(spec[later].get("params") or {}))
+    other = " ".join(str(target.get("voice") or "").split())
+    alone = sum(1 for sc in spec if " ".join(str(sc.get("voice") or "").split()) == other) == 1
+    if later == first[-1] + 1 and alone:
+        target.update(voice=f"{hook} {other}", seconds=seconds + float(target.get("seconds") or 0))
+        drop = set(first) | {later}
+    else:
+        target.update(voice=hook, seconds=seconds, lead=True)
+        drop = set(first)
+    log.info("Cảnh mở đầu là chữ trong khi video có %s — câu mở đầu chuyển lên hình đó", target.get("template"))
+    head = spec[:first[0]]                         # cảnh không lời đứng trước (intro đời cũ) giữ nguyên chỗ
+    return head + [target] + [sc for i, sc in enumerate(spec) if i >= first[0] and i not in drop]
 
 
 FOCUS_LABELS = {"việt nam", "hàn quốc", "한국", "일본"}     # kênh Việt / kênh Hàn
@@ -1107,7 +1147,7 @@ Yêu cầu:
             problems.append("cảnh đứng yên quá lâu: " + "; ".join(slow) + " — tách thành 2-3 cảnh"
                             " LIỀN NHAU (mỗi cảnh một ý của câu, hoặc thêm 'statement' tóm ý),"
                             " các cảnh đó ghi CÙNG 'voice'")
-        spec = short_race_to_line(absorb_statements(make_room_for_rich(spec), words_per_second(cfg)),
+        spec = short_race_to_line(absorb_statements(make_room_for_rich(visual_first(spec)), words_per_second(cfg)),
                                   words_per_second(cfg))
         short = short_rich_scenes(spec, words_per_second(cfg))
         if short:
