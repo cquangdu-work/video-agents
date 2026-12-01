@@ -96,6 +96,20 @@ class FitTempoTest(unittest.TestCase):
         self.assertAlmostEqual(assemble.run_seconds(8.8, 2, 1.1, tail=assemble.LOOP_TAIL), 8.0 + assemble.LOOP_TAIL)
 
     @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "cần ffmpeg")
+    def test_mix_without_music_really_runs(self):
+        """Bản cho Naver Clip (01/12/2026): nhánh không nhạc của mix_web chưa từng chạy và hỏng trên ffmpeg 4.4."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            raw, wav, out = Path(d) / "raw.mp4", Path(d) / "v.wav", Path(d) / "naver.mp4"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=108x192:d=2",
+                            "-f", "lavfi", "-i", "sine=frequency=880:duration=2", "-ac", "2", "-ar", "48000",
+                            "-shortest", str(raw)], check=True)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=2",
+                            "-ar", "24000", "-ac", "1", str(wav)], check=True)
+            assemble.mix_web(raw, wav, None, out)
+            self.assertAlmostEqual(assemble.ffprobe_duration(out), 2.0, delta=0.1)
+
+    @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "cần ffmpeg")
     def test_last_sentence_loses_only_its_trailing_silence(self):
         """Vòng lặp liền (01/12/2026): 1 giây lời + 0,6 giây lặng -> còn ~1,08 giây; lời không bị cắt."""
         import subprocess

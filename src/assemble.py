@@ -253,10 +253,12 @@ def mix_web(raw: Path, full_wav: Path, track, final: Path) -> Path:
         cmd += ["-stream_loop", "-1", "-i", str(track["path"]), "-filter_complex",
                 music.mix_filter(ffprobe_duration(raw), track["gain_db"], sfx=True)]
     else:
+        # cuối chuỗi phải ép lại định dạng (SAME_FMT): chỉ "aresample=48000" thì ffmpeg 4.4 của VM báo "Cannot
+        # select channel layout" — nhánh không nhạc chưa từng chạy cho tới bản Naver Clip (01/12/2026)
         same = music.SAME_FMT
         cmd += ["-filter_complex",
                 f"[1:a]{same}[v];[0:a]{same}[fx];[v][fx]amix=inputs=2:duration=first:dropout_transition=0:"
-                f"normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]"]
+                f"normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,{same}[aout]"]
     cmd += ["-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
             "-shortest", "-movflags", "+faststart", str(final)]
     subprocess.run(cmd, check=True)
