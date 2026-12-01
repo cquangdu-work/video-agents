@@ -152,6 +152,15 @@ sources:
       - {kind: vietnam_by_category, org: "111", tbl: DT_1B040A5A, start: 2013, top: 8,
          org_name: "Bộ Tư pháp Hàn Quốc", unit: "người",
          name: "Người Việt Nam cư trú tại Hàn Quốc theo loại visa"}
+      # 01/12/2026: thêm (2 bảng trên đã dùng hết; đã dựng thử trên VM). KHÔNG dùng DT_1B83A31 (tên nước kiểu
+      # "중국(중화인민공화국)" không khớp KO_VI -> Trung Quốc, Thái Lan rơi khỏi bảng xếp hạng) và DT_1B040A19 (dòng tổng
+      # gộp cả nhập lẫn MẤT quốc tịch -> Nhật, Mỹ đứng đầu "nhập quốc tịch")
+      - {kind: nationality_race, org: "111", tbl: DT_1B040A16, start: 2010, top: 10,
+         org_name: "Bộ Tư pháp Hàn Quốc", unit: "người", focus: ["Việt Nam"],
+         name: "Người nhập cư diện kết hôn tại Hàn Quốc"}
+      - {kind: nationality_race, org: "111", tbl: DT_091_111_2009_S007, start: 2012, top: 10,
+         org_name: "Bộ Tư pháp Hàn Quốc", unit: "lượt", focus: ["Việt Nam"],
+         name: "Lượt người nước ngoài nhập cảnh Hàn Quốc"}
 
   # Our World in Data (không cần key, giấy phép CC BY 4.0 — mô tả video tự ghi "Nguồn: Our World
   # in Data — link"). Chủ đề THẾ GIỚI ngoài kinh tế vĩ mô Việt–Hàn (Du xin thêm chủ đề 18/11/2026).

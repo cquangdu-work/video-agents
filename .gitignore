@@ -2,6 +2,8 @@
 # bản sao lưu .env trước mỗi lần đổi khoá / model (vd .env.bak-paidkey trên VM) cũng chứa khoá
 .env.*
 !.env.example
+# bản chụp DB hằng ngày + gói sao lưu tuần (src/backup.py: DB + learned.yaml, dữ liệu riêng của kênh)
+data/backups/
 *.db
 *.sqlite3
 __pycache__/
