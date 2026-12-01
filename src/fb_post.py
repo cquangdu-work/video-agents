@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RENDER = ROOT / "data" / "render"
 MIN_CHARS, MAX_CHARS = 250, 1300
 # cảnh đẹp nhất để làm ảnh: hình giàu thông tin trước (kind trong props của Remotion, src/render/web.py)
-IMAGE_KINDS = ("map", "bar_race", "line_solo", "bar_chart", "versus", "percent", "big_number")
+IMAGE_KINDS = ("map", "bar_race", "line_solo", "bar_chart", "versus", "percent", "orbit", "big_number")
 # Instagram nhận ảnh từ 4:5 tới 1,91:1 — khung 9:16 của video bị từ chối -> cắt khung 1080x1350 từ y=60 (đo 21/11 trên
 # bản đồ thế giới kênh Hàn, cuộc đua, biểu đồ đường: giữ logo, tiêu đề, hình, bảng số và ô phóng to 독도/동해; chỉ mất
 # dòng "출처" ở đáy -> chữ bài viết bắt buộc có dòng nguồn)

@@ -698,7 +698,7 @@ def tiktok_caption(video: dict) -> str:
 
 
 COVER_NAMES = {"map": "bản đồ", "bar_race": "cuộc đua", "line_solo": "biểu đồ", "bar_chart": "biểu đồ cột",
-               "versus": "so sánh", "percent": "vòng %"}
+               "versus": "so sánh", "percent": "vòng %", "orbit": "sơ đồ"}
 
 
 def tiktok_cover_hint(video: dict) -> str:

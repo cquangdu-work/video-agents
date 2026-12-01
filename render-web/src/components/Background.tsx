@@ -12,7 +12,7 @@ export const Background: React.FC<{ brand: Brand; t: number; frame: number }> = 
     }} />
   );
   return (
-    <AbsoluteFill style={{ background: `radial-gradient(ellipse 900px 1300px at 50% 40%, #17233b 0%, ${brand.background} 75%)` }}>
+    <AbsoluteFill style={{ background: `radial-gradient(ellipse 900px 1300px at 50% 40%, ${brand.glow ?? "#17233b"} 0%, ${brand.background} 75%)` }}>
       {blob(260 + 120 * Math.sin(t * 0.35), 520 + 80 * Math.cos(t * 0.27), 520, brand.korea, "33")}
       {blob(820 + 100 * Math.cos(t * 0.3), 1250 + 90 * Math.sin(t * 0.22), 480, brand.accent, "14")}
       <AbsoluteFill style={{

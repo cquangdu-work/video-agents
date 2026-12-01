@@ -32,14 +32,23 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
   const fillStart = hook ? 0.1 : 0.35, fillSpan = hook ? 0.8 : Math.max(0.6, 0.4 * dur);
   const fillEnd = fillStart + fillSpan;
   const late = ramp(tl, fillEnd - 0.1, fillEnd + 0.4);
-  const cam = lerp(1.0, 1.035, ramp(tl, 0, dur, Easing.linear));
+  // Cảnh mở đầu / định vị: khung đầu zoom gần vào nước tâm điểm (focusOrigin) kèm vòng sóng sáng rồi thu mượt về 1.0x
+  // trước 60% cảnh (Kiểm định chụp ở 85% thấy trọn bản đồ + ô phóng to không lệch 1 pixel).
+  const pullSpan = Math.min(1.9, 0.58 * dur);
+  const startZoom = s.region === "world" || s.region === "kr_sgg" ? 1.2 : 1.13;
+  const cam = hook && s.focusOrigin
+    ? lerp(startZoom, 1.0, ramp(tl, 0.45, 0.45 + pullSpan, Easing.out(Easing.cubic)))
+    : lerp(1.0, 1.035, ramp(tl, 0, dur, Easing.linear));
+  const defaultOrigin = s.region === "world" ? "540px 720px" : s.region === "kr" || s.region === "kr_sgg" ? "540px 690px" : "540px 790px";
+  const origin = hook && s.focusOrigin ? `${s.focusOrigin[0]}px ${s.focusOrigin[1]}px` : defaultOrigin;
+  const ringK = hook && s.focusOrigin ? ramp(tl, 0.45, 1.85, Easing.out(Easing.cubic)) : 0;
   const glow = 0.5 + 0.5 * Math.sin(tl * 4);
   const inset = s.inset;
   return (
     <AbsoluteFill style={{ opacity: exitOf(tl, dur) }}>
       <SceneTitle text={s.title} brand={brand} tl={tl} />
       <svg width={1080} height={1920} style={{ position: "absolute" }}>
-        <g style={{ transform: `scale(${cam})`, transformOrigin: s.region === "world" ? "540px 720px" : s.region === "kr" || s.region === "kr_sgg" ? "540px 690px" : "540px 790px" }}>
+        <g style={{ transform: `scale(${cam})`, transformOrigin: origin }}>
           {s.context && (
             <>
               <defs>
@@ -75,6 +84,10 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
               <path d={m.d} fill="none" stroke={m.color} strokeWidth={s.region === "asia" ? 4 : 3} strokeLinejoin="round" />
             </g>
           ))}
+          {ringK > 0 && ringK < 1 && s.focusOrigin && (
+            <circle cx={s.focusOrigin[0]} cy={s.focusOrigin[1]} r={18 + 95 * ringK} fill="none"
+              stroke={brand.accent} strokeWidth={3.5 * (1 - ringK)} strokeOpacity={0.85 * (1 - ringK)} />
+          )}
           {s.names?.map((l) => <g key={`n${l.text}`} opacity={late}><Label l={l} brand={brand} /></g>)}
           {s.callouts?.map((c, i) => {
             const k = pop(tl, fillEnd + 0.1 + i * 0.15, 0.4);

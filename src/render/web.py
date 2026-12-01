@@ -71,10 +71,39 @@ def scene_spans(spec: list) -> list:
     return out
 
 
-def brand_props() -> dict:
+_PALETTE_RULES = [
+    ("nature", re.compile(
+        r"khí hậu|ấm lên|nhiệt độ|co2|khí thải|ô nhiễm|pm2\.?5|rừng|che phủ|điện mặt trời|năng lượng tái tạo|"
+        r"thủy điện|thuỷ điện|điện gió|than đá|nông nghiệp|lúa gạo|hạt điều|thủy sản|thuỷ sản|"
+        r"기후|온난화|탄소|이산화탄소|초미세먼지|산림|재생에너지|태양광|풍력|석탄|농업|양식", re.I)),
+    ("demography", re.compile(
+        r"dân số|mức sinh|tỷ suất sinh|tuổi thọ|65 tuổi|già hóa|già hoá|tử vong|sức khỏe|sức khoẻ|y tế|béo phì|"
+        r"hút thuốc|giáo dục|đi học|đại học|"
+        r"인구|출산|출생|혼인|기대수명|고령|65세|영아|사망|의료|비만|흡연|교육|취학|1인\s*가구", re.I)),
+]
+
+
+def palette_for(spec: list = None) -> str:
+    """Tên bảng sắc độ nền ('default' | 'nature' | 'demography') theo chủ đề của spec."""
+    if not spec:
+        return "default"
+    parts = []
+    for sc in spec:
+        if isinstance(sc, dict):
+            p = sc.get("params") or {}
+            parts += [str(p.get("title") or ""), str(p.get("text") or ""), str(sc.get("voice") or "")]
+    hay = " ".join(parts)
+    for name, rx in _PALETTE_RULES:
+        if rx.search(hay):
+            return name
+    return "default"
+
+
+def brand_props(spec: list = None) -> dict:
     b = brand()
+    pal = ((b.get("palettes") or {}).get(palette_for(spec))) or {}
     # tên kênh ở logo góc theo ngôn ngữ kênh (brand.yaml intro.text_<mã>; thiếu thì tên kênh Việt)
-    return {**b["colors"], "channel": b["intro"].get(f"text_{lang.code()}") or b["intro"]["text"]}
+    return {**b["colors"], **pal, "channel": b["intro"].get(f"text_{lang.code()}") or b["intro"]["text"]}
 
 
 def node_env() -> tuple:
@@ -134,7 +163,7 @@ PICTURE_KINDS = {"map", "bar_race", "line_chart", "bar_chart", "versus", "percen
 
 
 def has_picture(spec: list) -> bool:
-    """Video có ít nhất một cảnh hình, hoặc một câu nhắc tên 1-2 nước (sẽ thành cảnh định vị trên bản đồ — build_story).
+    """Video có ít nhất một cảnh hình, hoặc một câu nhắc tên 1-2 nước (cảnh định vị) / ≥ 3 khái niệm cụ thể (sơ đồ orbit).
     Daily không dựng video bài báo toàn chữ (01/12/2026: 6/6 video 30/11 là chữ + số trên nền xanh đậm, xem kém nhất)."""
     for sc in spec or []:
         if not isinstance(sc, dict):
@@ -143,11 +172,14 @@ def has_picture(spec: list) -> bool:
             return True
         if sc.get("template") == "statement":
             p = sc.get("params") or {}
-            if 1 <= len(geo.countries_in(f"{p.get('text') or ''} {sc.get('voice') or ''}")) <= 2:
+            text, voice = str(p.get("text") or ""), str(sc.get("voice") or "")
+            if 1 <= len(geo.countries_in(f"{text} {voice}")) <= 2:
+                return True
+            if len(orbit_concepts(text, voice)) >= 3:
                 return True
     return False
 WEB_KINDS = {"intro", "statement", "big_number", "versus", "bar_chart", "percent", "line_chart",
-             "map", "bar_race"}
+             "map", "bar_race", "orbit"}
 CLIPS = WEB / "public" / "clips"
 FLAGS = WEB / "public" / "flags"
 FLAG_SRC = WEB / "node_modules" / "flag-icons" / "flags" / "4x3"
@@ -225,6 +257,51 @@ def pick_icon(*texts):
         if re.search(rx, low):
             return icon
     return None
+
+
+_ORBIT_SKIP = {"arrow-left-right", "hourglass", "trending-up", "trending-down"}
+
+
+def orbit_concepts(*texts) -> list:
+    """[(vị trí xuất hiện, icon, cụm từ khớp)] của các khái niệm hình ảnh cụ thể trong một câu (không trùng icon)."""
+    raw = " ".join(str(t or "") for t in texts)
+    hits = []
+    ai = re.search(r"(?<![A-Za-z])AI(?![A-Za-z])", raw)
+    if ai:
+        hits.append((ai.start(), "bot", "AI"))
+    low = raw.lower()
+    table = ICON_KEYWORDS_KO if lang.code() == "ko" else ICON_KEYWORDS
+    for rx, icon in table:
+        if icon in _ORBIT_SKIP:
+            continue
+        m = re.search(rx, low)
+        if m:
+            phrase = raw[m.start():m.end()].strip()
+            hits.append((m.start(), icon, phrase))
+    hits.sort(key=lambda h: h[0])
+    seen, out = set(), []
+    for pos, icon, phrase in hits:
+        if icon not in seen:
+            seen.add(icon)
+            out.append((pos, icon, phrase[:18]))
+    return out
+
+
+def orbit_items(text: str, voice: str, words: list, start: float, end: float) -> list:
+    """≥ 3 khái niệm cụ thể trong câu -> danh sách mục của cảnh Orbit, bật ra đúng mốc từ Whisper (hoặc rải đều trước 60% cảnh)."""
+    dur = max(end - start, 0.5)
+    concepts = orbit_concepts(voice, text)[:5]
+    if len(concepts) < 3:
+        return []
+    out = []
+    for k, (_, icon, phrase) in enumerate(concepts):
+        first_w = phrase.split()[0] if phrase.split() else phrase
+        at = find_word(words, re.escape(first_w), after=start, before=start + 0.62 * dur) if first_w else None
+        if at is None:
+            at = start + 0.12 + k * (0.45 * dur / max(len(concepts), 1))
+        label = phrase[:1].upper() + phrase[1:] if lang.code() != "ko" else phrase
+        out.append({"icon": icon, "label": label, "at": round(at, 3)})
+    return out
 
 
 def _clean_label(label) -> tuple:
@@ -437,7 +514,8 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
     Mỗi cảnh trong spec được gắn thêm "shown": các con số engine này có thể hiện (Kiểm định đọc)."""
     from .base import fmt_num
     from .templates import highlights, label_decimals
-    colors = brand()["colors"]
+    b_props = brand_props(spec)
+    colors = {**brand()["colors"], **{k: b_props[k] for k in ("background", "surface") if k in b_props}}
     words = caption_words(timed_words)
     world = build_world(spec, colors)
 
@@ -474,7 +552,7 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
         if all(abs(at - x["at"]) > 0.45 for x in sfx):     # không dồn tiếng hiệu ứng sát nhau
             sfx.append({"name": name, "at": round(max(at, 0), 3), "volume": vol})
 
-    prev_family, bar_charts = None, 0
+    prev_family, bar_charts, orbits = None, 0, 0
     # video BÀI BÁO (không biểu đồ / bản đồ / cuộc đua nào): câu nhắc tên nước -> cảnh định vị (web_map.locator_props)
     article = not world and not any(sc.get("template") in ("map", "bar_race", "line_chart") for sc in spec)
     located = set()
@@ -534,6 +612,17 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
                     add_sfx("rise", start + 0.3, 0.2)
                 except Exception as exc:          # nước không có trên bản đồ: giữ cảnh chữ
                     log.info("Cảnh %d: không định vị được %s (%s)", i + 1, codes, exc)
+        if kind == "statement" and article and dur >= 2.2 and orbits < 2:
+            text = str(p.get("text") or voice)
+            o_items = orbit_items(text, voice, words, start, end)
+            if len(o_items) >= 3:
+                used_icons = {it["icon"] for it in o_items}
+                hub = "lightbulb" if "lightbulb" not in used_icons else "globe"
+                out.update(kind="orbit", title=text[:64], centerIcon=hub, items=o_items)
+                kind = "orbit"
+                orbits += 1
+                for it in o_items[:3]:
+                    add_sfx("pop", it["at"], 0.22)
         if kind == "statement":
             text = str(p.get("text") or voice)
             out.update(text=text, style=int(p.get("style") or 0), n=p.get("n"),
@@ -624,7 +713,7 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
         sc["shown"] = world_numbers + extra_shown
 
     sources = [s["source"] for s in scenes if s.get("source")]
-    props = {"brand": brand_props(), "duration": round(t, 3), "scenes": scenes, "words": words,
+    props = {"brand": b_props, "duration": round(t, 3), "scenes": scenes, "words": words,
              "source": max(set(sources), key=sources.count) if sources else "", "sfx": sfx, "world": world}
     finding = finding_of(spec, t)
     if finding:

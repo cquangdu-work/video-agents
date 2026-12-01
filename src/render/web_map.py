@@ -121,6 +121,12 @@ def map_props(p: dict, colors: dict) -> dict:
 
     out = {"region": region, "title": str(p.get("title", "")), "outline": " ".join(outline), "fills": fills,
            "islands": island_pts, "islandColor": vn_color, "islandLabels": island_labels, "marks": marks}
+    focus_code = next((c for c in data if locator), None) or (anchor if anchor in countries else None)
+    if focus_code and focus_code in countries:
+        ring = max(countries[focus_code]["rings"], key=lambda r: _extent(r))
+        fx, fy = _px(to_xy((min(q[0] for q in ring) + max(q[0] for q in ring)) / 2,
+                           (min(q[1] for q in ring) + max(q[1] for q in ring)) / 2))
+        out["focusOrigin"] = [round(min(max(fx, 180.0), 900.0), 1), round(min(max(fy, 480.0), 920.0), 1)]
     if locator:
         names = []
         for code in data:
@@ -343,6 +349,9 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
            "contextFade": [_px(to_xy(126.0, base["bbox"][3]))[1], _px(to_xy(126.0, base["bbox"][3] - 0.5))[1]],
            "islands": island_pts, "islandColor": shade.get(owner, colors["muted"]), "islandLabels": labels,
            "marks": marks, "names": names, "panel": panel, "panelTop": KR_PANEL_TOP, "ranksShown": ranks_shown}
+    if order and order[-1] in units:
+        fx, fy = _px(to_xy(*_centroid(units[order[-1]]["rings"])))
+        out["focusOrigin"] = [round(min(max(fx, 220.0), 860.0), 1), round(min(max(fy, 450.0), 880.0), 1)]
     if sgg:
         out.update(base=province_paths, borders=province_paths, inset=inset)
     if order:

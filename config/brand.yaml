@@ -16,6 +16,13 @@ colors:
   good:       "#2A9D8F"     # xanh ngọc — tăng/tốt
   bad:        "#E76F51"     # cam đất — giảm/xấu
 
+# Biến thể sắc độ nền tối theo nhóm chủ đề (chống cảm giác "một khuôn nhân bản" khi đăng hàng loạt video;
+# vẫn giữ nguyên màu chữ, màu nhấn vàng hổ phách, lưới chấm và logo nhận diện kênh)
+palettes:
+  default:    {background: "#0D1321", surface: "#1D2D44", glow: "#17233B"}   # kinh tế, công nghệ, chung
+  nature:     {background: "#0A1717", surface: "#162E2C", glow: "#112625"}   # khí hậu, năng lượng, rừng, nông nghiệp
+  demography: {background: "#131022", surface: "#241E3D", glow: "#1C1732"}   # dân số, mức sinh, tuổi thọ, y tế, giáo dục
+
 # Font: phải có đủ dấu tiếng Việt + Hàn. Ưu tiên theo thứ tự, thiếu thì rơi xuống.
 # (Be Vietnam Pro = font mở OFL, sẽ cài vào máy/VM sau; Segoe UI/Malgun có sẵn Windows)
 fonts:

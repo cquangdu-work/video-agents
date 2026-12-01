@@ -247,6 +247,31 @@ class TestBuildStory(unittest.TestCase):
         st = web.build_story(old, _timed(old), "t6")["scenes"]
         self.assertEqual([bool(s.get("hook")) for s in st], [False, True, False])
 
+    def test_theme_palettes_focus_origin_and_article_orbit_diagram(self):
+        # 1. Bảng sắc độ nền đổi theo chủ đề để lưới video không trùng 1 màu nền cố định
+        climate = [{"template": "statement", "seconds": 3, "voice": "Khí thải CO2 và điện mặt trời làm đổi khí hậu.",
+                    "params": {"text": "Khí thải CO2 và điện mặt trời"}}]
+        aging = [{"template": "statement", "seconds": 3, "voice": "Tỷ suất sinh giảm và dân số 65 tuổi tăng nhanh.",
+                  "params": {"text": "Dân số già hoá"}}]
+        self.assertEqual(web.palette_for(_spec()), "default")
+        self.assertEqual(web.palette_for(climate), "nature")
+        self.assertEqual(web.palette_for(aging), "demography")
+        self.assertNotEqual(web.brand_props(climate)["background"], web.brand_props(aging)["background"])
+        # 2. Bản đồ có tâm phóng focusOrigin về nước tâm điểm
+        m = self._world_map()
+        self.assertIn("focusOrigin", m)
+        self.assertTrue(180 <= m["focusOrigin"][0] <= 900 and 480 <= m["focusOrigin"][1] <= 920)
+        # 3. Video bài báo có câu nêu ≥ 3 khái niệm cụ thể -> thành sơ đồ động orbit (thay vì cảnh chữ đơn điệu)
+        art = [{"template": "statement", "seconds": 4.0,
+                "voice": "AI kết nối bệnh viện, trường học và giao thông bằng điện mặt trời.",
+                "params": {"text": "Hệ thống mới trong thành phố"}}]
+        self.assertTrue(web.has_picture(art))
+        props = web.build_story(art, _timed(art), "t_orbit")
+        sc = props["scenes"][0]
+        self.assertEqual(sc["kind"], "orbit")
+        self.assertGreaterEqual(len(sc["items"]), 3)
+        self.assertTrue(all(sc["start"] <= it["at"] < sc["end"] for it in sc["items"]))
+
     def test_unsupported_without_clip_renderer_raises(self):
         spec = _spec()
         with self.assertRaises(ValueError):

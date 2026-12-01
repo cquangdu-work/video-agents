@@ -5,7 +5,7 @@
 export type Word = { w: string; s: number; e: number; c: number }; // c = số thứ tự cụm phụ đề
 
 export type Brand = {
-  background: string; surface: string; text: string; muted: string; accent: string;
+  background: string; surface: string; glow?: string; text: string; muted: string; accent: string;
   vietnam: string; korea: string; good: string; bad: string;
   channel: string;
 };
@@ -89,6 +89,7 @@ export type MapScene = Span & {
   };
   panel?: { label: string; value: string; color: string; pos: string }[];
   locator?: boolean; // cảnh định vị (web_map.locator_props): tô nhanh, không số
+  focusOrigin?: Pt; // tâm phóng camera giây đầu (nước tâm điểm / nơi hạng 1), thu mượt về toàn cảnh trước 70% cảnh
 };
 export type BarRaceScene = Span & {
   kind: "bar_race"; title: string; years: number[]; unit: string;
@@ -96,7 +97,7 @@ export type BarRaceScene = Span & {
   overtakes?: { leg: number; item: number; passed: string[] }[]; // chặng nước "ta" vượt nước khác (web_map.overtakes)
 };
 
-// ---- cảnh riêng của bản demo #30 (tools/demo_web30.py)
+// ---- cảnh riêng của bản demo #30 (tools/demo_web30.py) + mở cho bài báo (orbit)
 export type IsotypeScene = Span & {
   kind: "isotype";
   flag?: string; caption: string;
@@ -106,7 +107,7 @@ export type IsotypeScene = Span & {
 };
 export type NetworkScene = Span & { kind: "network"; title: string };
 export type OrbitScene = Span & {
-  kind: "orbit"; title: string;
+  kind: "orbit"; title: string; centerIcon?: string;
   items: { icon: string; label: string; at: number }[];
 };
 export type HeroLineScene = Span & {

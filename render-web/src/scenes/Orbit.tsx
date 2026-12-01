@@ -1,13 +1,14 @@
 import React from "react";
 import { AbsoluteFill } from "remotion";
-import { Briefcase, MapPin, MessageCircle, ShoppingCart, Smartphone, Video, Wallet, LucideIcon } from "lucide-react";
+import { Briefcase, Lightbulb, MapPin, MessageCircle, ShoppingCart, Smartphone, Video, Wallet, LucideIcon } from "lucide-react";
+import { ICONS as ALL_ICONS } from "../components/Icons";
 import { Brand, OrbitScene } from "../types";
 import { pop, pulse, ramp } from "../lib/anim";
 import { Title } from "./Network";
 
-// Điện thoại ở giữa, các việc hằng ngày bật ra quanh nó — mỗi icon xuất hiện ĐÚNG lúc lời đọc
-// nhắc tới (Python dò mốc thời gian của từ trong phụ đề), các icon còn lại rải đều.
-const ICONS: Record<string, LucideIcon> = {
+// Biểu tượng trung tâm + các khái niệm vệ tinh bật ra đúng lúc lời đọc nhắc tới (Python dò mốc
+// thời gian của từ trong phụ đề). Giữ các khoá cũ của demo #30 và mở toàn bộ kho ALL_ICONS cho bài báo.
+const LEGACY_ICONS: Record<string, LucideIcon> = {
   briefcase: Briefcase, message: MessageCircle, video: Video, cart: ShoppingCart, wallet: Wallet, pin: MapPin,
 };
 const CX = 540, CY = 840, R = 330;
@@ -16,6 +17,7 @@ export const Orbit: React.FC<{ s: OrbitScene; brand: Brand; tl: number; dur: num
   const spin = tl * 7;
   const out = ramp(tl, dur - 0.15, dur);
   const center = pop(tl, 0.0, 0.4);
+  const Center = (s.centerIcon && (ALL_ICONS[s.centerIcon] ?? LEGACY_ICONS[s.centerIcon])) || (s.centerIcon ? Lightbulb : Smartphone);
   return (
     <AbsoluteFill style={{ opacity: 1 - out }}>
       <Title text={s.title} brand={brand} tl={tl} />
@@ -35,10 +37,10 @@ export const Orbit: React.FC<{ s: OrbitScene; brand: Brand; tl: number; dur: num
       <div style={{ position: "absolute", left: CX - 120, top: CY - 120, width: 240, height: 240, borderRadius: 120,
         background: brand.accent, display: "flex", alignItems: "center", justifyContent: "center",
         transform: `scale(${center})`, boxShadow: `0 0 80px ${brand.accent}66` }}>
-        <Smartphone size={130} color={brand.background} strokeWidth={2.4} />
+        <Center size={130} color={brand.background} strokeWidth={2.4} />
       </div>
       {s.items.map((it, i) => {
-        const Icon = ICONS[it.icon] ?? Briefcase;
+        const Icon = ALL_ICONS[it.icon] ?? LEGACY_ICONS[it.icon] ?? Briefcase;
         const at = it.at - s.start;
         const k = pop(tl, at, 0.4);
         const hit = pulse(tl, at, 0.5);
