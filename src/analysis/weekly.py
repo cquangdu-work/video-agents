@@ -20,7 +20,7 @@ Việc nó làm:
      tìm ra kênh, mỗi video được đẩy bao lâu; agent Tin YouTube (src/yt_news.py): YouTube vừa đổi gì.
   9. Agent Học kênh lớn (src/analysis/big_channels.py): video đột biến của kênh lớn cùng ngách được làm
      thế nào (Gemini xem video) -> sổ tay cấu trúc cho Biên kịch / Đăng bài; cổng chống chép tiêu đề.
- 10. Agent Học nghề YouTube (src/yt_craft.py) + Kênh đang lên (src/analysis/rising.py): YouTube quy định /
+ 10. Agent Học nghề YouTube + Facebook / Instagram / TikTok (src/yt_craft.py) + Kênh đang lên (src/analysis/rising.py): YouTube quy định /
      vận hành thế nào (trang chính thức), người làm YouTube chia sẻ gì, kênh nào đang lên và vì sao -> bảng
      đồng thuận; chỉ điều nhiều nguồn độc lập cùng nói mới thành lời dặn agent.
 

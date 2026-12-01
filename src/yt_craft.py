@@ -489,7 +489,9 @@ Mỗi điều là một object:
   họ đã làm và kết quả; "y_kien" nếu chỉ là lời khuyên chung
 - "shorts": false nếu điều này CHỈ nói về video dài; còn lại true
 
-Trả JSON: {{"lessons": [...]}} — không có gì dùng được thì {{"lessons": []}}."""
+Trả JSON: {{"lessons": [...]}} — không có gì dùng được thì {{"lessons": []}}.
+Nhắc lại: "claim" LUÔN viết bằng tiếng Việt kể cả khi nguồn là tiếng Anh / Hàn (01/12/2026: bài tiếng Anh dài làm
+model viết "claim" bằng tiếng Anh); chỉ "quote" giữ ngôn ngữ gốc."""
 
 
 MAP_BATCH = 40
