@@ -98,6 +98,18 @@ class InsightsTest(Case):
         self.assertIn("Chưa có lần đo nào", yt_insights.status_text())
         self.assertEqual(yt_insights.metadata_block(), "")
 
+    def test_lifecycle_starts_when_a_scheduled_video_goes_public(self):
+        """Chạy thật 01/12/2026: video kênh Hàn tải lên riêng tư, 1-2 ngày sau mới công khai -> "0% trong 2 ngày đầu"."""
+        def scheduled(token, start, end, metrics, dimensions=None, **kw):
+            if dimensions == "day":
+                d0 = datetime.fromisoformat(start).date()
+                return [{"day": (d0 + timedelta(days=k)).isoformat(), "views": v}
+                        for k, v in enumerate([0, 0, 600, 300, 50, 30, 20])]
+            return fake_report(token, start, end, metrics, dimensions, **kw)
+        yt_insights.update(self.con, CFG, "AT", NOW, report=scheduled, channels=fake_channels, own_channel="OWN")
+        snap = learned.load_learned()["platform"]["latest"]
+        self.assertEqual(snap["lifecycle"], {"videos": 1, "first2_pct": 90.0, "days_to_90": 2.0})
+
     def test_lifecycle_math(self):
         self.assertEqual(yt_insights.lifecycle([0, 0, 0]), {})
         self.assertEqual(yt_insights.lifecycle([10, 10, 10, 10, 10, 10, 10, 10, 10, 10]),

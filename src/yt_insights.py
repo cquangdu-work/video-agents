@@ -125,10 +125,16 @@ def measure(con, cfg: dict, token: str, now: datetime = None, report=None, chann
     lives = []
     for r in rows:
         day0 = date.fromisoformat(str(r["published_at"])[:10])
-        daily_rows = _rows(report, token, day0.isoformat(), min(today, day0 + timedelta(days=13)).isoformat(),
+        daily_rows = _rows(report, token, day0.isoformat(), min(today, day0 + timedelta(days=19)).isoformat(),
                            "views", "day", filters=f"video=={r['youtube_id']}", sort="day")
         by_day = {str(x["day"]): int(x["views"]) for x in daily_rows}
-        life = lifecycle([by_day.get((day0 + timedelta(days=k)).isoformat(), 0) for k in range(14)])
+        series = [by_day.get((day0 + timedelta(days=k)).isoformat(), 0) for k in range(20)]
+        # published_at = lúc DUYỆT / tải lên; video được hẹn giờ công khai sau đó (kênh Hàn: có khi 1-2 ngày) -> những
+        # ngày còn riêng tư không có lượt xem. Chạy thật 01/12/2026: kênh Hàn ra "0% lượt xem trong 2 ngày đầu" mà "đạt
+        # 90% sau ~3 ngày". Ngày 0 = ngày ĐẦU TIÊN có lượt xem.
+        while series and series[0] == 0:
+            series.pop(0)
+        life = lifecycle(series[:14])
         if life and life["views"] >= 50:            # quá ít lượt xem thì đường đời không nói gì
             lives.append(life)
     if lives:
