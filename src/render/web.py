@@ -173,7 +173,7 @@ def has_picture(spec: list) -> bool:
         if sc.get("template") == "statement":
             p = sc.get("params") or {}
             text, voice = str(p.get("text") or ""), str(sc.get("voice") or "")
-            if 1 <= len(geo.countries_in(f"{text} {voice}")) <= 2:
+            if 1 <= len(geo.countries_in(f"{text} {voice}")) <= 2 or 1 <= len(geo.provinces_in(f"{text} {voice}")) <= 2:
                 return True
             if len(orbit_concepts(text, voice)) >= 3:
                 return True
@@ -555,6 +555,8 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
     prev_family, bar_charts, orbits = None, 0, 0
     # video BÀI BÁO (không biểu đồ / bản đồ / cuộc đua nào): câu nhắc tên nước -> cảnh định vị (web_map.locator_props)
     article = not world and not any(sc.get("template") in ("map", "bar_race", "line_chart") for sc in spec)
+    # video BẢN ĐỒ TỈNH (kênh Việt, 01/12/2026): câu nhắc tên 1-2 tỉnh, thành phố -> cảnh định vị tỉnh (cả video bài báo)
+    province_video = any(sc.get("template") == "map" and (sc.get("params") or {}).get("region") == "vn" for sc in spec)
     located = set()
     for i, sc in enumerate(spec):
         tpl, p = sc.get("template"), dict(sc.get("params") or {})
@@ -600,6 +602,19 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
                 log.warning("Cảnh %d (%s) không dựng được bằng Remotion (%s) — dùng Manim", i + 1, tpl, exc)
                 kind = out["kind"] = "clip"
 
+        if kind == "statement" and (article or province_video) and dur >= LOCATOR_MIN_SECONDS \
+                and len(located) < MAX_LOCATED:
+            text = str(p.get("text") or voice)
+            prov = geo.provinces_in(text + " " + voice)
+            if 1 <= len(prov) <= 2 and not set(prov) & located:
+                from .web_map import province_locator_props
+                try:
+                    out.update(province_locator_props(prov, text, colors))
+                    kind = out["kind"] = "map"
+                    located |= set(prov)
+                    add_sfx("rise", start + 0.3, 0.2)
+                except Exception as exc:
+                    log.info("Cảnh %d: không định vị được %s (%s)", i + 1, prov, exc)
         if kind == "statement" and article and dur >= LOCATOR_MIN_SECONDS and len(located) < MAX_LOCATED:
             text = str(p.get("text") or voice)
             codes = geo.countries_in(text + " " + voice)

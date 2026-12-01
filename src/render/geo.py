@@ -253,11 +253,54 @@ def _mention_patterns(language: str) -> list:
             for n, c in sorted(names.items(), key=lambda kv: -len(kv[0])) if len(n) >= 2]
 
 
+PROVINCE_NOT_MENTION = {"Hồ Chí Minh"}     # tên trơn trong lời đọc có thể là nói về Bác Hồ, không phải thành phố
+
+
+@lru_cache(maxsize=1)
+def _province_patterns() -> list:
+    """[(regex, mã)] tên 34 tỉnh, thành phố (tên ngắn, tên đầy đủ, cách gọi khác), dài trước, so ĐÚNG CHỮ HOA."""
+    if not has_map("vn"):
+        return []
+    names = {}
+    for code, u in load_map("vn")["countries"].items():
+        for n in [u.get("name"), u.get("full"), *u.get("aliases", [])]:
+            if n and n not in PROVINCE_NOT_MENTION:
+                names.setdefault(n, code)
+    return [(re.compile(rf"(?<!\w){re.escape(n)}(?!\w)"), c) for n, c in sorted(names.items(), key=lambda kv: -len(kv[0]))]
+
+
+def _find(text: str, patterns: list, taken: list) -> list:
+    found = []
+    for rx, code in patterns:
+        for m in rx.finditer(text):
+            if any(a < m.end() and m.start() < b for a, b in taken):
+                continue
+            taken.append(m.span())
+            found.append((m.start(), code))
+    out = []
+    for _, code in sorted(found):
+        if code not in out:
+            out.append(code)
+    return out
+
+
+def provinces_in(text: str) -> list:
+    """Mã các tỉnh, thành phố Việt Nam (34 tỉnh) được NHẮC TÊN trong một câu, theo thứ tự xuất hiện — cảnh định vị tỉnh
+    (web.build_story). Chỉ kênh Việt."""
+    from .. import lang
+    if lang.code() != "vi":
+        return []
+    return _find(str(text or ""), _province_patterns(), [])
+
+
 def countries_in(text: str) -> list:
-    """Mã các nước được NHẮC TÊN trong một câu, theo thứ tự xuất hiện (cảnh định vị trên bản đồ — web.build_story)."""
+    """Mã các nước được NHẮC TÊN trong một câu, theo thứ tự xuất hiện (cảnh định vị trên bản đồ — web.build_story).
+    Kênh Việt: tên tỉnh được dò trước để "Lào Cai" không thành nước Lào."""
     from .. import lang
     text = str(text or "")
     taken, found = [], []
+    if lang.code() == "vi":
+        _find(text, _province_patterns(), taken)
     for rx, code in _mention_patterns(lang.code()):
         for m in rx.finditer(text):
             if any(a < m.end() and m.start() < b for a, b in taken):

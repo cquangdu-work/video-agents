@@ -235,6 +235,17 @@ def locator_props(codes: list, title: str, colors: dict) -> dict:
     return map_props({"title": title, "region": region, "items": items, "locator": True}, colors)
 
 
+def province_locator_props(codes: list, title: str, colors: dict) -> dict:
+    """Cảnh ĐỊNH VỊ TỈNH (01/12/2026, kênh Việt): câu nhắc tên 1-2 tỉnh, thành phố -> bản đồ 34 tỉnh, tỉnh đó sáng màu nhấn
+    kèm tên, không số. Video bản đồ tỉnh có nhiều câu "Lai Châu thấp nhất…" — trước đó là cảnh chữ trên nền trống. Dùng
+    chung province_props nên Hoàng Sa, Trường Sa vẫn luôn được vẽ, cùng màu tỉnh sở hữu khi tỉnh đó sáng."""
+    from .geo import display_name, region_for
+    if region_for(codes) != "vn":
+        raise ValueError(f"không định vị được {codes}")
+    items = [{"code": c, "label": display_name(c), "value": 1.0} for c in codes]
+    return province_props({"title": title, "region": "vn", "items": items, "locator": True}, colors, "vn")
+
+
 # ------------------------------------------------------------------------- bản đồ 17 시도 (kênh Hàn, 24/11/2026)
 KR_BOX = dict(cx=540, cy=690, w=960, h=640)             # y ~370..1010; bảng số bên dưới, phụ đề ở y 1395
 KR_PANEL_TOP = 1040
@@ -286,15 +297,21 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
     n = len(order)
     low, high = colors["surface"], colors["accent"]
     shade = {k: _mix(low, high, 0.15 + 0.85 * r / max(n - 1, 1)) for r, k in enumerate(order)}
+    locator = bool(p.get("locator"))      # cảnh ĐỊNH VỊ TỈNH (province_locator_props): tỉnh được nhắc tên sáng, không số
+    if locator:
+        # các tỉnh khác tô màu "đất" đủ sáng để thấy cả nước — và Hoàng Sa, Trường Sa cùng màu đó (dựng thử 01/12: tô
+        # bằng màu nền tối thì chấm hai quần đảo gần như vô hình)
+        land = _mix(colors["surface"], colors["muted"], 0.35)
+        shade = {k: (high if k in data else land) for k in units}
     fmt = lambda v: fmt_num(v, label_decimals(v, dec))
 
     cx, cy = _units(BOX["cx"], BOX["cy"])
     to_xy = projector(BOX["w"] / U, BOX["h"] / U, (cx, cy), province_base(region))
     fills = []
     for code, c in units.items():
-        if code in data:
-            fills.append({"code": code, "d": _path(c["rings"], to_xy), "color": shade[code],
-                          "k": order.index(code) / max(n - 1, 1)})
+        if code in data or locator:
+            k = (1.0 if code in data else 0.0) if locator else order.index(code) / max(n - 1, 1)
+            fills.append({"code": code, "d": _path(c["rings"], to_xy), "color": shade[code], "k": k})
     fills.sort(key=lambda f: f["k"])
     province_paths = " ".join(_path(c["rings"], to_xy) for c in base["countries"].values())
 
@@ -302,7 +319,8 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
     for owner, name, spots, (lab_lon, lab_lat), anchor in province_islands(region):
         for lon, lat in spots:
             island_pts.append(list(_px(to_xy(lon, lat))))
-            island_colors.append(shade.get(owner, colors["muted"]))      # cùng màu vùng sở hữu (không có số: màu nền)
+            # cùng màu vùng sở hữu; vùng không có số: màu nền (cảnh định vị: màu đất liền)
+            island_colors.append(shade.get(owner, colors["surface"] if locator else colors["muted"]))
         lx, ly = _px(to_xy(lab_lon, lab_lat))
         labels.append({"text": name, "x": lx, "y": ly, "anchor": anchor, "size": 24, "color": colors["text"]})
     for name, (lon, lat) in province_seas(region):
@@ -333,6 +351,17 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
     marks, names, panel, ranks_shown = [], [], [], []
     picks = ([(order[-1], colors["text"], colors["accent"])] if order else []) + \
             ([(order[0], colors["korea"], colors["korea"])] if n >= 2 else [])
+    if locator:
+        picks = []
+        for code in data:                    # viền sáng + tên tỉnh được nhắc, không bảng số / thang màu
+            rings = units[code]["rings"]
+            big = [r for r in rings if _extent(r) >= 0.3] or [max(rings, key=len)]
+            marks.append({"d": _path(big, to_xy), "color": high})
+            x, y = _px(to_xy(*_centroid(rings)))
+            text = display_name(code)
+            half = _label_width(text, 34) / 2
+            names.append({"text": text, "x": round(min(max(x, 40 + half), 1040 - half), 1), "y": round(y - 30, 1),
+                          "anchor": "middle", "size": 34, "color": colors["text"]})
     for code, line, ink in picks:
         rings = units[code]["rings"]
         # viền chỉ quanh phần đất chính (전남 có hàng chục đảo: viền từng đảo thành một đám chấm trắng)
@@ -366,11 +395,15 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
            "ranksShown": ranks_shown}
     if vn:
         out.update(panelLeft=VN_PANEL["left"], panelWidth=VN_PANEL["width"])
-    if order and order[-1] in units:
-        fx, fy = _px(to_xy(*_centroid(units[order[-1]]["rings"])))
+    focus = next(iter(data), None) if locator else (order[-1] if order else None)
+    if focus in units:
+        fx, fy = _px(to_xy(*_centroid(units[focus]["rings"])))
         out["focusOrigin"] = [round(min(max(fx, 220.0), 860.0), 1), round(min(max(fy, 450.0), 880.0), 1)]
     if sgg:
         out.update(base=province_paths, borders=province_paths, inset=inset)
+    if locator:
+        out.update(locator=True, panel=[])            # cả nước màu "đất", chỉ tỉnh được nhắc sáng; không bảng số
+        return out
     if order:
         caption = " · ".join(x for x in (str(p.get("year") or ""), str(p.get("unit") or "")) if x)
         out["legend"] = {"stops": [_mix(low, high, 0.15 + 0.85 * i / 9) for i in range(10)],

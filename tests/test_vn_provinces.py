@@ -196,5 +196,55 @@ class SceneTest(unittest.TestCase):
             self.assertTrue(all(0 <= x <= 1080 for x in nums[0::2]) and all(350 <= y <= 1290 for y in nums[1::2]))
 
 
+class LocatorTest(unittest.TestCase):
+    """Cảnh định vị tỉnh: câu nhắc tên 1-2 tỉnh trong video bản đồ tỉnh / bài báo -> bản đồ 34 tỉnh, tỉnh đó sáng."""
+
+    def test_province_mentions(self):
+        self.assertEqual(geo.provinces_in("Lai Châu thưa nhất, Hà Nội đông nhất"), ["VNP:Lai Châu", "VNP:Hà Nội"])
+        self.assertEqual(geo.provinces_in("Thành phố Hồ Chí Minh và TP.HCM"), ["VNP:TP. Hồ Chí Minh"])
+        self.assertEqual(geo.provinces_in("Chủ tịch Hồ Chí Minh"), [])          # tên trơn: có thể là Bác Hồ
+        self.assertEqual(geo.provinces_in("Lào Cai giáp Trung Quốc"), ["VNP:Lào Cai"])
+        self.assertEqual(geo.countries_in("Lào Cai giáp Trung Quốc"), ["CHN"])  # "Lào Cai" không phải nước Lào
+        self.assertEqual(geo.countries_in("Lào và Việt Nam"), ["LAO", "VNM"])
+        self.assertEqual(geo.provinces_in("hà nội"), [])                        # so đúng chữ hoa như tên nước
+        with lang.using("ko"):
+            self.assertEqual(geo.provinces_in("Hà Nội"), [])
+
+    def test_locator_props(self):
+        from src.render.web_map import province_locator_props
+        colors = brand()["colors"]
+        out = province_locator_props(["VNP:Đà Nẵng"], "Đà Nẵng", colors)
+        self.assertTrue(out["locator"])
+        self.assertEqual(len(out["fills"]), 34)                                 # cả nước tô màu đất, Đà Nẵng sáng
+        lit = [f for f in out["fills"] if f["color"] == colors["accent"]]
+        self.assertEqual([f["code"] for f in lit], ["VNP:Đà Nẵng"])
+        hs = len(geo.VN_ISLANDS[0][1])
+        self.assertEqual(set(out["islandColors"][:hs]), {colors["accent"]})    # Hoàng Sa cùng màu Đà Nẵng
+        land = next(f["color"] for f in out["fills"] if f["code"] == "VNP:Khánh Hòa")
+        self.assertEqual(set(out["islandColors"][hs:]), {land})                # Trường Sa cùng màu Khánh Hòa (đất)
+        self.assertNotEqual(land, colors["background"])
+        self.assertEqual([n["text"] for n in out["names"]], ["Đà Nẵng"])
+        self.assertEqual(out["panel"], [])
+        self.assertNotIn("legend", out)
+        self.assertTrue({"Hoàng Sa", "Trường Sa"} <= {l["text"] for l in out["islandLabels"]})
+
+    def test_story_turns_province_sentences_into_locators(self):
+        from src.render import web
+        items = [{"label": UNITS[c]["name"], "value": 100.0 + i, "code": c} for i, c in enumerate(CODES)]
+        spec = [{"template": "map", "voice": "a", "seconds": 6.0,
+                 "params": {"title": "Mật độ", "unit": "người/km²", "region": "vn", "items": items}},
+                {"template": "statement", "voice": "Thưa nhất là Lai Châu.", "seconds": 3.0,
+                 "params": {"text": "Lai Châu: 55,3"}},
+                {"template": "statement", "voice": "Chênh nhau 48 lần.", "seconds": 3.0, "params": {"text": "48 lần"}},
+                {"template": "statement", "voice": "Lai Châu vẫn thưa nhất.", "seconds": 3.0,
+                 "params": {"text": "Lai Châu"}}]
+        props = web.build_story(spec, [], "t")
+        kinds = [(s["kind"], s.get("locator")) for s in props["scenes"]]
+        self.assertEqual(kinds[1], ("map", True))
+        self.assertEqual(kinds[2][0], "statement")                 # không nhắc tỉnh nào: giữ cảnh chữ
+        self.assertEqual(kinds[3][0], "statement")                 # mỗi tỉnh chỉ định vị một lần
+        self.assertTrue(web.has_picture([spec[1]]))
+
+
 if __name__ == "__main__":
     unittest.main()
