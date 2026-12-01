@@ -20,6 +20,46 @@ log = logging.getLogger(__name__)
 # gửi đúng nội dung; muốn đổi chất giọng thì đổi TTS_VOICE trong .env.
 STYLE = ""
 
+# CHỈ ĐẠO GIỌNG (01/12/2026, Du chọn mẫu C sau khi nghe A/B): tài liệu Gemini 3.8 TTS — chỉ dẫn phong cách KHÔNG đặt
+# trong text (sẽ bị đọc ra loa, như ghi chú trên) mà trong `speech_metadata.style` của Interactions API. Trước đó giọng
+# chưa từng được chỉ đạo ("giọng máy đều đều không chỉnh" là điều chính sách YouTube nhắc). Model khác (3.1, 2.5) vẫn đi
+# đường generateContent cũ. Đổi chỉ dẫn: TTS_STYLE trong .env.
+DEFAULT_DIRECTION = ("Clear, curious documentary narrator. Warm and lively, natural conversational pace, "
+                     "light emphasis on the key numbers, never monotone.")
+INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+
+
+def uses_interactions(model: str) -> bool:
+    return str(model).startswith("gemini-3.8")
+
+
+def direction() -> str:
+    return os.getenv("TTS_STYLE", "").strip() or DEFAULT_DIRECTION
+
+
+def _post(model: str, key: str, text: str, voice: str, timeout: int):
+    """Một lượt gọi TTS. Model 3.8: Interactions API + chỉ đạo giọng; model cũ: generateContent."""
+    if uses_interactions(model):
+        body = {"model": model,
+                "input": [{"type": "user_input", "content": [{"type": "text", "text": text, "annotations": [
+                    {"type": "speech_metadata", "style": direction()}]}]}],
+                "response_format": {"type": "audio"},
+                "generation_config": {"speech_config": [{"voice": voice}]}}
+        return requests.post(INTERACTIONS_URL, headers={"x-goog-api-key": key}, json=body, timeout=timeout)
+    body = {"contents": [{"parts": [{"text": STYLE + text}]}],
+            "generationConfig": {"responseModalities": ["AUDIO"],
+                                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
+    return requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                         params={"key": key}, json=body, timeout=timeout)
+
+
+def _audio(model: str, data: dict) -> bytes:
+    """Âm thanh WAV trong câu trả lời (hai API trả về hai khuôn khác nhau). Không có -> KeyError/IndexError."""
+    if uses_interactions(model):
+        part = next(c for step in data["steps"] for c in step.get("content") or [] if c.get("type") == "audio")
+        return base64.b64decode(part["data"])
+    return base64.b64decode(data["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+
 MAX_TRIES = 3            # số lần thử mỗi model khi lỗi là nhất thời (quá tải, quota phút)
 MAX_WAIT = 150           # giây — trần cho một lần chờ
 
@@ -80,13 +120,6 @@ def synth(text: str, out_path: Path, timeout: int = 120) -> Path:
     """
     voice = os.getenv("TTS_VOICE", "Kore")
     key = os.getenv("GEMINI_API_KEY")
-    body = {
-        "contents": [{"parts": [{"text": STYLE + text}]}],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
-        },
-    }
     chain = _model_chain()
     last = "chưa gọi được model nào"
     for model in chain:
@@ -94,11 +127,10 @@ def synth(text: str, out_path: Path, timeout: int = 120) -> Path:
             continue
         if model != chain[0]:
             log.warning("TTS dùng model dự phòng: %s", model)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         for attempt in range(MAX_TRIES):
             wait = 45 * (attempt + 1)
             try:
-                r = requests.post(url, params={"key": key}, json=body, timeout=timeout)
+                r = _post(model, key, text, voice, timeout)
             except requests.RequestException as exc:      # rớt mạng, quá giờ
                 # Chỉ ghi TÊN lỗi: nội dung lỗi của requests chứa cả URL kèm khoá API
                 why = type(exc).__name__
@@ -108,9 +140,8 @@ def synth(text: str, out_path: Path, timeout: int = 120) -> Path:
                 continue
             if r.status_code == 200:
                 try:
-                    part = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
-                    audio = base64.b64decode(part["data"])             # audio/wav sẵn
-                except (KeyError, IndexError, TypeError, ValueError):
+                    audio = _audio(model, r.json())                    # audio/wav sẵn
+                except (KeyError, IndexError, TypeError, ValueError, StopIteration):
                     # Thỉnh thoảng model trả 200 mà không kèm âm thanh -> thử lại như quá tải
                     last = f"{model}: trả về 200 nhưng không có âm thanh"
                     log.warning("TTS %s không trả âm thanh — chờ %ds thử lại", model, wait)
@@ -152,19 +183,18 @@ def synth(text: str, out_path: Path, timeout: int = 120) -> Path:
         from .. import gemini_paid
         if gemini_paid.available():
             try:
-                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{chain[0]}:generateContent",
-                                  params={"key": gemini_paid.key()}, json=body, timeout=timeout)
+                r = _post(chain[0], gemini_paid.key(), text, voice, timeout)
             except requests.RequestException as exc:
                 r, last = None, f"{chain[0]} (trả phí): {type(exc).__name__}"
             if r is not None and r.status_code == 200:
                 try:
-                    audio = base64.b64decode(r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+                    audio = _audio(chain[0], r.json())
                     out_path.parent.mkdir(parents=True, exist_ok=True)
                     out_path.write_bytes(audio)
                     gemini_paid.record("tts")
                     log.warning("TTS: hết hạn mức miễn phí — đã đọc bằng key trả phí (%s)", chain[0])
                     return out_path
-                except (KeyError, IndexError, TypeError, ValueError):
+                except (KeyError, IndexError, TypeError, ValueError, StopIteration):
                     last = f"{chain[0]} (trả phí): 200 nhưng không có âm thanh"
             elif r is not None:
                 last = f"{chain[0]} (trả phí): HTTP {r.status_code} {r.text[:120]}"

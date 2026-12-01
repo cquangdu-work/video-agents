@@ -283,5 +283,40 @@ class TikTokCoverTest(unittest.TestCase):
         self.assertEqual(review.tiktok_cover_hint({"id": 1, "script_id": 999999}), "")      # chưa có props
 
 
+class VoiceDirectionTest(unittest.TestCase):
+    def test_38_models_get_style_via_interactions(self):
+        import base64
+        from src.audio import tts
+        sent = []
+
+        class R:
+            status_code = 200
+
+            def json(self):
+                return {"steps": [{"type": "model_output", "content": [
+                    {"type": "audio", "mime_type": "audio/wav", "data": base64.b64encode(b"RIFFx").decode()}]}]}
+
+        def fake(url, **kw):
+            sent.append((url, kw))
+            return R()
+        out = Path(tempfile.mkdtemp()) / "v.wav"
+        env = {"TTS_MODEL": "gemini-3.8-flash-tts", "TTS_MODEL_FALLBACKS": "", "GEMINI_API_KEY": "k", "TTS_STYLE": ""}
+        with mock.patch.dict("os.environ", env), mock.patch.object(tts.requests, "post", side_effect=fake):
+            tts._spent.clear()
+            tts.synth("Việt Nam đứng thứ 91.", out)
+        url, kw = sent[0]
+        self.assertTrue(url.endswith("/interactions"))
+        item = kw["json"]["input"][0]["content"][0]
+        self.assertEqual(item["text"], "Việt Nam đứng thứ 91.")              # lời đọc nguyên văn, không chèn chỉ dẫn
+        self.assertEqual(item["annotations"][0]["style"], tts.DEFAULT_DIRECTION)
+        self.assertEqual(kw["headers"], {"x-goog-api-key": "k"})                # khoá ở header, không lọt vào URL
+        self.assertEqual(out.read_bytes(), b"RIFFx")
+
+    def test_older_models_keep_generate_content(self):
+        from src.audio import tts
+        self.assertFalse(tts.uses_interactions("gemini-3.1-flash-tts-preview"))
+        self.assertTrue(tts.uses_interactions("gemini-3.8-flash-lite-tts"))
+
+
 if __name__ == "__main__":
     unittest.main()

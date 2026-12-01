@@ -239,7 +239,10 @@ pacing:
   # ĐO THẬT 20/11/2026 (giọng Kore, Gemini TTS, kịch bản 11 câu nhiều số): 75 cụm (어절) trong 73,7 giây =
   # 1,02 cụm/giây. Tiếng Hàn đọc số rất dài ("2024년" = 이천이십사년, "0.75명" = 영점칠오명): tính cả phần đọc số
   # thì ≈4,7 âm tiết/giây — tốc độ nói bình thường. Kịch bản ít số hơn đọc nhanh hơn chút -> lấy 1,1.
-  words_per_second: 1.1
+  # ĐO LẠI 01/12/2026 trên 12 video gần nhất (lời đọc / file giọng thật): trung vị 1,45 cụm/giây (1,05-1,67) -> kịch
+  # bản bị viết ngắn ~30% so với độ dài muốn thử: video ra 24-42 giây (#36: 25 giây cho mức 40). Giọng mới (3.8 flash +
+  # chỉ đạo giọng, Du chọn mẫu C) đọc nhanh hơn bản lite ~14% trên cùng đoạn -> lấy 1,5. Đo lại sau ~1 tuần.
+  words_per_second: 1.5
   words_per_scene: 4.5       # mỗi cảnh 3-5 cụm ≈ 3-5 giây (tiếng Việt: ~12 từ ≈ 3,5 giây)
 
 style:
