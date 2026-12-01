@@ -69,16 +69,18 @@ export type LineSoloScene = Span & { kind: "line_solo"; title: string; world: Wo
 type Pt = [number, number];
 export type MapLabel = { text: string; x: number; y: number; anchor: "start" | "middle"; size: number; color: string };
 export type MapScene = Span & {
-  kind: "map"; region: "asia" | "world" | "kr" | "kr_sgg"; title: string;
+  kind: "map"; region: "asia" | "world" | "kr" | "kr_sgg" | "vn"; title: string;
   outline: string;
   context?: string; // bản đồ 17 시도: nền Triều Tiên (không tô số)
   contextFade?: [number, number]; // y bắt đầu / hết mờ dần của nền
   names?: MapLabel[]; // tên tỉnh được nhấn (bản đồ 17 시도), hiện khi tô xong
   panelTop?: number;
+  panelLeft?: number; panelWidth?: number; // bản đồ 34 tỉnh Việt Nam: bảng số ở vùng biển bên phải
   base?: string; // bản đồ 시군구: nền đất các tỉnh (vùng không có số vẫn thấy hình)
   borders?: string; // bản đồ 시군구: ranh giới tỉnh vẽ đè lên các vùng
   fills: { code: string; d: string; color: string; k: number; dot?: [number, number, number] }[];
   islands: Pt[]; islandColor: string; islandLabels: MapLabel[];
+  islandColors?: string[]; // màu TỪNG đảo (bản đồ tỉnh: Hoàng Sa màu Đà Nẵng, Trường Sa màu Khánh Hòa); thiếu thì islandColor
   marks: { d: string; color: string }[];
   legend?: { stops: string[]; lo: string; hi: string; caption: string; y: number; left?: number; width?: number; stop?: number };
   callouts?: { label: string; value: string; color: string; x: number; y: number; to: Pt }[];

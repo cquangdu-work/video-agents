@@ -39,7 +39,8 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
   const cam = hook && s.focusOrigin
     ? lerp(startZoom, 1.0, ramp(tl, 0.45, 0.45 + pullSpan, Easing.out(Easing.cubic)))
     : lerp(1.0, 1.035, ramp(tl, 0, dur, Easing.linear));
-  const defaultOrigin = s.region === "world" ? "540px 720px" : s.region === "kr" || s.region === "kr_sgg" ? "540px 690px" : "540px 790px";
+  const defaultOrigin = s.region === "world" ? "540px 720px" : s.region === "kr" || s.region === "kr_sgg" ? "540px 690px"
+    : s.region === "vn" ? "540px 815px" : "540px 790px";
   const origin = hook && s.focusOrigin ? `${s.focusOrigin[0]}px ${s.focusOrigin[1]}px` : defaultOrigin;
   const ringK = hook && s.focusOrigin ? ramp(tl, 0.45, 1.85, Easing.out(Easing.cubic)) : 0;
   const glow = 0.5 + 0.5 * Math.sin(tl * 4);
@@ -76,7 +77,9 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
           })}
           {s.borders && <path d={s.borders} fill="none" stroke={brand.background} strokeWidth={2.4} strokeLinejoin="round" />}
           {/* Hoàng Sa, Trường Sa: hiện ngay từ đầu cùng nền bản đồ, cùng màu Việt Nam */}
-          {s.islands.map(([x, y], i) => <circle key={`i${i}`} cx={x} cy={y} r={s.region === "world" ? 1.8 : s.region === "kr" || s.region === "kr_sgg" ? 6 : 3.4} fill={s.islandColor} />)}
+          {s.islands.map(([x, y], i) => <circle key={`i${i}`} cx={x} cy={y}
+            r={s.region === "world" ? 1.8 : s.region === "kr" || s.region === "kr_sgg" ? 6 : s.region === "vn" ? 4.5 : 3.4}
+            fill={s.islandColors?.[i] ?? s.islandColor} />)}
           {s.islandLabels.map((l) => <Label key={l.text} l={l} brand={brand} />)}
           {s.marks.map((m, i) => (
             <g key={`m${i}`} opacity={late}>
@@ -133,7 +136,8 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
       {s.panel?.map((r, i) => {
         const k = pop(tl, fillEnd + 0.15 + i * 0.15, 0.4);
         return (
-          <div key={`p${i}`} style={{ position: "absolute", left: 60, top: (s.panelTop ?? 1066) + i * 92, width: 620,
+          <div key={`p${i}`} style={{ position: "absolute", left: s.panelLeft ?? 60, top: (s.panelTop ?? 1066) + i * 92,
+            width: s.panelWidth ?? 620,
             transform: `translateX(${(1 - Math.min(k, 1)) * -40}px)`, opacity: Math.min(k, 1) }}>
             <div style={{ fontSize: 30, fontWeight: 800, color: r.color, whiteSpace: "nowrap", overflow: "hidden",
               textOverflow: "ellipsis" }}>{r.label}</div>

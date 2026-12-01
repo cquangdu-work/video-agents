@@ -57,7 +57,7 @@ def map_props(p: dict, colors: dict) -> dict:
     FOCUS = focus_countries()                    # [(mã, khoá màu)]: Việt+Hàn (kênh Việt) | Hàn+Nhật (kênh Hàn)
     anchor, anchor_key = FOCUS[0]
     dec = int(p.get("decimals", 0) or 0)
-    if p.get("region") in ("kr", "kr_sgg"):
+    if p.get("region") in ("kr", "kr_sgg", "vn"):
         return province_props(p, colors, p["region"])
     region = "world" if p.get("region") == "world" else "asia"
     data, given = {}, {}
@@ -239,6 +239,12 @@ def locator_props(codes: list, title: str, colors: dict) -> dict:
 KR_BOX = dict(cx=540, cy=690, w=960, h=640)             # y ~370..1010; bảng số bên dưới, phụ đề ở y 1395
 KR_PANEL_TOP = 1040
 KR_LEGEND = dict(y=1062, left=640, width=400, stop=24)
+# Bản đồ 34 tỉnh Việt Nam (01/12/2026): đất liền dài, chiếm nửa trái (x ~165..535); bảng số + thang màu ở vùng biển bên phải
+# (trên Hoàng Sa / giữa hai quần đảo), Hoàng Sa ~y 750, Trường Sa ~y 1040..1165, Cà Mau ~y 1170; phụ đề ở y 1395.
+VN_BOX = dict(cx=540, cy=815, w=900, h=900)              # y ~365..1265
+VN_PANEL = dict(top=455, left=610, width=450)
+VN_LEGEND = dict(y=850, left=600, width=440, stop=22)
+VN_CONTEXT_FADE = (300, 400)     # nền láng giềng chạy ra mép ảnh; mờ dần phía trên để không đè tiêu đề
 
 
 def _centroid(rings) -> tuple:
@@ -255,15 +261,18 @@ def _extent(ring) -> float:
 
 
 def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
-    """Bản đồ trong nước Hàn Quốc — "kr": 17 tỉnh/thành, "kr_sgg": ~229 시군구 (24/11/2026). Tô theo THỨ HẠNG (như bản đồ
-    nước), nền Triều Tiên mờ, Dokdo tự vẽ cùng màu vùng sở hữu (경북 | 울릉군) + tên "독도", chữ "동해"; viền + tên cho nơi
-    cao nhất và thấp nhất; bảng: 1위, 최하위, 전국. Bản đồ 시군구 thêm: nền + ranh giới tỉnh (định hướng; vùng không có số —
-    vd 영광군, thiếu trong geoBoundaries — hiện màu nền) và ô phóng to Seoul (25 구 quá nhỏ ở cỡ cả nước)."""
+    """Bản đồ trong một nước — "kr": 17 tỉnh/thành Hàn Quốc, "kr_sgg": ~229 시군구 (24/11/2026), "vn": 34 tỉnh/thành Việt Nam
+    (01/12/2026). Tô theo THỨ HẠNG (như bản đồ nước), nền nước láng giềng mờ, đảo tự vẽ cùng màu vùng sở hữu + tên (Dokdo;
+    Hoàng Sa - Đà Nẵng, Trường Sa - Khánh Hòa), tên biển ("동해" | "Biển Đông"); viền + tên cho nơi cao nhất và thấp nhất;
+    bảng: hạng 1, thấp nhất, cả nước. Bản đồ 시군구 thêm: nền + ranh giới tỉnh (định hướng; vùng không có số — vd 영광군,
+    thiếu trong geoBoundaries — hiện màu nền) và ô phóng to Seoul (25 구 quá nhỏ ở cỡ cả nước)."""
     from ..sources.datatable import ranks_desc
-    from .geo import KR_DOKDO, KR_SEAS, SEOUL_BBOX, clip_ring, code_of, display_name, load_map, projector, sgg_code
-    sgg = region == "kr_sgg"
+    from .geo import (SEOUL_BBOX, clip_ring, code_of, display_name, load_map, projector, province_base, province_islands,
+                      province_seas, sgg_code)
+    sgg, vn = region == "kr_sgg", region == "vn"
+    BOX = VN_BOX if vn else KR_BOX
     dec = int(p.get("decimals", 0) or 0)
-    base = load_map("kr")
+    base = load_map(province_base(region))
     units = load_map(region)["countries"]
     data, given = {}, {}
     for it in p.get("items") or []:
@@ -279,8 +288,8 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
     shade = {k: _mix(low, high, 0.15 + 0.85 * r / max(n - 1, 1)) for r, k in enumerate(order)}
     fmt = lambda v: fmt_num(v, label_decimals(v, dec))
 
-    cx, cy = _units(KR_BOX["cx"], KR_BOX["cy"])
-    to_xy = projector(KR_BOX["w"] / U, KR_BOX["h"] / U, (cx, cy), "kr")
+    cx, cy = _units(BOX["cx"], BOX["cy"])
+    to_xy = projector(BOX["w"] / U, BOX["h"] / U, (cx, cy), province_base(region))
     fills = []
     for code, c in units.items():
         if code in data:
@@ -289,13 +298,14 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
     fills.sort(key=lambda f: f["k"])
     province_paths = " ".join(_path(c["rings"], to_xy) for c in base["countries"].values())
 
-    owner, spots, (lab_lon, lab_lat), _ = KR_DOKDO
-    if sgg:
-        owner = "SGG:경북 울릉군"                       # Dokdo thuộc 울릉군
-    island_pts = [list(_px(to_xy(lon, lat))) for lon, lat in spots]
-    lx, ly = _px(to_xy(lab_lon, lab_lat))
-    labels = [{"text": "독도", "x": lx, "y": ly, "anchor": "middle", "size": 24, "color": colors["text"]}]
-    for name, (lon, lat) in KR_SEAS:
+    island_pts, island_colors, labels = [], [], []
+    for owner, name, spots, (lab_lon, lab_lat), anchor in province_islands(region):
+        for lon, lat in spots:
+            island_pts.append(list(_px(to_xy(lon, lat))))
+            island_colors.append(shade.get(owner, colors["muted"]))      # cùng màu vùng sở hữu (không có số: màu nền)
+        lx, ly = _px(to_xy(lab_lon, lab_lat))
+        labels.append({"text": name, "x": lx, "y": ly, "anchor": anchor, "size": 24, "color": colors["text"]})
+    for name, (lon, lat) in province_seas(region):
         x, y = _px(to_xy(lon, lat))
         labels.append({"text": name, "x": x, "y": y, "anchor": "middle", "size": 26, "color": colors["muted"]})
 
@@ -341,14 +351,21 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
         panel.append({"label": lang.pick(vi="Cả nước", ko="전국"), "value": fmt(float(p["national"])),
                       "color": colors["text"], "pos": ""})
 
+    top_y = _px(to_xy(base["bbox"][0], base["bbox"][3]))[1]
     out = {"region": region, "title": str(p.get("title", "")), "fills": fills,
            # 시군구: đường "outline" (nét mảnh dưới lớp tô) bỏ — ranh giới TỈNH vẽ đè lên ("borders") để định hướng
            "outline": "" if sgg else province_paths,
            "context": _path(base.get("context") or [], to_xy),
-           # Triều Tiên bị khung cắt thẳng ở mép trên -> mờ dần lên trên (không thành một "nắp" phẳng)
-           "contextFade": [_px(to_xy(126.0, base["bbox"][3]))[1], _px(to_xy(126.0, base["bbox"][3] - 0.5))[1]],
-           "islands": island_pts, "islandColor": shade.get(owner, colors["muted"]), "islandLabels": labels,
-           "marks": marks, "names": names, "panel": panel, "panelTop": KR_PANEL_TOP, "ranksShown": ranks_shown}
+           # Triều Tiên bị khung cắt thẳng ở mép trên -> mờ dần lên trên (không thành một "nắp" phẳng); nước láng giềng
+           # của Việt Nam nằm hai bên -> đậm đều
+           "contextFade": (list(VN_CONTEXT_FADE) if vn else
+                           [top_y, _px(to_xy(126.0, base["bbox"][3] - 0.5))[1]]),
+           "islands": island_pts, "islandColor": island_colors[0] if island_colors else colors["muted"],
+           "islandColors": island_colors, "islandLabels": labels,
+           "marks": marks, "names": names, "panel": panel, "panelTop": VN_PANEL["top"] if vn else KR_PANEL_TOP,
+           "ranksShown": ranks_shown}
+    if vn:
+        out.update(panelLeft=VN_PANEL["left"], panelWidth=VN_PANEL["width"])
     if order and order[-1] in units:
         fx, fy = _px(to_xy(*_centroid(units[order[-1]]["rings"])))
         out["focusOrigin"] = [round(min(max(fx, 220.0), 860.0), 1), round(min(max(fy, 450.0), 880.0), 1)]
@@ -358,7 +375,7 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
         caption = " · ".join(x for x in (str(p.get("year") or ""), str(p.get("unit") or "")) if x)
         out["legend"] = {"stops": [_mix(low, high, 0.15 + 0.85 * i / 9) for i in range(10)],
                          "lo": fmt(data[order[0]][1]), "hi": fmt(data[order[-1]][1]), "caption": caption,
-                         **KR_LEGEND}
+                         **(VN_LEGEND if vn else KR_LEGEND)}
     return out
 
 

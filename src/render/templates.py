@@ -408,7 +408,7 @@ class MapScene(BrandScene):
                  for r, k in enumerate(order)}
         if p.get("region") == "world":
             return self.world(data, order, shade, low, high)
-        if p.get("region") in ("kr", "kr_sgg"):
+        if p.get("region") in ("kr", "kr_sgg", "vn"):
             return self.provinces(data, order, shade, low, high, p["region"])
         self.asia(data, order, shade, low, high)
 
@@ -621,12 +621,13 @@ class MapScene(BrandScene):
         self.wait(max(self.seconds - 0.5 - fill_time - 0.4, 0.1))
 
     def provinces(self, data, order, shade, low, high, region="kr"):
-        """Dự phòng khi Remotion lỗi: bản đồ 17 시도 (kênh Hàn) — tô theo thứ hạng, Dokdo cùng màu 경북 + tên, thang màu.
-        Bản Remotion (web_map.province_props) đầy đủ hơn (nền Triều Tiên, tên tỉnh, bảng số)."""
+        """Dự phòng khi Remotion lỗi: bản đồ 17 시도 (kênh Hàn) / 34 tỉnh (kênh Việt) — tô theo thứ hạng, đảo tự vẽ cùng
+        màu vùng sở hữu + tên (Dokdo; Hoàng Sa, Trường Sa), tên biển, thang màu. Bản Remotion (web_map.province_props)
+        đầy đủ hơn (nền nước láng giềng, tên tỉnh, bảng số)."""
         from manim import Polygon, LaggedStart
-        from .geo import KR_DOKDO, KR_SEAS, load_map, projector
+        from .geo import load_map, projector, province_base, province_islands, province_seas
         c = self.b["colors"]
-        to_xy = projector(self.MAP_W, self.MAP_H, self.MAP_CENTER, "kr")
+        to_xy = projector(self.MAP_W, self.MAP_H, self.MAP_CENTER, province_base(region))
         base, fills = VGroup(), []
         for code, prov in load_map(region)["countries"].items():
             shapes = VGroup(*[Polygon(*[to_xy(lon, lat) for lon, lat in ring[:-1]], stroke_color=c["muted"],
@@ -635,11 +636,10 @@ class MapScene(BrandScene):
             if code in data:
                 fills.append((data[code][1], shapes.copy().set_fill(shade[code], opacity=1)
                               .set_stroke(c["background"], width=1.2, opacity=1)))
-        owner, spots, (lab_lon, lab_lat), _ = KR_DOKDO
-        owner = "SGG:경북 울릉군" if region == "kr_sgg" else owner
-        base.add(*[Dot(to_xy(lon, lat), radius=0.05, color=shade.get(owner, c["muted"])) for lon, lat in spots])
-        base.add(Text("독도", font=pick_font(), font_size=18, color=c["text"]).move_to(to_xy(lab_lon, lab_lat)))
-        for name, (lon, lat) in KR_SEAS:
+        for owner, name, spots, (lab_lon, lab_lat), _ in province_islands(region):
+            base.add(*[Dot(to_xy(lon, lat), radius=0.05, color=shade.get(owner, c["muted"])) for lon, lat in spots])
+            base.add(Text(name, font=pick_font(), font_size=18, color=c["text"]).move_to(to_xy(lab_lon, lab_lat)))
+        for name, (lon, lat) in province_seas(region):
             base.add(Text(name, font=pick_font(), font_size=18, color=c["muted"]).move_to(to_xy(lon, lat)))
         self.play(FadeIn(base), run_time=0.5)
         fills.sort(key=lambda f: f[0])

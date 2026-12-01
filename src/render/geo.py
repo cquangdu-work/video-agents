@@ -19,8 +19,10 @@ GEO_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "geo"
 GEO_PATH = GEO_DIR / "asia.json"            # giữ tên cũ cho code/test đã dùng
 MAPS = {"asia": GEO_DIR / "asia.json", "world": GEO_DIR / "world.json",
         "kr": GEO_DIR / "kr_provinces.json",     # 17 시도 của Hàn Quốc (tools/build_kr_provinces.py), kênh Hàn
-        "kr_sgg": GEO_DIR / "kr_sgg.json"}       # ~229 시군구 (tools/build_kr_sgg.py, geoBoundaries 2020, CC BY 3.0)
+        "kr_sgg": GEO_DIR / "kr_sgg.json",       # ~229 시군구 (tools/build_kr_sgg.py, geoBoundaries 2020, CC BY 3.0)
+        "vn": GEO_DIR / "vn_provinces.json"}     # 34 tỉnh/thành Việt Nam sau sáp nhập 7/2025 (tools/build_vn_provinces.py)
 KR_REGIONS = ("kr", "kr_sgg")                    # bản đồ trong nước Hàn Quốc (web_map.province_props)
+PROVINCE_REGIONS = ("kr", "kr_sgg", "vn")        # bản đồ trong một nước, tô theo tỉnh / quận (web_map.province_props)
 
 # Mã tỉnh của KOSIS (2 chữ số; 1224 / 1236 = Gwangju / Jeonnam trong "전남광주통합특별시" mã 12 — danh mục KOSIS 24/11/2026)
 # -> mã ISO 3166-2 của kr_provinces.json. Dùng cho bảng KOSIS cấp 시군구 (mã vùng 5 chữ số = tỉnh + 3 chữ số).
@@ -101,6 +103,30 @@ KR_DOKDO = ("KR-47", [(131.87, 37.24)], (131.87, 36.98), "center")
 KR_SEAS = [("동해", (130.3, 38.1))]
 SEOUL_BBOX = (126.76, 37.41, 127.19, 37.72)      # ô phóng to Seoul trên bản đồ 시군구 (25 구 quá nhỏ ở cỡ cả nước)
 
+# Bản đồ 34 tỉnh/thành Việt Nam (01/12/2026): Hoàng Sa thuộc Đà Nẵng, Trường Sa thuộc Khánh Hòa (đơn vị hành chính sau
+# sáp nhập 7/2025) -> mỗi quần đảo cùng màu tỉnh sở hữu, có tên; chữ "Biển Đông". Toạ độ chữ: vùng biển trống (đã dựng thử).
+VN_PROVINCE_ISLANDS = [("VNP:Đà Nẵng", "Hoàng Sa", VN_ISLANDS[0][1], (112.95, 15.55), "middle"),
+                       ("VNP:Khánh Hòa", "Trường Sa", VN_ISLANDS[1][1], (114.5, 8.05), "middle")]
+VN_SEAS = [("Biển Đông", (113.9, 11.9))]
+
+
+def province_islands(region: str) -> list:
+    """[(mã vùng sở hữu, tên, [(kinh độ, vĩ độ)], (kinh độ, vĩ độ của chữ), canh chữ)] — đảo bản đồ trong nước phải tự
+    vẽ: Dokdo (Hàn) | Hoàng Sa, Trường Sa (Việt)."""
+    if region == "vn":
+        return VN_PROVINCE_ISLANDS
+    owner, spots, label, anchor = KR_DOKDO
+    return [("SGG:경북 울릉군" if region == "kr_sgg" else owner, "독도", spots, label, anchor)]
+
+
+def province_seas(region: str) -> list:
+    return VN_SEAS if region == "vn" else KR_SEAS
+
+
+def province_base(region: str) -> str:
+    """Bản đồ cấp tỉnh làm nền / ranh giới tỉnh của một vùng (bản đồ 시군구 vẽ trên nền 17 시도)."""
+    return "vn" if region == "vn" else "kr"
+
 
 def _map_path(name: str) -> Path:
     """File bản đồ theo góc nhìn của kênh: kênh Hàn dùng <tên>_ko.json nếu có (hiện chỉ có world_ko.json; bản đồ
@@ -179,11 +205,11 @@ def country_names() -> dict:
 def name_index() -> dict:
     """tên thường (mọi cách gọi có trong file bản đồ, cả tên tiếng Hàn) -> mã nước. VI_TO_CODE thắng cuối cùng."""
     idx = {}
-    for name in ("world", "asia", "kr", "kr_sgg"):
+    for name in ("world", "asia", "kr", "kr_sgg", "vn"):
         if not has_map(name):
             continue
         for code, c in load_map(name)["countries"].items():
-            for n in [c.get("name"), *c.get("aliases", [])]:
+            for n in [c.get("name"), c.get("full"), *c.get("aliases", [])]:
                 if n:
                     idx.setdefault(str(n).strip().lower(), code)
     for code, n in names_ko().items():
@@ -262,7 +288,7 @@ def display_name(code: str) -> str:
     from .. import lang
     if lang.code() == "ko" and code in names_ko():
         return names_ko()[code]
-    for name in ("world", "asia", "kr", "kr_sgg"):
+    for name in ("world", "asia", "kr", "kr_sgg", "vn"):
         if has_map(name) and code in load_map(name)["countries"]:
             return load_map(name)["countries"][code]["name"]
     return code
@@ -291,14 +317,32 @@ def is_province(code) -> bool:
     return str(code or "").startswith("KR-")
 
 
+def province_key(name) -> str:
+    """Khoá so tên tỉnh Việt Nam: bỏ dấu, chữ thường, bỏ "TP." / "Thành phố" và mọi dấu cách, gạch nối — "Hoà Bình" =
+    "Hòa Bình", "TP.Hồ Chí Minh" = "TP. Hồ Chí Minh" (bảng Cục Thống kê viết kiểu dấu cũ). Giống tools/build_vn_provinces."""
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(name or "")).replace("đ", "d").replace("Đ", "D")
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn").lower()
+    for w in ("thanh pho", "tp.", "tp "):
+        s = s.replace(w, "")
+    return "".join(ch for ch in s if ch.isalnum())
+
+
+def is_vn_province(code) -> bool:
+    """Mã tỉnh/thành Việt Nam (34 tỉnh sau sáp nhập) của bản đồ vn_provinces.json ("VNP:Hà Nội")."""
+    return str(code or "").startswith("VNP:")
+
+
 def region_for(codes) -> str:
-    """Bản đồ nào vẽ đủ các nước này: 17 시도 nếu mọi mã là tỉnh/thành Hàn Quốc; châu Á nếu mọi nước đều có trên
+    """Bản đồ nào vẽ đủ các nước này: 17 시도 / 34 tỉnh Việt Nam nếu mọi mã là tỉnh/thành của nước đó; châu Á nếu mọi nước đều có trên
     bản đồ châu Á, ngược lại là thế giới (khi có file world.json)."""
     codes = list(codes)
     if codes and all(is_province(c) for c in codes) and has_map("kr"):
         return "kr"
     if codes and all(is_sgg(c) for c in codes) and has_map("kr_sgg"):
         return "kr_sgg"
+    if codes and all(is_vn_province(c) for c in codes) and has_map("vn"):
+        return "vn"
     asia = load_map("asia")["countries"]
     if all(c in asia for c in codes) or not has_map("world"):
         return "asia"

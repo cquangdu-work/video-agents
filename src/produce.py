@@ -78,7 +78,7 @@ def _check_scene(i: int, sc: dict):
         from .render.geo import code_of, load_map, has_map, region_for
         known = set(load_map("asia")["countries"]) | (set(load_map("world")["countries"])
                                                       if has_map("world") else set())
-        for name in ("kr", "kr_sgg"):                  # 17 시도 / 시군구 (kênh Hàn)
+        for name in ("kr", "kr_sgg", "vn"):            # 17 시도 / 시군구 (kênh Hàn), 34 tỉnh (kênh Việt)
             known |= set(load_map(name)["countries"]) if has_map(name) else set()
         good = []
         for it in params["items"]:
