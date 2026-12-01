@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check public repository safety (no keys/tokens/secrets)
+        run: python3 tools/check_public_safety.py
+
+      - name: Set up Python 3.13 & uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install locked Python dependencies
+        run: uv pip install --system -r requirements.lock
+
+      - name: Run offline unit tests
+        run: python -m unittest discover -s tests -t .
+
+      - name: Set up Node 24 for Remotion typecheck
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: render-web/package-lock.json
+
+      - name: Typecheck Remotion compositions
+        working-directory: render-web
+        run: |
+          npm ci --ignore-scripts
+          npx tsc --noEmit

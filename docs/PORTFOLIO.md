@@ -1,12 +1,14 @@
 # Data-story video agents — an autonomous short-video studio on a free-tier ARM VM
 
-A multi-agent pipeline that researches, writes, fact-checks, voices, animates and publishes a
-data-driven short video every day (Vietnamese, YouTube Shorts + TikTok), plus a weekly 16:9
-long-form compilation. A human approves every video from Telegram (~5 min/day); everything else
-is automated. It runs on an Oracle Cloud free-tier ARM64 VM using only free-tier APIs.
+A multi-agent pipeline that researches, writes, fact-checks, voices, animates and publishes
+data-driven short videos every day across **two live channels (Vietnamese & Korean)** on YouTube Shorts,
+Facebook Reels, Instagram Reels, TikTok and Naver Clip, plus a weekly 16:9 long-form compilation.
+A human approves every video from Telegram (~5 min/day, with optional 1-tap voice-note human dubbing);
+everything else is automated on an Oracle Cloud free-tier ARM64 VM within free-tier quotas plus a
+hard-capped prepaid Google AI Pro credit pool (< \$10/month, zero auto-charge).
 
-**Numbers:** ~15k lines of Python/TypeScript (+6.5k lines of tests) · 439 unit tests ·
-~120 commits · one 45–60 s video in ~15 min end-to-end on a 4-core ARM VM · $0/month model cost.
+**Numbers:** ~17k lines of Python/TypeScript (+9k lines of tests) · 750+ offline unit tests ·
+two production channels · one 45–60 s video in ~14 min end-to-end on a 4-core ARM VM.
 
 ## Pipeline
 
@@ -155,54 +157,64 @@ translated pattern-for-pattern, with the error messages kept identical so the le
 them. Maps follow each audience's official viewpoint, built from Natural Earth's per-country worldview columns:
 the Vietnamese channel draws the Paracel/Spratly islands as Vietnamese; the Korean channel uses the Korean
 worldview (Kosovo recognised), draws Dokdo, labels the East Sea "동해", and swaps the South China Sea inset for a
-Korean peninsula inset — with regression tests on both sides. Measured before tuning: Korean narration runs ~1 word-phrase per second because numbers are read out in
-full, so the word budget is per-language config, not a constant.
+Korean peninsula inset — with regression tests on both sides. The Korean channel also renders 17-province (`시도`) and
+228-municipality (`시군구`, with a Seoul inset) choropleths from KOSIS, and turns newly released monthly national
+statistics (`kosis.monthly`) into a video within ~24 hours of publication. A cross-language scale gate
+(`claims.scale_problems`) catches 10×–10,000× unit-translation bugs (`억/만` vs `billion/triệu` — caught two real
+mismatches across 149 scripts and 33 social posts with zero false positives).
 
-**Designed around free-tier limits, measured in production.** Gemini TTS allows ~15 calls/day,
-so the whole script is voiced in one call and split per sentence with forced alignment
-(`audio/batch.py`); Whisper only supplies timestamps while subtitles use the script's own words
-(Whisper mishears Vietnamese). Paid features the free tier lacks (search grounding) were
-measured, documented and replaced by a second open data source for cross-checking.
+**Hybrid free-tier + capped prepaid orchestration.** Gemini TTS allows ~15 calls/day on the free tier, so the whole
+script is voiced in one call via the Gemini 3.8 Interactions API (with voice style direction) and split per sentence
+with forced alignment (`audio/batch.py`); Whisper only supplies timestamps while subtitles use the script's own words.
+Replying to a Telegram review card with a **voice note** triggers 1-tap human dubbing (`assemble.dub_with_voice`),
+re-aligning word timestamps without spending TTS quota and satisfying Naver Clip's non-AI-majority rules. A separate
+prepaid key (`src/gemini_paid.py`, daily/monthly call caps, auto-reload off) acts strictly as last-resort quota
+fallback, powers grounded Google Search 2nd-source verification for science articles (`second_source.check_article`,
+requiring an independent domain in `groundingChunks`), and gradually builds a royalty-clear instrumental pool with
+Google Lyria (`src/audio/lyria.py`), while `src/publish/music_rights.py` restricts YouTube Audio Library tracks to
+YouTube only.
 
 **A rendering engine with a fallback.** Scenes moved from Manim to Remotion (React rendered by
 headless Chrome on ARM64: 72 s of 1080×1920 video in ~4.5 min, 1.3 GB RAM). Python translates the
 same scene spec into JSON props; any failure falls back to the Manim path so a morning never
 ends without a video. Notable pieces:
 - `ChartWorld` — one chart that lives across scenes: full-screen in trend scenes, docked under
-  comparison scenes with the camera gliding to the year being discussed. A comparison is attached
-  to a data point only when it matches exactly one real point; labels show real data points only,
-  never interpolated values.
-- Maps keep all geography in Python (projection, inset zoom, Vietnam's Paracel/Spratly islands as
-  required by Vietnamese mapping law, with regression tests); React only colours and animates.
-- File-size regressions are caught by measurement (an animated grain layer made a 31 s clip
-  113 MB — over Telegram's 50 MB bot limit).
+  comparison scenes with the camera gliding to the year being discussed, plus a year-end gap bracket.
+  Labels show real data points only, never interpolated values or intermediate counting digits.
+- Maps keep all geography in Python (projection, inset zoom, opening focus-pull camera on the viewer's country,
+  Vietnam's Paracel/Spratly islands and Korea's Dokdo/East Sea with regression tests); article videos automatically
+  upgrade country mentions into locator maps and multi-concept sentences into Whisper-synced `Orbit` diagrams.
+- Topic-aware dark observatory palettes (`brand.yaml`) and alternating chart layouts avoid repetitive visual templates;
+  file-size regressions are caught by measurement.
 
-**Policy-aware content.** YouTube does not monetise templated or engagement-bait content, so the
-system bans clickbait hook templates, forbids repeating the last 8 openings, alternates chart
-layouts within a video, and rotates music/assets by a weekly usage log. Every asset (fonts,
-icons, flags, music, map data) has a licence recorded in the asset table and checked at QC.
+**Policy-aware content.** YouTube does not monetise templated, engagement-bait or AI-advice content, so the
+system bans clickbait hook templates, blocks imperative health/finance advice (`claims.advice_problems`), forbids
+repeating the last 8 openings, and rotates music/assets by a weekly usage log. Every asset has a licence recorded in
+the asset table and checked at QC, and `tools/check_public_safety.py` enforces zero secret/token leaks in CI.
 
 **Operations.** systemd timers (daily run, quota-retry run, weekly analyst, weekly long-form),
-a long-running Telegram bot for approvals and OAuth renewal from a phone, idempotent state
-transitions to prevent double uploads, and tools to replace a scheduled upload safely.
+a long-running Telegram bot for approvals, live scheduled-post edits and OAuth renewal from a phone, shared YouTube API
+quota accounting across channels (`yt_quota.py`), automated weekly DB backups + old intermediate render cleanup
+(`backup.py`), and idempotent state transitions to prevent double uploads.
 
 ## Stack
-Python 3.13 (uv, universal lock file) · CrewAI · Gemini (text, TTS, vision; free tier) · faster-whisper · Remotion
-(React/TypeScript) · Manim · FFmpeg · SQLite · YouTube Data & Analytics APIs · Facebook Reels Publishing API · TikTok Content
-Posting API · Telegram Bot API · systemd · Oracle Cloud ARM64.
+Python 3.13 (uv, universal lock file) · CrewAI · Gemini 3.8 (text, Interactions TTS, vision, Google Search grounding,
+Lyria 3.5) · faster-whisper · Remotion (React/TypeScript) · Manim · FFmpeg · SQLite · YouTube Data & Analytics APIs ·
+Meta Graph API (Facebook & Instagram Reels + Posts) · TikTok Content Posting & Display APIs · Naver Clip · Telegram Bot
+API · GitHub Actions CI · systemd · Oracle Cloud ARM64.
 
 ## Where to look
 | Area | Files |
 |---|---|
-| Agents and gates | `src/crew.py`, `src/story.py`, `src/claims.py`, `src/second_source.py` |
+| Agents and gates | `src/crew.py`, `src/story.py`, `src/claims.py`, `src/claims_ko.py`, `src/second_source.py` |
 | Self-learning | `src/learning.py`, `src/style.py`, `tests/test_learning.py`, `tests/test_style.py` |
 | Channel growth | `src/community.py`, `src/growth.py`, `src/topics.py`, `tests/test_channel_agents.py` |
-| Platform analysis | `src/yt_insights.py`, `src/yt_news.py`, `tests/test_yt_agents.py` |
+| Platform analysis | `src/yt_insights.py`, `src/yt_news.py`, `src/tk_insights.py`, `src/ig_insights.py` |
 | Learning from big channels | `src/analysis/big_channels.py`, `tests/test_big_channels.py` |
-| Learning the craft | `src/yt_craft.py`, `src/analysis/rising.py`, `tests/test_yt_craft.py` |
-| Facebook Reels | `src/publish/facebook.py`, `src/fb_insights.py`, `tests/test_facebook.py`, `tests/test_fb_agents.py` |
-| Audio | `src/audio/tts.py`, `src/audio/batch.py`, `src/audio/subtitles.py`, `src/audio/music.py` |
+| Learning the craft | `src/yt_craft.py`, `src/craft_claims.py`, `src/analysis/rising.py`, `tests/test_yt_craft.py` |
+| Multi-platform publishing | `src/publish/facebook.py`, `src/publish/instagram.py`, `src/publish/tiktok.py`, `src/publish/naver.py`, `src/publish/music_rights.py` |
+| Audio & music | `src/audio/tts.py`, `src/audio/batch.py`, `src/audio/subtitles.py`, `src/audio/music.py`, `src/audio/lyria.py` |
 | Rendering | `src/render/web.py`, `src/render/web_map.py`, `render-web/src/` |
-| QC and publishing | `src/qc.py`, `src/review.py`, `src/publish/` |
-| Daily / weekly jobs | `src/daily.py`, `src/longform.py`, `src/analysis/weekly.py`, `deploy/` |
-| Tests | `tests/` (`python -m unittest discover -s tests`) |
+| QC, review & bot commands | `src/qc.py`, `src/review.py`, `src/bot_commands.py`, `src/gemini_paid.py` |
+| Daily / weekly jobs & ops | `src/daily.py`, `src/longform.py`, `src/analysis/weekly.py`, `src/backup.py`, `deploy/`, `docs/HISTORY.md` |
+| Tests & public-repo safety | `tests/` (`python -m unittest discover -s tests -t .`), `tools/check_public_safety.py` |

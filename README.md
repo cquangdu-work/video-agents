@@ -65,25 +65,23 @@ python -m src.main             # bản đầy đủ (cần thêm bot Telegram)
 | `src/style.py` | **Học cách dựng**: mỗi video thử một tổ hợp "núm vặn" trong khung an toàn (tốc độ đọc, nhạc nền, nhịp đổi cảnh, cỡ phụ đề), Chủ nhật so % thời lượng được xem (Thompson sampling), khung tự dời về mức thắng rõ; học loại cảnh nào giữ chân / đuổi người xem cho agent Sản xuất; Du chỉnh bằng /nhac, /giong, /nhip, /chu. |
 | `src/learning.py` | **Bộ nhớ tự học** (bảng `learning_events` + `data/learned.yaml`): lỗi các cổng code bắt được (phân loại, Biên kịch và Sản xuất đọc "lỗi hay mắc 14 ngày" của chính mình), luật Du dạy qua Telegram, sở thích người xem (kiểu mở đầu / mảng / dạng video giữ chân tốt), kịch bản Du đã duyệt làm mẫu nhịp kể. Xem mục "Tự học" bên dưới. |
 | `deploy/` | Script cài VM + file systemd (lịch mỗi sáng, báo cáo Chủ nhật, bot chờ duyệt). |
-| `src/review.py` | **Bước Du duyệt + agent Đăng bài**: gửi video kèm nút ✅/❌ vào Telegram, chờ nút bấm, rồi đăng. |
-| `src/publish/metadata.py` | Tiêu đề / mô tả / hashtag: LLM đề xuất, code ép giới hạn YouTube, soát số trong tiêu đề, tự gắn nguồn + khai báo AI. |
-| `src/publish/youtube.py` | Cấp quyền OAuth + upload YouTube (resumable), chỉ dùng `requests`. |
-| `tests/` | Test không cần mạng: `python -m unittest discover -s tests` |
-| `src/utils.py` | Chuẩn hóa tiêu đề, đo độ giống (Jaccard), móc JSON từ câu trả lời LLM. |
+| `src/review.py`, `src/bot_commands.py` | **Bước Du duyệt + xuất bản đa nền tảng** (YouTube, Facebook, Instagram, TikTok, Naver Clip; lồng giọng thật qua voice note Telegram) và xử lý các lệnh `/...` trên Telegram. |
+| `src/tk_insights.py`, `src/ig_insights.py` | **Agent TikTok & Instagram** (kênh Hàn, Chủ nhật): đo lượt xem Reels/TikTok, tiến độ Creator Rewards, học sở thích người xem từng nền tảng. |
+| `src/publish/naver.py`, `src/publish/music_rights.py` | **Gói đăng Naver Clip** (tự ngưng khi đủ chỉ tiêu tháng) và **phân quyền nhạc nền theo nền tảng** (nhạc thư viện YouTube chỉ phát trên YouTube; bài tự tạo Google Lyria phát mọi nền tảng). |
+| `src/audio/lyria.py`, `src/gemini_paid.py` | **Kho nhạc nền tự tạo Google Lyria** và lớp điều phối khoá trả phí có trần ngày/tháng (tín dụng trả trước \$10/tháng của Google AI Pro, không tự trừ thẻ). |
+| `src/craft_claims.py` | Danh mục giả thuyết 5 nền tảng (`CLAIMS`) của agent Học nghề YouTube & mạng xã hội. |
+| `docs/HISTORY.md` | Nhật ký vận hành & số đo thực tế chi tiết từng ngày (tách từ `CLAUDE.md`). |
+| `src/publish/metadata.py` | Tiêu đề / mô tả / hashtag: LLM đề xuất, code ép giới hạn YouTube, soát số và đơn vị tỷ lệ trong tiêu đề, tự gắn nguồn + khai báo AI. |
+| `src/publish/youtube.py`, `src/publish/yt_quota.py` | Cấp quyền OAuth + upload YouTube (resumable) và bộ đếm hạn mức YouTube Data API dùng chung hai kênh. |
+| `tests/`, `tools/check_public_safety.py` | Hơn 750 unit test offline (`python -m unittest discover -s tests -t .`) + công cụ quét chống lộ khoá/token cho repo công khai. |
+| `src/utils.py` | Chuẩn hóa tiêu đề (giữ chữ Hàn & chữ "đ"), đo độ giống (Jaccard), móc JSON từ câu trả lời LLM. |
 
-## Giới hạn hiện tại (sẽ nâng ở bước sau)
-- Kiểm chứng 2 nguồn: số liệu World Bank đã có nguồn thứ hai (Our World in Data) cho 6 chỉ số; bài báo và các chỉ số còn lại mới có 1 nguồn — tìm kiếm web qua Gemini (Grounding with Google Search) không có ở gói miễn phí (đo 12/11/2026).
-- Đã có World Bank (25 chỉ số Việt–Hàn) và KOSIS (2 bảng của Bộ Tư pháp Hàn Quốc; thêm bảng: sửa
-  `sources.kosis.tables` trong `config/channel.yaml`). Số liệu KOSIS chia theo quốc tịch chỉ có từ 2022.
-- Bản đồ có hai khung: châu Á và thế giới. Chưa có bản đồ một nước theo tỉnh (ví dụ 63 tỉnh Việt Nam).
-- Nhạc nền: code đã xong, chờ Du chép nhạc vào `assets/music/` trên **cả laptop và VM** (nhạc không vào
-  git). Đặt tên `calm - ...`, `bright - ...`, `serious - ...` — xem `assets/music/README.md`.
-  Tắt nhạc: `music.enabled: false` trong `config/channel.yaml`; to/nhỏ: `music.gain_db`.
-- API World Bank treo ở lần gọi đầu của mỗi truy vấn mới (máy chủ tính xong ở phía sau rồi lưu đệm):
-  code gọi "đánh thức" rồi gọi lại, nên mỗi chỉ số mới có thể mất 1–2 phút.
-- TikTok chưa làm (cần tài khoản developer). YouTube đang ở chế độ `manual`: bot gửi gói, Du tự đăng.
-- Free tier của Gemini: giọng đọc ~15 lần gọi/ngày mỗi model. Đủ cho 1 video/ngày nhờ đọc gộp,
-  nhưng muốn 2-3 video/ngày hoặc thử nghiệm nhiều thì phải tính tới gói trả phí.
+## Hiện trạng & các hạng mục mở rộng tiếp theo (cập nhật 01/12/2026)
+- **Hai kênh đang chạy tự động trên VM:** kênh tiếng Việt (*"Thế giới qua con số"*, 1 Short/ngày + Facebook Reels + bài ảnh 4:5) và kênh tiếng Hàn (*"숫자세계"*, 2 Shorts/ngày + Facebook Reels + Instagram Reels + hộp thư TikTok + bài ảnh 4:5 + gói Naver Clip).
+- **Kiểm chứng nguồn thứ hai (`src/second_source.py`):** tự động đối chiếu số liệu World Bank (cả Việt và Hàn) với chuỗi độc lập trên Our World in Data, và tìm nguồn độc lập qua Google Search grounding cho video bài báo.
+- **Bản đồ dựng bằng code:** đã có châu Á, thế giới (góc nhìn Việt Nam có Hoàng Sa/Trường Sa; góc nhìn Hàn Quốc có 독도/동해), 17 tỉnh/thành Hàn Quốc (`시도`) và 228 quận/huyện Hàn Quốc (`시군구`, kèm số liệu KOSIS mới công bố trong 24h). **Chưa làm:** bản đồ Việt Nam theo tỉnh/thành + nguồn Tổng cục Thống kê (GSO).
+- **Giọng đọc & nhạc nền:** Gemini 3.8 TTS qua Interactions API kèm chỉ đạo giọng (cả bài trong 1 lượt gọi + hỗ trợ Du trả lời bằng voice note trên Telegram để lồng giọng thật 1 chạm); kho nhạc kết hợp YouTube Audio Library và nhạc không lời tự tạo bằng Google Lyria (`src/audio/lyria.py`).
+- **Video dài 16:9 hằng tuần (`src/longform.py`):** đã hoàn thiện cả phần mở đầu và hình thu nhỏ tự dựng, hiện tạm dừng (`longform.paused: true`) chờ kênh vượt 300 người đăng ký hoặc có Short đạt 10.000 lượt xem để tiết kiệm hạn mức API.
 
 ## Giai đoạn 4 — duyệt và đăng
 
