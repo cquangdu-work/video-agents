@@ -7,6 +7,7 @@ from .reddit import fetch_reddit
 from .worldbank import fetch_worldbank
 from .kosis import fetch_kosis
 from .owid import fetch_owid
+from .gso import fetch_gso
 
 
 def fetch_all(cfg: dict) -> list:
@@ -20,4 +21,5 @@ def fetch_all(cfg: dict) -> list:
     items += fetch_worldbank(cfg["sources"].get("worldbank", {}))
     items += fetch_kosis(cfg["sources"].get("kosis", {}))     # cần KOSIS_API_KEY, không có thì bỏ qua
     items += fetch_owid(cfg["sources"].get("owid", {}))       # chủ đề thế giới, ngoài Việt–Hàn
+    items += fetch_gso(cfg["sources"].get("gso", {}))         # Cục Thống kê: bản đồ 34 tỉnh (kênh Việt)
     return items

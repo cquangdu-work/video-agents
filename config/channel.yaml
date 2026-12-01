@@ -162,6 +162,43 @@ sources:
          org_name: "Bộ Tư pháp Hàn Quốc", unit: "lượt", focus: ["Việt Nam"],
          name: "Lượt người nước ngoài nhập cảnh Hàn Quốc"}
 
+  # Cục Thống kê Việt Nam (01/12/2026): số THEO TỈNH -> bản đồ 34 tỉnh, thành phố (src/sources/gso.py, cổng PX-Web
+  # pxweb.nso.gov.vn, không cần khoá). Bảng vẫn theo 63 tỉnh cũ -> code CỘNG thành 34 tỉnh mới, nên CHỈ dùng số cộng được
+  # (dân số, diện tích, số cuộc kết hôn, số doanh nghiệp...) và tỷ số của hai tổng (mult x tổng tử / tổng mẫu). KHÔNG
+  # thêm tỷ lệ % hay tuổi thọ, tỷ suất sinh của tỉnh cũ: cộng hay lấy trung bình là ra số sai. Dân số tính bằng nghìn
+  # người -> "x / dân số" là số trên 1.000 dân. Hai cơ sở dữ liệu "Đầu tư", "Giáo dục" có trong danh mục nhưng API trả 404.
+  gso:
+    per_day: 1
+    tables:
+      - {key: dan-so, name: "Dân số trung bình", unit: "triệu người", scale: 0.001,
+         num: {db: "Dân số và lao động", tbl: V02.01.px, item: "Dân số trung bình"}}
+      - {key: mat-do-dan-so, name: "Mật độ dân số", unit: "người/km²", mult: 1000,
+         num_desc: "dân số", den_desc: "diện tích",
+         num: {db: "Dân số và lao động", tbl: V02.01.px, item: "Dân số trung bình"},
+         den: {db: "Dân số và lao động", tbl: V02.01.px, item: "Diện tích"}}
+      - {key: doanh-nghiep-1000-dan, name: "Số doanh nghiệp đang hoạt động trên 1.000 dân", unit: "doanh nghiệp",
+         num_desc: "số doanh nghiệp đang hoạt động", den_desc: "dân số (nghìn người)",
+         num: {db: "Doanh nghiệp", tbl: V05.04.px},
+         den: {db: "Dân số và lao động", tbl: V02.01.px, item: "Dân số trung bình"}}
+      - {key: ket-hon-1000-dan, name: "Số cuộc kết hôn trên 1.000 dân", unit: "cuộc",
+         num_desc: "số cuộc kết hôn", den_desc: "dân số (nghìn người)",
+         num: {db: "Dân số và lao động", tbl: V02.28.px},
+         den: {db: "Dân số và lao động", tbl: V02.01.px, item: "Dân số trung bình"}}
+      - {key: dien-tich, name: "Diện tích", unit: "km²",
+         num: {db: "Dân số và lao động", tbl: V02.01.px, item: "Diện tích"}}
+      - {key: doanh-nghiep-moi-1000-dan, name: "Số doanh nghiệp thành lập mới trên 1.000 dân", unit: "doanh nghiệp",
+         num_desc: "số doanh nghiệp đăng ký thành lập mới", den_desc: "dân số (nghìn người)",
+         num: {db: "Doanh nghiệp", tbl: V05.02.px},
+         den: {db: "Dân số và lao động", tbl: V02.01.px, item: "Dân số trung bình"}}
+      - {key: ly-hon-100-ket-hon, name: "Số vụ ly hôn trên 100 cuộc kết hôn", unit: "vụ", mult: 100,
+         num_desc: "số vụ ly hôn tòa án đã xét xử", den_desc: "số cuộc kết hôn",
+         num: {db: "Dân số và lao động", tbl: V02.31.px},
+         den: {db: "Dân số và lao động", tbl: V02.28.px}}
+      - {key: co-so-ca-the-1000-dan, name: "Số cơ sở kinh doanh cá thể phi nông nghiệp trên 1.000 dân", unit: "cơ sở",
+         num_desc: "số cơ sở kinh tế cá thể phi nông nghiệp", den_desc: "dân số (nghìn người)",
+         num: {db: "Doanh nghiệp", tbl: V05.54.px},
+         den: {db: "Dân số và lao động", tbl: V02.01.px, item: "Dân số trung bình"}}
+
   # Our World in Data (không cần key, giấy phép CC BY 4.0 — mô tả video tự ghi "Nguồn: Our World
   # in Data — link"). Chủ đề THẾ GIỚI ngoài kinh tế vĩ mô Việt–Hàn (Du xin thêm chủ đề 18/11/2026).
   # Mỗi ngày `per_day` biểu đồ, xoay vòng. Thêm dòng là có ý tưởng mới:

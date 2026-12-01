@@ -196,9 +196,14 @@ def review_line(result: dict) -> str:
 def check(idea: dict, scale: float = 1.0, fetch=fetch_table) -> dict:
     """Đối chiếu ý tưởng số liệu với OWID. -> {"status", "summary", "source", "url", "checks"}.
     status: "ok" (mọi điểm khớp), "warn" (có điểm lệch), "none" (không đối chiếu được)."""
-    from .sources.datatable import OWID_SOURCE, is_data_source
+    from .sources.datatable import GSO_SOURCE, OWID_SOURCE, is_data_source
     if not is_data_source(idea.get("source_name")):
         return check_article(idea)
+    if idea.get("source_name") == GSO_SOURCE:
+        # Cục Thống kê là cơ quan công bố GỐC; không có nguồn thứ hai theo tỉnh. Phần máy làm (cộng 63 tỉnh cũ thành 34
+        # tỉnh mới) có test riêng (tests/test_vn_provinces.py)
+        return {"status": "none", "summary": "số lấy thẳng từ Cục Thống kê (cơ quan công bố gốc), máy cộng theo 34"
+                                             " tỉnh, thành phố mới — chưa có nguồn thứ hai độc lập theo tỉnh"}
     if idea.get("source_name") == OWID_SOURCE:
         # Số lấy thẳng từ OWID, mà OWID chỉ tổng hợp lại từ cơ quan gốc ghi trong tóm tắt
         # (FAO, IEA, Global Carbon Budget...) -> chưa có nguồn thứ hai độc lập để đối chiếu tự động

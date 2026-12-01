@@ -12,7 +12,8 @@ from .. import lang
 WB_SOURCE = "World Bank Open Data"
 KOSIS_SOURCE = "KOSIS — Thống kê Hàn Quốc"
 OWID_SOURCE = "Our World in Data"
-DATA_SOURCES = {WB_SOURCE, KOSIS_SOURCE, OWID_SOURCE}
+GSO_SOURCE = "Cục Thống kê Việt Nam"          # số theo tỉnh (src/sources/gso.py, 01/12/2026) — bản đồ 34 tỉnh, thành phố
+DATA_SOURCES = {WB_SOURCE, KOSIS_SOURCE, OWID_SOURCE, GSO_SOURCE}
 
 
 def is_data_source(name) -> bool:
@@ -26,9 +27,12 @@ def topic_family(source_name) -> str:
     kinh tế" -> Du chê đơn điệu, và YouTube không cho kiếm tiền nội dung lặp khuôn.
       viet-han: World Bank (hai nước, cuộc đua châu Á, bản đồ có Việt–Hàn), KOSIS
       the-gioi: Our World in Data (khí hậu, năng lượng, thực phẩm, công nghệ, đời sống...)
+      viet-nam: Cục Thống kê (bản đồ 34 tỉnh, thành phố — so các tỉnh với nhau, không so với Hàn Quốc)
       bai-bao:  bài báo khoa học, câu hỏi thật"""
     if source_name in (WB_SOURCE, KOSIS_SOURCE):
         return "viet-han"
+    if source_name == GSO_SOURCE:
+        return "viet-nam"
     if source_name == OWID_SOURCE:
         return "the-gioi"
     return "bai-bao"
@@ -59,6 +63,7 @@ REVIVE_DAYS = 30
 _WB_URL = re.compile(r"data\.worldbank\.org/indicator/([^?#]+)\?([^#]*)")
 _OWID_URL = re.compile(r"ourworldindata\.org/grapher/([^?#]+)")
 _KOSIS_URL = re.compile(r"kosis\.kr/.*[?&]tblId=([^&#]+)")
+_GSO_URL = re.compile(r"pxweb\.nso\.gov\.vn/.*#chiso=(.+)-(?:19|20)\d{2}$")
 
 
 def url_key(url: str):
@@ -77,6 +82,9 @@ def url_key(url: str):
     m = _KOSIS_URL.search(url)
     if m:
         return "kosis", m.group(1)
+    m = _GSO_URL.search(url)
+    if m:
+        return "gso", m.group(1)
     return None
 
 
@@ -107,7 +115,7 @@ def with_used(cfg: dict, con) -> dict:
             if isinstance(wb.get(sub), dict):
                 wb[sub] = {**wb[sub], "used": used.get(group, {})}
         src["worldbank"] = wb
-    for name in ("owid", "kosis"):
+    for name in ("owid", "kosis", "gso"):
         if isinstance(src.get(name), dict):
             src[name] = {**src[name], "used": used.get(name, {})}
     return {**cfg, "sources": src}
@@ -192,6 +200,8 @@ def ranks_desc(values: dict) -> dict:
 WORLD_TABLE = "Số liệu từng nước năm"
 WORLD_TABLE_KO = "국가별 수치"
 REGION_TABLE_KO = "시도별 수치"           # bản đồ 17 tỉnh/thành Hàn Quốc (kosis.build_province_map, 24/11/2026)
+REGION_TABLE_VI = "Số liệu từng tỉnh năm"   # bản đồ 34 tỉnh, thành phố Việt Nam (gso.build_province_map, 01/12/2026)
+NATIONAL_VI = "Cả nước"
 SGG_TABLE_KO = "시군구별 수치"            # bản đồ ~229 quận/huyện (level: sgg)
 NATIONAL_KO = "전국"                     # dòng "cả nước" trong bảng 시도 — không phải một vùng trên bản đồ
 FRESH_MARK = "신규 공표"                  # ý tưởng từ số VỪA công bố (kosis.build_monthly_map) -> ưu tiên dựng
@@ -200,7 +210,7 @@ FRESH_MARK = "신규 공표"                  # ý tưởng từ số VỪA côn
 def is_fresh(idea: dict) -> bool:
     """Ý tưởng / kịch bản từ số liệu vừa công bố (dòng FRESH_MARK trong tóm tắt)."""
     return f"{FRESH_MARK}:" in str((idea or {}).get("summary") or "")
-_WORLD_MARK = rf"(?:{WORLD_TABLE}|{WORLD_TABLE_KO}|{REGION_TABLE_KO}|{SGG_TABLE_KO})"
+_WORLD_MARK = rf"(?:{WORLD_TABLE}|{WORLD_TABLE_KO}|{REGION_TABLE_KO}|{SGG_TABLE_KO}|{REGION_TABLE_VI})"
 
 
 def world_table_line(year: int, named: dict) -> str:
@@ -219,7 +229,9 @@ def region_table_line(year: int, named: dict, national: float = None, marker: st
     chú thích thang màu, không để model tự ghi."""
     body = "; ".join(f"{n} {vn_number(v)}" for n, v in sorted(named.items()))
     if national is not None:
-        body += f"; {NATIONAL_KO} {vn_number(national)}"
+        body += f"; {NATIONAL_VI if marker == REGION_TABLE_VI else NATIONAL_KO} {vn_number(national)}"
+    if marker == REGION_TABLE_VI:
+        return f"{marker} {year} (máy dùng để tô bản đồ; lời đọc chỉ dùng các số đã nêu ở trên): {body}."
     tags = "".join(f"; {k}={v}" for k, v in (("단위", unit), ("기간", period)) if v)
     return f"{marker} {year} (지도 색칠용 — 내레이션에는 위에 나온 수치만 사용{tags}): {body}."
 
