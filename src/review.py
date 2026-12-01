@@ -417,8 +417,13 @@ def schedule_instagram(con, video: dict, cfg: dict) -> None:
                     " (bot tự đăng khi tới giờ).")
 
 
+IG_RETRY_MINUTES = (15, 45)     # Instagram lỗi khi tải Reel: bot tự thử lại sau 15 rồi 45 phút rồi mới hỏi Du
+
+
 def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
-    """Đăng các Reel Instagram đã tới giờ (gọi từ housekeeping của bot). Mỗi video một lần (chốt ig_<id>)."""
+    """Đăng các Reel Instagram đã tới giờ (gọi từ housekeeping của bot). Mỗi video một lần (chốt ig_<id>).
+    Lỗi tạm của Meta (30/11/2026: "ProcessingFailedError" ở bước tải file, 4 lần trong một ngày, lần sau lại được)
+    -> lùi giờ đăng và tự thử lại (IG_RETRY_MINUTES); hết lượt, hoặc lỗi quyền, mới báo Du kèm nút thử lại."""
     from .publish import facebook, instagram
     icfg = cfg["publish"].get("instagram") or {}
     if not icfg.get("enabled"):
@@ -442,7 +447,16 @@ def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
             log.exception("Đăng Instagram lỗi")
             db.set_state(con, key, "")
             auth = isinstance(exc, facebook.FacebookAuthError)
-            tg.send_message(f"⚠️ Đăng video #{r['id']} lên Instagram lỗi:\n{exc}"
+            tries = int(db.get_state(con, f"ig_try_{r['id']}") or 0)
+            if not auth and tries < len(IG_RETRY_MINUTES):
+                db.set_state(con, f"ig_try_{r['id']}", str(tries + 1))
+                later = now + timedelta(minutes=IG_RETRY_MINUTES[tries])
+                db.update_video(con, r["id"], instagram_due=later.strftime("%Y-%m-%dT%H:%M:%SZ"))
+                log.warning("Instagram video #%s lỗi — tự thử lại lúc %s", r["id"], later.isoformat())
+                continue
+            db.set_state(con, f"ig_try_{r['id']}", "0")      # Du bấm thử lại -> lại có đủ lượt tự thử
+            tg.send_message(f"⚠️ Đăng video #{r['id']} lên Instagram lỗi"
+                            + (f" (bot đã tự thử {tries + 1} lần)" if tries else "") + f":\n{exc}"
                             + ("\nKết nối lại: /facebook" if auth else ""),
                             buttons=[[("🔁 Thử lại Instagram", f"ig:{r['id']}")]])
             # thử lại thì đăng ngay: bỏ giờ hẹn cũ khỏi vòng lặp tự động cho tới khi Du bấm

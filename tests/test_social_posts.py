@@ -223,6 +223,24 @@ class InstagramTest(DbCase):
         self.assertEqual(up.call_count, 1)
         self.assertEqual(db.get_video(self.con, self.vid)["instagram_id"], "M1")
 
+    def test_transient_error_retried_before_asking_du(self):
+        """30/11: Meta báo ProcessingFailedError ở bước tải file, bấm thử lại sau ít phút thì được."""
+        cfg = json.loads(json.dumps(CFG))
+        cfg["publish"]["instagram"] = {"enabled": True, "publish_time_local": "19:00", "utc_offset_hours": 9}
+        db.transition_video(self.con, self.vid, "pending_review", "approved")
+        t = datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc)
+        db.update_video(self.con, self.vid, instagram_due="2026-11-30T10:00:00Z")
+        err = facebook.FacebookUploadError("Facebook lỗi 400: ProcessingFailedError")
+        with mock.patch.object(instagram, "upload_reel", side_effect=err) as up:
+            for minutes in (0, 16, 16 + 46):
+                review.publish_instagram_due(self.con, cfg, t + timedelta(minutes=minutes))
+            self.assertEqual(up.call_count, 3)
+        alerts = [c for c in self.sent if "Instagram lỗi" in c[1][0]]
+        self.assertEqual(len(alerts), 1)                       # chỉ báo Du sau lượt tự thử cuối
+        self.assertIn("đã tự thử 3 lần", alerts[0][1][0])
+        self.assertIsNone(db.get_video(self.con, self.vid)["instagram_due"])
+        self.assertEqual(db.get_state(self.con, f"ig_try_{self.vid}"), "0")   # Du bấm thử lại -> lại đủ lượt tự thử
+
     def test_not_ready_is_mentioned_once_a_day(self):
         facebook._save({"id": "123", "name": "Trang", "access_token": "PAGE"}, permissions=list(facebook.NEEDED))
         cfg = json.loads(json.dumps(CFG))

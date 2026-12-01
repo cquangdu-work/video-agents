@@ -335,6 +335,20 @@ class WeeklyRunTest(Case):
         self.assertEqual(len(self.mapped), 2)
         self.assertIn("dieu_moi: Điều mới để thử.", self.mapped[-1])
 
+    def test_mapping_survives_wrong_shapes(self):
+        """Chạy thật 29/11: model trả "supports": true -> cả agent sập. Sai khuôn thì bài học coi như không gắn mã."""
+        def post(url, params=None, json=None, timeout=None):
+            text = json["contents"][0]["parts"][-1]["text"]
+            if "BÀI HỌC:\n" in text:
+                return Resp({"map": [{"i": 1, "supports": True, "contradicts": "giay_dau", "useful": True},
+                                     {"i": 2, "supports": None, "contradicts": {"x": 1}}, "rác"]})
+            return self.post(url, params, json, timeout)
+        yt_craft.update(self.con, CRAFT_CFG, NOW, get=fake_get, post=post, search=fake_search)
+        rows = self.con.execute("SELECT supports, contradicts, mapped FROM craft_lessons ORDER BY id").fetchall()
+        self.assertTrue(rows and all(r["mapped"] == 1 for r in rows))
+        self.assertEqual((json.loads(rows[0]["supports"]), json.loads(rows[0]["contradicts"])), ([], ["giay_dau"]))
+        self.assertEqual(yt_craft._codes(["giay_dau", "giay_dau", "ma_bia", 3]), ["giay_dau"])
+
     def test_one_sunday(self):
         self.watched = []
         lines = yt_craft.update(self.con, CRAFT_CFG, NOW, get=fake_get, post=self.post, search=fake_search,

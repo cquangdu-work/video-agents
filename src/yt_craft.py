@@ -350,6 +350,16 @@ Trả JSON: {{"lessons": [...]}} — không có gì dùng được thì {{"lesso
 MAP_BATCH = 40
 
 
+def _codes(value, exclude=()) -> list:
+    """Mã điều cần kiểm trong một trường model trả về. Chỉ nhận danh sách (hoặc một chuỗi mã), bỏ mã bịa / trùng.
+    Lượt Chủ nhật 29/11/2026 (kênh Việt) sập vì model trả "supports": true — lặp trên giá trị đúng/sai là lỗi."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    return list(dict.fromkeys(x for x in value if isinstance(x, str) and x in CLAIMS and x not in exclude))
+
+
 def map_prompt(listing: str) -> str:
     return f"""Kênh: {profile()}.
 Dưới đây là các bài học về cách làm YouTube (đánh số) và DANH SÁCH ĐIỀU CẦN KIỂM (có mã). Với TỪNG bài học:
@@ -395,10 +405,8 @@ def map_lessons(con, post=None) -> int:
             except (AttributeError, TypeError, ValueError):
                 continue
             if 0 <= k < len(batch):
-                sup = list(dict.fromkeys(x for x in d.get("supports") or [] if isinstance(x, str) and x in CLAIMS))
-                ag = list(dict.fromkeys(x for x in d.get("contradicts") or []
-                                        if isinstance(x, str) and x in CLAIMS and x not in sup))
-                got[k] = (sup, ag, 0 if d.get("useful") is False else 1)
+                sup = _codes(d.get("supports"))
+                got[k] = (sup, _codes(d.get("contradicts"), sup), 0 if d.get("useful") is False else 1)
         for k, r in enumerate(batch):
             sup, ag, useful = got.get(k, ([], [], 1))
             con.execute("UPDATE craft_lessons SET supports = ?, contradicts = ?, useful = ?, mapped = 1 WHERE id = ?",
@@ -477,11 +485,10 @@ def clean_lessons(raw, item: dict, text: str = None) -> list:
             continue
         evidence = ("chinh_thuc" if item["layer"] == "chinh_thuc" else
                     d.get("evidence") if d.get("evidence") in ("so_lieu", "kinh_nghiem", "y_kien") else "y_kien")
-        sup = [k for k in d.get("supports") or [] if isinstance(k, str) and k in CLAIMS]
-        con = [k for k in d.get("contradicts") or [] if isinstance(k, str) and k in CLAIMS and k not in sup]
+        sup = _codes(d.get("supports"))
         out.append({"topic": d["topic"], "claim": claim, "quote": quote, "evidence": evidence,
-                    "shorts": d.get("shorts") is not False, "supports": list(dict.fromkeys(sup)),
-                    "contradicts": list(dict.fromkeys(con)),
+                    "shorts": d.get("shorts") is not False, "supports": sup,
+                    "contradicts": _codes(d.get("contradicts"), sup),
                     "verified": None if text is None else quote_found(quote, text)})
     return out[:MAX_LESSONS]
 
@@ -751,7 +758,7 @@ def board(con, now: datetime = None, own: dict = None, market: dict = None) -> d
             continue
         for side, col in (("for", "supports"), ("against", "contradicts")):
             try:
-                keys = json.loads(r[col] or "[]")
+                keys = _codes(json.loads(r[col] or "[]"))
             except ValueError:
                 keys = []
             for key in keys:
