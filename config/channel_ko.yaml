@@ -467,9 +467,11 @@ publish:
     # tiêu đề + tên nguồn của video thắng; không khớp luật nào -> `category`.
     category: "인문, 교양"    # số liệu dân số / xã hội / bản đồ / xếp hạng các nước
     category_rules:
-      - {category: "테크", match: "인공지능|\\bAI\\b|로봇|반도체|전기차|스마트폰|인터넷|자율주행|배터리"}
+      # "AI의": \b không tách được "AI" với chữ Hàn liền sau -> so bằng "không có chữ La-tinh hai bên"
+      - {category: "테크", match: "인공지능|(?<![A-Za-z])AI(?![A-Za-z])|로봇|반도체|전기차|스마트폰|인터넷|자율주행|배터리"}
       - {category: "과학", match: "ScienceDaily|EurekAlert|arXiv|PubMed|우주|은하|블랙홀|혜성|행성|천문|망원경|기후|온난화|탄소|이산화탄소|CO2|재생에너지|에너지|전력|원자력|화석연료|과학자|연구진"}
-      - {category: "경제", match: "GDP|국내총생산|소득|경제|수출|수입|무역|물가|인플레이션|고용률|실업|임금|성장률|부채|금리|투자|FDI|생산량|산업|커피|쌀|관광"}
+      # không khớp "경제" trơn: tên cuộc đua "아시아 10개 경제" (= 10 nền kinh tế) gắn cả với tuổi thọ, dân số…
+      - {category: "경제", match: "GDP|국내총생산|소득|경제 ?(성장|규모)|경제력|수출|수입|무역|물가|인플레이션|고용률|실업|임금|성장률|부채|금리|투자|FDI|생산량|산업|커피|쌀|관광"}
   tiktok:
     # BẬT 21/11/2026 (Du: "đổi luôn"): tài khoản TikTok của Du (đăng ký ở Hàn, Target user của app Sandbox) chuyển từ
     # kênh Việt sang kênh Hàn. Vẫn là hộp thư: bot đẩy bản nháp, Du mở app dán chú thích + bật "AI" rồi đăng.
