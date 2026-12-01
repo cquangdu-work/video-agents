@@ -69,7 +69,8 @@ PLATFORM_CRAFT = re.compile(r"algorithm|\breach\b|recommend|ranking|distribut|cr
 # kênh không chạy quảng cáo, không bán hàng, không dùng các mạng xã hội khác
 PLATFORM_SKIP = re.compile(r"\bads?\b|advertis|\bpaid\b|\bboost|shopp|affiliate|commerce|\bb2b\b|linkedin|pinterest|"
                            r"\bthreads\b|snapchat|\bsnap\b|whatsapp|messenger|bluesky|\bx\b|twitter|smart glasses|"
-                           r"ray-ban|earnings|lawsuit|\bban\b|\bbans\b|influencer marketing|small business|"
+                           r"ray-ban|earnings|lawsuit|\bban\b|\bbans\b|influencer marketing|\bbusiness|"
+                           r"partnership|sponsor|brand deal|\bconvert|\bgroups?\b|"
                            r"quảng cáo|bán hàng|광고|쇼핑|공구", re.I)
 
 TOPICS = {"mo_dau": "câu / hình mở đầu, vài giây đầu",
