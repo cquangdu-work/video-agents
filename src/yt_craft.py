@@ -603,7 +603,8 @@ def extract_url_context(item: dict, post=None):
     from .utils import extract_json
     text = (lesson_prompt(f"{item['source']}: {item.get('title') or item['link']}", False,
                           item.get("platform") or "youtube")
-            + f"\n\nNGUỒN: trang {item['link']} — đọc bằng công cụ đọc URL; \"quote\" chép NGUYÊN VĂN câu trên trang.")
+            + f"\n\nNGUỒN: trang {item['link']} — đọc bằng công cụ đọc URL; \"quote\" chép NGUYÊN VĂN câu trên trang,"
+            ' còn "claim" BẮT BUỘC dịch sang TIẾNG VIỆT (không để chữ Hàn / tiếng Anh nguyên câu).')
     body = {"contents": [{"parts": [{"text": text}]}], "tools": [{"url_context": {}}],
             "generationConfig": {"temperature": 0.2}}
 
@@ -880,6 +881,15 @@ def quote_found(quote: str, text: str) -> bool:
     return m.size >= 0.8 * len(q)
 
 
+_HANGUL = re.compile(r"[\uac00-\ud7a3]")
+
+
+def _mostly_hangul(s: str) -> bool:
+    """Ca thật 01/12/2026: blog tiếng Hàn dài (maily.so, gpters.org) làm model viết cả câu 'claim' bằng tiếng Hàn."""
+    letters = [ch for ch in str(s or "") if ch.isalpha()]
+    return len(letters) >= 6 and len(_HANGUL.findall(str(s or ""))) / len(letters) >= 0.25
+
+
 def clean_lessons(raw, item: dict, text: str = None) -> list:
     """Ép khuôn bài học model trả về. `text` = bản chữ của nguồn (bài viết, trang) để kiểm câu nguyên văn; video
     không có bản chữ -> verified None (được tính, cân nhẹ hơn)."""
@@ -891,7 +901,7 @@ def clean_lessons(raw, item: dict, text: str = None) -> list:
             continue
         claim = " ".join(str(d.get("claim") or "").split())[:300]
         quote = " ".join(str(d.get("quote") or "").split())[:300]
-        if len(claim) < 15:
+        if len(claim) < 15 or _mostly_hangul(claim):
             continue
         evidence = ("chinh_thuc" if item["layer"] == "chinh_thuc" else
                     d.get("evidence") if d.get("evidence") in ("so_lieu", "kinh_nghiem", "y_kien") else "y_kien")
@@ -906,8 +916,10 @@ def clean_lessons(raw, item: dict, text: str = None) -> list:
 def extract_text(item: dict, text: str, post=None):
     """Bài học từ một bài viết / trang. None = gọi model lỗi (để tuần sau đọc lại)."""
     official = item["layer"] == "chinh_thuc"
+    tail = ('\n\nNHẮC CUỐI: trường "claim" BẮT BUỘC viết bằng TIẾNG VIỆT (dịch sang tiếng Việt nếu nguồn là tiếng'
+            ' Hàn / tiếng Anh); chỉ trường "quote" giữ nguyên văn ngôn ngữ gốc.')
     raw = gemini([{"text": lesson_prompt(f"{item['source']}: {item['title']}", official,
-                                         item.get("platform") or "youtube") + "\n\nNGUỒN:\n" + text[:MAX_CHARS]}],
+                                         item.get("platform") or "youtube") + "\n\nNGUỒN:\n" + text[:MAX_CHARS] + tail}],
                  post=post)
     return None if raw is None else clean_lessons(raw, item, text)
 

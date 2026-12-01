@@ -75,3 +75,40 @@ def send_weekly(now: datetime = None) -> bool:
         ko=f"💾 Sao lưu tuần kênh Hàn ({size / 1e6:.1f} MB): DB + những gì các agent đã học. Giữ tin này; khôi phục:"
            " xem src/backup.py."))
     return True
+
+
+def cleanup_old_renders(con=None, keep_days: int = 21, now: datetime = None, root: Path = None) -> int:
+    """Dọn file trung gian nặng không còn dùng tới của các video ĐÃ ĐĂNG quá `keep_days` ngày:
+    web_<sid>.mp4, nomusic_<sid>.mp4, naver_<sid>.mp4 và các bản cắt tạm full/fit/loop trong audio_<sid>/.
+    GIỮ NGUYÊN bản phát hành output/final_<sid>.mp4, giọng gốc v_*.wav, .props.json, spec .yaml và DB."""
+    from datetime import timedelta
+    now = now or datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=keep_days)).isoformat()
+    base = Path(root) if root else Path(db.DB_PATH).resolve().parent.parent
+    own = con is None
+    con = con or db.connect()
+    removed = 0
+    try:
+        rows = con.execute(
+            "SELECT DISTINCT script_id FROM videos WHERE status = 'published' AND script_id IS NOT NULL"
+            " AND published_at IS NOT NULL AND published_at < ?", (cutoff,)).fetchall()
+        for (sid,) in rows:
+            cands = [
+                base / "data" / "render" / f"web_{sid}.mp4",
+                base / "output" / f"nomusic_{sid}.mp4",
+                base / "output" / f"naver_{sid}.mp4",
+                base / "data" / "render" / f"audio_{sid}" / "full.wav",
+            ]
+            audio_dir = base / "data" / "render" / f"audio_{sid}"
+            if audio_dir.is_dir():
+                cands += list(audio_dir.glob("fit_*.wav")) + list(audio_dir.glob("loop_*.wav"))
+            for p in cands:
+                if p.is_file():
+                    p.unlink(missing_ok=True)
+                    removed += 1
+    finally:
+        if own:
+            con.close()
+    if removed:
+        log.info("Đã dọn %d file dựng trung gian cũ hơn %d ngày", removed, keep_days)
+    return removed

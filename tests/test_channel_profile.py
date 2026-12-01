@@ -190,6 +190,23 @@ class BackupTest(DbCase):
             self.assertEqual(sorted(z.namelist()), ["learned.yaml", "pipeline.db"])
         self.assertNotIn(".secrets", str(path))
 
+    def test_cleanup_old_renders_removes_only_disposable_intermediates(self):
+        vid = self.new_video()
+        db.update_video(self.con, vid, status="published", published_at="2026-10-01T00:00:00+00:00")
+        (self.root / "output").mkdir(exist_ok=True)
+        (self.root / "data" / "render" / "audio_6").mkdir(parents=True, exist_ok=True)
+        keep_final = self.root / "output" / "final_6.mp4"; keep_final.write_bytes(b"final")
+        keep_voice = self.root / "data" / "render" / "audio_6" / "v_01.wav"; keep_voice.write_bytes(b"v")
+        keep_props = self.root / "data" / "render" / "web_6.props.json"; keep_props.write_text("{}", encoding="utf-8")
+        drop_web = self.root / "data" / "render" / "web_6.mp4"; drop_web.write_bytes(b"raw")
+        drop_nomusic = self.root / "output" / "nomusic_6.mp4"; drop_nomusic.write_bytes(b"nm")
+        drop_fit = self.root / "data" / "render" / "audio_6" / "fit_01.wav"; drop_fit.write_bytes(b"f")
+        n = backup.cleanup_old_renders(self.con, keep_days=21,
+                                       now=datetime(2026, 11, 25, tzinfo=timezone.utc), root=self.root)
+        self.assertEqual(n, 3)
+        self.assertTrue(keep_final.exists() and keep_voice.exists() and keep_props.exists())
+        self.assertFalse(drop_web.exists() or drop_nomusic.exists() or drop_fit.exists())
+
 
 class LongThumbTest(DbCase):
     """Hình thu nhỏ video dài hằng tuần (src/longform.py + render-web/src/Thumb.tsx)."""

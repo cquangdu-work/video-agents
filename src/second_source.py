@@ -87,8 +87,95 @@ def data_points(summary: str, limit: int = 6) -> list:
 
 
 def indicator_code(summary: str):
-    m = re.search(r"mã ([A-Z]{2}\.[A-Z0-9.]+[A-Z0-9])", summary or "")
+    m = re.search(r"(?:mã|코드)\s+([A-Z]{2}\.[A-Z0-9.]+[A-Z0-9])", summary or "")
     return m.group(1) if m else None
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlparse
+    return re.sub(r"^(www|m)\.", "", urlparse(str(url or "")).netloc.lower())
+
+
+def _resolve_redirect(uri: str) -> str:
+    if "grounding-api-redirect" not in str(uri or ""):
+        return str(uri or "")
+    try:
+        r = requests.get(uri, allow_redirects=False, timeout=15)
+        return r.headers.get("Location") or uri
+    except requests.RequestException:
+        return uri
+
+
+def check_article(idea: dict, post=None, resolve=None) -> dict:
+    """Kiểm chứng nguồn thứ hai cho BÀI BÁO qua Google Search grounding (key trả phí, Gemini 3 có 5.000 lượt tìm/tháng
+    miễn phí). Chỉ tính là ĐẠT khi metadata của Google trả về ít nhất 1 trang ĐỘC LẬP khác tên miền bài gốc; model không
+    được tự phong "đã kiểm chứng" nếu không có link nguồn thứ hai thật. Không có key / hết lượt / lỗi mạng -> status none."""
+    import json
+    import os
+    from . import gemini_paid
+    from .utils import extract_json
+    if not gemini_paid.available():
+        return {"status": "none", "summary": "bài báo — chưa có nguồn thứ hai tự động (cần tìm kiếm web)"}
+    title = str(idea.get("title") or "").strip()
+    summary = str(idea.get("summary") or "").strip()
+    src_host = _host(idea.get("source_url"))
+    if not title and not summary:
+        return {"status": "none", "summary": "bài báo thiếu tóm tắt để đối chiếu"}
+    prompt = (
+        f"Tìm nguồn ĐỘC LẬP thứ hai (bài báo khoa học gốc / DOI, thông cáo trường đại học, EurekAlert, hoặc tờ báo uy tín"
+        f" KHÁC tên miền '{src_host or 'nguồn gốc'}') để đối chiếu các con số chính của tin sau:\n"
+        f"Tiêu đề: {title}\nTóm tắt: {summary[:1200]}\n\n"
+        'Trả về DUY NHẤT một JSON: {"verdict": "ok" | "warn" | "none", "note": "<1 câu tiếng Việt ngắn nêu nguồn độc lập'
+        ' khớp hay lệch con số nào>"}. Chọn "warn" nếu nguồn gốc/độc lập ghi con số KHÁC; "none" nếu không tìm thấy'
+        " nguồn độc lập nào nhắc tới nghiên cứu/sự kiện này."
+    )
+    model = (os.getenv("MODEL") or "gemini-3.8-flash").split("/", 1)[-1]
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    try:
+        r = (post or requests.post)(url, params={"key": gemini_paid.key()}, timeout=90, json={
+            "contents": [{"parts": [{"text": prompt}]}],
+            "tools": [{"google_search": {}}],
+            "generationConfig": {"temperature": 0.1},
+        })
+        if getattr(r, "status_code", 200) >= 400:
+            if getattr(r, "status_code", 0) == 402 or gemini_paid.is_depleted(getattr(r, "text", "")):
+                gemini_paid.mark_depleted()
+            return {"status": "none", "summary": f"tìm nguồn thứ hai lỗi (HTTP {r.status_code})"}
+        data = r.json()
+    except Exception as exc:
+        log.warning("Kiểm chứng nguồn 2 bài báo lỗi: %s", type(exc).__name__)
+        return {"status": "none", "summary": f"không tìm kiếm được nguồn thứ hai ({type(exc).__name__})"}
+    gemini_paid.record("search")
+    cand = (data.get("candidates") or [{}])[0]
+    chunks = ((cand.get("groundingMetadata") or {}).get("groundingChunks")) or []
+    indep_hosts, indep_urls = [], []
+    for ch in chunks[:6]:
+        web = ch.get("web") or {}
+        real = (resolve or _resolve_redirect)(web.get("uri", ""))
+        h = _host(real) or _host("https://" + str(web.get("title") or ""))
+        if h and h != src_host and "vertexaisearch.cloud.google.com" not in h:
+            if h not in indep_hosts:
+                indep_hosts.append(h)
+                indep_urls.append(real)
+    if not indep_hosts:
+        return {"status": "none", "summary": "tìm kiếm web chưa thấy nguồn độc lập ngoài trang gốc"}
+    text = "".join(p.get("text", "") for p in ((cand.get("content") or {}).get("parts") or []))
+    try:
+        parsed = extract_json(text) if text else {}
+    except Exception:
+        parsed = json.loads(text) if text.strip().startswith("{") else {}
+    if not isinstance(parsed, dict):
+        parsed = {}
+    verdict = parsed.get("verdict") if parsed.get("verdict") in ("ok", "warn", "none") else "none"
+    note = " ".join(str(parsed.get("note") or "").split())[:180]
+    domains = ", ".join(indep_hosts[:2])
+    if verdict == "warn":
+        return {"status": "warn", "summary": f"LỆCH với nguồn độc lập ({domains}): {note or 'cần kiểm tra lại số'}",
+                "source": domains, "url": indep_urls[0]}
+    if verdict == "ok":
+        return {"status": "ok", "summary": f"khớp nguồn độc lập ({domains})" + (f" — {note}" if note else ""),
+                "source": domains, "url": indep_urls[0]}
+    return {"status": "none", "summary": f"đã tra ({domains}) nhưng chưa đủ số liệu đối chiếu trực tiếp"}
 
 
 def scale_for(summary: str, cfg: dict) -> float:
@@ -111,11 +198,11 @@ def check(idea: dict, scale: float = 1.0, fetch=fetch_table) -> dict:
     status: "ok" (mọi điểm khớp), "warn" (có điểm lệch), "none" (không đối chiếu được)."""
     from .sources.datatable import OWID_SOURCE, is_data_source
     if not is_data_source(idea.get("source_name")):
-        return {"status": "none", "summary": "bài báo — chưa có nguồn thứ hai tự động (cần tìm kiếm web)"}
+        return check_article(idea)
     if idea.get("source_name") == OWID_SOURCE:
         # Số lấy thẳng từ OWID, mà OWID chỉ tổng hợp lại từ cơ quan gốc ghi trong tóm tắt
         # (FAO, IEA, Global Carbon Budget...) -> chưa có nguồn thứ hai độc lập để đối chiếu tự động
-        m = re.search(r"số liệu gốc: (.+?)\)\.", idea.get("summary") or "")   # owid.source_line
+        m = re.search(r"(?:số liệu gốc|원자료):\s*(.+?)\)\.", idea.get("summary") or "")   # owid.source_line
         origin = f" (gốc: {m.group(1)})" if m else ""
         return {"status": "none", "summary": f"số lấy thẳng từ Our World in Data{origin} — chưa có nguồn"
                                              " thứ hai độc lập"}

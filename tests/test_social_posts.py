@@ -167,6 +167,29 @@ class BotPostTest(DbCase):
         self.assertIn("#điệntáitạo", v["ig_post"])                                  # hashtag Instagram còn nguyên
         self.assertIn("Facebook + Instagram", self.msgs()[-1])
 
+    def test_scheduled_facebook_post_can_be_edited_after_approval_and_scale_gate_blocks_typos(self):
+        self.con.execute("UPDATE ideas SET summary = 'LAP1-B formed 13 billion years ago.' WHERE id = 1")
+        self.con.commit()
+        with mock.patch.object(fb_post, "draft", return_value="Bài gốc"), \
+                mock.patch.object(fb_post, "image_4x5", return_value=self.img):
+            review.prepare_fb_post(self.con, self.vid, 6, {"title": "t", "summary": "s"}, [{"voice": "v"}], self.cfg, 50)
+        with mock.patch.object(facebook, "upload_reel", return_value={"video_id": "R", "url": "u", "state": "PUBLISHED",
+                                                                      "status": "ready"}), \
+                mock.patch.object(facebook, "post_photo", return_value={"id": "123_9", "scheduled": True}):
+            review.handle_update(self.con, cb(f"ok:{self.vid}"), self.cfg)
+        v = db.get_video(self.con, self.vid)
+        # Gõ sai bậc đơn vị (13억 thay vì 130억 = 13 billion) -> bị chặn, không sửa bậy lên Facebook
+        with mock.patch.object(facebook, "update_post") as upd:
+            review.handle_update(self.con, text("13억 년 전 은하예요.", reply_to=v["fb_post_msg"]), self.cfg)
+            upd.assert_not_called()
+        self.assertIn("lệch bậc đơn vị", self.msgs()[-1])
+        # Bản sửa đúng sau khi đã bấm ✅ -> gọi thẳng Graph API cập nhật bài đang hẹn giờ
+        with mock.patch.object(facebook, "update_post", return_value=True) as upd:
+            review.handle_update(self.con, text("130억 년 전 은하예요.", reply_to=v["fb_post_msg"]), self.cfg)
+            upd.assert_called_once()
+        self.assertTrue(db.get_video(self.con, self.vid)["fb_post"].startswith("130억 년 전"))
+        self.assertIn("đã cập nhật bài hẹn giờ", self.msgs()[-1])
+
 
 class InstagramTest(DbCase):
     def setUp(self):

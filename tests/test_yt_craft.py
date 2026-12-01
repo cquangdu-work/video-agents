@@ -120,6 +120,9 @@ class QuoteAndCleanTest(Case):
         self.assertEqual({les["evidence"] for les in official}, {"chinh_thuc"})
         self.assertIsNone(yt_craft.clean_lessons(raw, item)[0]["verified"])      # video: không có bản chữ để soát
         self.assertEqual(yt_craft.clean_lessons([{"topic": "x"}, "rác"], item), [])
+        # Ca thật 01/12/2026: bài từ maily.so / gpters.org bị model để nguyên câu tiếng Hàn trong "claim" -> loại
+        ko_raw = {"lessons": [lesson("tang_truong", "유튜브 구독자는 1,000명까지만 신경 쓰면 충분합니다.")]}
+        self.assertEqual(yt_craft.clean_lessons(ko_raw, item), [])
 
     def test_api_key_never_reaches_the_log(self):
         err = RuntimeError("503 Server Error: Service Unavailable for url: https://generativelanguage.googleapis.com"

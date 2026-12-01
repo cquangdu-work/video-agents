@@ -82,6 +82,45 @@ class CheckTest(unittest.TestCase):
         table = {("VNM", 2018): 1.65, ("VNM", 2023): 1.57, ("KOR", 2018): 0.27, ("KOR", 2023): 0.24}
         self.assertEqual(self.check(imr, table=table)["status"], "ok")
 
+    def test_korean_summary_code_and_owid_origin_are_parsed(self):
+        from src import lang
+        ko_pair = ("지표: 기대수명(세). 출처: World Bank Open Data, 코드 SP.DYN.LE00.IN.\n"
+                   "한국 연도별: 2018: 82.6; 2024: 83.6.\n일본 연도별: 2018: 84.2; 2024: 84.5.")
+        with lang.using("ko"):
+            r = self.check(ko_pair, table={**OWID_TABLE, ("JPN", 2018): 84.2, ("JPN", 2023): 84.4})
+            self.assertEqual(r["status"], "ok")
+            self.assertEqual(ss.indicator_code(ko_pair), "SP.DYN.LE00.IN")
+            owid_ko = "지표: 재생에너지 발전 비율(%). 출처: Our World in Data, 차트 “share-electricity-renewables” (원자료: Ember)."
+            r2 = ss.check({"summary": owid_ko, "source_name": datatable.OWID_SOURCE})
+            self.assertIn("Ember", r2["summary"])
+
+    def test_article_second_source_requires_independent_grounded_domain(self):
+        from src import gemini_paid
+        idea = {"title": "Thiên hà 13 tỷ năm tuổi", "summary": "Oxy chỉ bằng 1/240 Mặt Trời.",
+                "source_name": "ScienceDaily Top", "source_url": "https://www.sciencedaily.com/releases/2026/11/x.htm"}
+
+        def fake_resp(chunks, verdict="ok", note="Khớp thông cáo NASA/JWST"):
+            body = {"candidates": [{"content": {"parts": [{"text": json.dumps({"verdict": verdict, "note": note})}]},
+                                    "groundingMetadata": {"groundingChunks": [{"web": {"uri": u}} for u in chunks]}}]}
+            return mock.Mock(status_code=200, text=json.dumps(body), json=lambda: body)
+
+        with mock.patch.object(gemini_paid, "available", return_value=True), \
+                mock.patch.object(gemini_paid, "key", return_value="PAID"), \
+                mock.patch.object(gemini_paid, "record") as rec:
+            # Chỉ trích lại chính trang ScienceDaily -> KHÔNG tính là nguồn độc lập
+            same = ss.check_article(idea, post=lambda *a, **k: fake_resp(["https://www.sciencedaily.com/releases/x"]))
+            self.assertEqual(same["status"], "none")
+            # Có nguồn độc lập (nature.com / eurekalert.org) -> đạt
+            ok = ss.check_article(idea, post=lambda *a, **k: fake_resp(["https://www.nature.com/articles/s41586-026"]))
+            self.assertEqual(ok["status"], "ok")
+            self.assertIn("nature.com", ok["summary"])
+            # Nguồn độc lập báo lệch số -> warn
+            warn = ss.check_article(idea, post=lambda *a, **k: fake_resp(["https://www.eurekalert.org/news/1"],
+                                                                         verdict="warn", note="Nguồn gốc ghi 13,4 tỷ năm"))
+            self.assertEqual(warn["status"], "warn")
+            self.assertIn("LỆCH", warn["summary"])
+            self.assertEqual(rec.call_count, 3)
+
 
 class ReviewLineTest(unittest.TestCase):
     def test_stored_result_is_shown_and_old_scripts_are_checked_on_the_fly(self):

@@ -440,9 +440,14 @@ def main():
                                     render_clip=lambda sc, i: render_scene(sc, i),
                                     caption_size=st.get("captions"), opening=st.get("opening"))
             final_spec_path.write_text(yaml.safe_dump(spec, allow_unicode=True, sort_keys=False), encoding="utf-8")
-            raw = web.render(props, RENDER / f"web_{args.script_id}.mp4",
+            # Chạy thử (--out) ghi video thô + .props.json ra cạnh file thử, KHÔNG đè data/render/web_<id>.props.json
+            # của bản phát hành (video dài và gợi ý ảnh bìa TikTok đọc file đó — CLAUDE.md mục bài học)
+            web_mp4 = args.out.with_suffix(".web.mp4") if args.out else RENDER / f"web_{args.script_id}.mp4"
+            raw = web.render(props, web_mp4,
                              concurrency=int(rcfg.get("web_concurrency", 3)))
             mix_web(raw, full_wav, track, final)
+            if args.out:
+                web_mp4.unlink(missing_ok=True)
             shutil.rmtree(web.CLIPS / str(args.script_id), ignore_errors=True)
             used = ["remotion_engine", "be_vietnam_pro", "lucide_icons", "flag_icons", "sfx_synth"]
             if props.get("world"):

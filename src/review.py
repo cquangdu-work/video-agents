@@ -1284,21 +1284,44 @@ def _handle_message(con, msg: dict) -> None:
     if reply_mid:
         # trả lời TIN CỦA MỘT BÌNH LUẬN (agent Cộng đồng) = câu Du muốn kênh đăng — xét TRƯỚC link YouTube:
         # câu trả lời có thể chứa link video mà không được hiểu thành "gắn link cho video"
-        post_of = con.execute("SELECT id, status, fb_post_msg, ig_post_msg, ig_post, ig_post_id FROM videos"
-                              " WHERE fb_post_msg=? OR ig_post_msg=?", (reply_mid, reply_mid)).fetchone()
+        post_of = con.execute("SELECT id, script_id, status, fb_post_msg, fb_post_id, ig_post_msg, ig_post, ig_post_id"
+                              " FROM videos WHERE fb_post_msg=? OR ig_post_msg=?", (reply_mid, reply_mid)).fetchone()
         if post_of:                          # Du sửa bài viết Facebook / Instagram đi kèm video (src/fb_post.py)
-            from . import fb_post
+            from . import claims, fb_post
+            from .publish import facebook
+            if post_of["script_id"]:
+                src_row = con.execute("SELECT i.title, i.summary FROM scripts s JOIN ideas i ON i.id = s.idea_id"
+                                      " WHERE s.id = ?", (post_of["script_id"],)).fetchone()
+                scale_bad = claims.scale_problems([text.strip()],
+                                                  f"{src_row[0] or ''} {src_row[1] or ''}") if src_row else []
+                if scale_bad:
+                    tg.send_message("⚠️ Chưa lưu bản sửa bài viết vì lệch bậc đơn vị:\n• " + "\n• ".join(scale_bad))
+                    return
             now_cfg, changed = load_config(), []
-            # Facebook: bài được gửi sang Facebook (hẹn giờ) ngay lúc ✅ -> chỉ sửa được trước đó
-            if post_of["fb_post_msg"] == reply_mid and post_of["status"] in ("pending_review", "approved"):
-                db.update_video(con, post_of["id"], fb_post=fb_post.with_hashtags(text.strip(), now_cfg))
-                changed.append("Facebook")
+            new_fb = fb_post.with_hashtags(text.strip(), now_cfg)
+            # Facebook: chưa bấm ✅ -> sửa DB; đã bấm ✅ và bài đang hẹn giờ tương lai -> sửa thẳng qua Graph API
+            if post_of["fb_post_msg"] == reply_mid:
+                if not post_of["fb_post_id"] and post_of["status"] in ("pending_review", "approved"):
+                    db.update_video(con, post_of["id"], fb_post=new_fb)
+                    changed.append("Facebook")
+                elif post_of["fb_post_id"]:
+                    sched = db.get_state(con, f"fbpost_at_{post_of['id']}")
+                    future = bool(sched) and datetime.fromisoformat(sched.replace("Z", "+00:00")) > (
+                        datetime.now(timezone.utc) + timedelta(minutes=1))
+                    if future:
+                        try:
+                            facebook.update_post(post_of["fb_post_id"], new_fb)
+                            db.update_video(con, post_of["id"], fb_post=new_fb)
+                            changed.append("Facebook (đã cập nhật bài hẹn giờ)")
+                        except Exception as exc:
+                            log.warning("Không sửa được bài Facebook đã hẹn giờ #%s: %s", post_of["id"], exc)
+                            tg.send_message(f"⚠️ Không cập nhật được bài Facebook đã hẹn giờ: {exc}")
             # Instagram: bot đăng lúc tới giờ hẹn -> sửa được tới khi đăng; giữ bộ hashtag riêng của Instagram
             if post_of["ig_post_msg"] == reply_mid and not post_of["ig_post_id"] \
                     and post_of["status"] in ("pending_review", "approved", "published"):
                 tags = [l.strip() for l in str(post_of["ig_post"] or "").splitlines() if l.strip().startswith("#")]
                 new = text.strip() + ("\n\n" + tags[-1] if tags else "")
-                db.update_video(con, post_of["id"], ig_post=new if tags else fb_post.with_hashtags(text.strip(), now_cfg))
+                db.update_video(con, post_of["id"], ig_post=new if tags else new_fb)
                 changed.append("Instagram")
             if not changed:
                 tg.send_message("Bài viết này đã đăng hoặc video đã bị loại — không sửa được nữa.")

@@ -335,6 +335,48 @@ class TrialRunTest(unittest.TestCase):
         con = db.connect(); self.addCleanup(con.close)
         self.assertIsNone(style.get(con, 9))                 # chạy thử không gán phong cách mới
 
+    def test_trial_web_render_never_overwrites_release_props_json(self):
+        # Ca thật (CLAUDE.md): `assemble 9 --out ...` từng ghi đè data/render/web_9.props.json của bản phát hành
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "data" / "specs").mkdir(parents=True)
+        (root / "data" / "render").mkdir(parents=True)
+        release_props = root / "data" / "render" / "web_9.props.json"
+        release_props.write_text('{"release": true}', encoding="utf-8")
+        (root / "data" / "specs" / "script_9.yaml").write_text(
+            f"- {{template: statement, seconds: 4, voice: '{A}', params: {{text: x}}}}\n", encoding="utf-8")
+        isolate(self, root)
+        from src.audio import music
+        from src.render import web
+
+        def fake_render(props, out, **kw):
+            out.with_suffix(".props.json").write_text('{"trial": true}', encoding="utf-8")
+            out.write_bytes(b"mp4")
+            return out
+
+        patches = [
+            mock.patch.object(assemble, "ROOT", root),
+            mock.patch.object(assemble, "RENDER", root / "data" / "render"),
+            mock.patch.dict("os.environ", {"TTS_BATCH_WORDS": "0"}),
+            mock.patch.object(tts, "synth", lambda text, wav, timeout=120: wav.write_bytes(b"x")),
+            mock.patch.object(tts, "wav_duration", lambda p: 4.0),
+            mock.patch.object(assemble, "trim_tail", lambda src, dst: src),
+            mock.patch.object(assemble, "build_audio", lambda *a: root / "full.wav"),
+            mock.patch.object(assemble, "narration_words", lambda *a: [("Chỉ", 0.0, 0.5)]),
+            mock.patch.object(music, "select", return_value=None),
+            mock.patch("src.assets_db.init_assets", mock.Mock()),
+            mock.patch.object(assemble, "ffprobe_duration", lambda p: 4.0),
+            mock.patch.object(web, "render", side_effect=fake_render),
+            mock.patch.object(assemble, "mix_web", lambda raw, wav, tr, out: out.write_bytes(b"ok")),
+            mock.patch.object(sys, "argv", ["assemble", "9", "--engine", "web", "--out", str(root / "tmp" / "x.mp4")]),
+        ]
+        for p in patches:
+            p.start(); self.addCleanup(p.stop)
+        (root / "tmp").mkdir()
+        assemble.main()
+        self.assertEqual(release_props.read_text(encoding="utf-8"), '{"release": true}')
+        self.assertTrue((root / "tmp" / "x.web.props.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

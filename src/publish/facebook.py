@@ -310,6 +310,15 @@ def post_photo(image: Path, message: str, publish_at: int = None, post=None) -> 
     return {"id": str(body.get("id")), "scheduled": True}
 
 
+def update_post(post_id: str, message: str, post=None) -> bool:
+    """Sửa nội dung chữ của một bài viết Trang đã hẹn giờ (hoặc đã đăng): POST /{page-post-id} với `message`
+    (đã kiểm trên VM ngày 01/12/2026: trả success=true, giữ nguyên ảnh và giờ hẹn)."""
+    post = post or requests.post
+    tok = _token()
+    res = _check(post(f"{GRAPH}/{post_id}", timeout=60, data={"message": message, "access_token": tok["page_token"]}))
+    return bool(res.get("success", True))
+
+
 def post_engagement(post_id: str, get=None) -> dict:
     """Cảm xúc / bình luận / chia sẻ của một bài viết (agent Facebook, báo cáo tuần). Thiếu trường nào -> 0."""
     body = graph_get(post_id, get, fields="shares,reactions.summary(total_count).limit(0),"

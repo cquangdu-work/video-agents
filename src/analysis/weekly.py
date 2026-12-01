@@ -521,6 +521,11 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
                 backup.send_weekly(now)
             except Exception as exc:
                 log.warning("Sao lưu tuần lỗi: %s", exc)
+        try:
+            from .. import backup                  # dọn file video/audio trung gian cũ > 21 ngày để nhẹ đĩa VM
+            backup.cleanup_old_renders(con, now=now)
+        except Exception as exc:
+            log.warning("Dọn file dựng cũ lỗi: %s", exc)
         # Hai bước dưới PHẢI nằm trong nhánh chạy thật (không phải dry_run) — 20/11 từng lọt vào nhánh
         # else khi thêm agent Hiểu YouTube nên lượt Chủ nhật thật không cập nhật gì (test chốt chặn)
         try:
