@@ -1,4 +1,7 @@
 .env
+# bản sao lưu .env trước mỗi lần đổi khoá / model (vd .env.bak-paidkey trên VM) cũng chứa khoá
+.env.*
+!.env.example
 *.db
 *.sqlite3
 __pycache__/

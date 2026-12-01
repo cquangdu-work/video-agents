@@ -526,9 +526,10 @@ def main():
                                            captions=st.get("captions") if engine == "web" else None,
                                            # thẻ mở đầu chỉ có khi video có phát hiện (câu mở đầu) và dựng bằng Remotion
                                            opening=st.get("opening") if engine == "web" and opening_ok() else None,
-                                           # video dài quá mức được gán thì không tính cho núm độ dài
+                                           # video dài / ngắn lệch khung của mức được gán thì không tính cho núm độ dài
                                            length=st.get("length") if st.get("length")
-                                           and real_secs <= 1.1 * float(st["length"]) else None))
+                                           and style.length_ok(st["length"], real_secs) else None,
+                                           seconds=round(real_secs, 1)))
     if track:
         assets_db.record_use(con, track["name"], final.name)
     for name in used or []:

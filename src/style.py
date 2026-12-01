@@ -17,6 +17,7 @@ xuất — không đổi bộ nhận diện kênh (màu, font, logo), không n�
 
     python -m src.style              # các núm vặn, khung đang thử, mức nào đang dẫn
     python -m src.style assign 59    # gán (hoặc xem) phong cách của kịch bản #59 — để chạy thử
+    python -m src.style recheck-length   # chấm lại núm độ dài của video đã dựng theo độ dài THẬT (length_ok)
 """
 import json
 import logging
@@ -244,6 +245,61 @@ def choose_length(cfg: dict, seed: int):
 def length_bounds(length) -> tuple:
     """(ngắn nhất, dài nhất) giây cho một mức độ dài: 30 -> 22,5-30; 40 -> 30-40; 50 -> 37,5-50."""
     return round(0.75 * float(length), 1), float(length)
+
+
+# Video chỉ được tính cho mức độ dài đã gán khi độ dài THẬT nằm trong khung của mức đó (hụt tối đa LENGTH_SLACK giây,
+# dư tối đa 10%). Đo 01/12/2026 kênh Hàn: mức 50 ra 35-42 giây, mức 40 ra 26-32 giây (kịch bản viết theo tốc độ đọc
+# cũ 1,1 cụm/giây) — trước đó chỉ loại video DÀI quá, video ngắn hẳn vẫn tính cho mức dài hơn nên so sánh bị lệch.
+LENGTH_SLACK = 1.5
+
+
+def length_ok(length, seconds) -> bool:
+    lo, hi = length_bounds(length)
+    return lo - LENGTH_SLACK <= float(seconds) <= 1.1 * hi
+
+
+def length_reality(con) -> dict:
+    """{mức độ dài: {"n", "counted", "mean"}}: độ dài THẬT của video theo mức được gán (applied.seconds do assemble
+    ghi) — để báo cáo tuần cho thấy mức nào đang ra lệch khung."""
+    out = {}
+    for r in con.execute("SELECT assigned, applied FROM video_styles").fetchall():
+        a, b = json.loads(r["assigned"] or "{}"), json.loads(r["applied"] or "{}")
+        if a.get("length") is None or b.get("seconds") is None:
+            continue
+        g = out.setdefault(_key(a["length"]), {"n": 0, "counted": 0, "total": 0.0})
+        g["n"] += 1
+        g["total"] += float(b["seconds"])
+        g["counted"] += b.get("length") is not None and abs(float(b["length"]) - float(a["length"])) < 1e-6
+    return {k: {"n": g["n"], "counted": g["counted"], "mean": round(g["total"] / g["n"], 1)} for k, g in out.items()}
+
+
+def recheck_length(con, duration=None) -> list:
+    """Chấm lại núm độ dài của các video ĐÃ dựng theo luật length_ok (một lần, sau khi đổi luật 01/12/2026).
+    duration(path) -> giây; mặc định đo bằng ffprobe. Trả về [(script_id, mức, giây thật, có tính)]."""
+    import subprocess
+
+    def probe(path):
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                              str(path)], capture_output=True, text=True, check=True).stdout
+        return float(out.strip())
+    duration = duration or probe
+    done = []
+    rows = con.execute("SELECT v.script_id, v.file FROM videos v JOIN video_styles st ON st.script_id = v.script_id"
+                       " WHERE v.script_id IS NOT NULL").fetchall()
+    for r in rows:
+        st = get(con, r["script_id"])
+        length = (st or {}).get("assigned", {}).get("length")
+        if length is None:
+            continue
+        try:
+            secs = duration(r["file"])
+        except Exception as exc:                     # file đã dọn / không đọc được: giữ nguyên như cũ
+            log.info("Không đo được video của kịch bản #%s: %s", r["script_id"], exc)
+            continue
+        ok = length_ok(length, secs)
+        record_applied(con, r["script_id"], length=length if ok else None, seconds=round(secs, 1))
+        done.append((r["script_id"], float(length), round(secs, 1), ok))
+    return done
 
 
 def with_length(cfg: dict, length) -> dict:
@@ -532,6 +588,12 @@ def weekly_lines(con, now: datetime = None, notes=(), cfg: dict = None) -> list:
         lines.append("  Cố định: " + "; ".join(
             f"{k['label'].lower()} {fmt(knob, fixed[knob] if knob in fixed else window(knob, data)['center'])}"
             for knob, k in KNOBS.items() if knob not in tested))
+    if "length" in tested:
+        real = length_reality(con)
+        if real:
+            lines.append("  Độ dài thật theo mức (chỉ video nằm trong khung của mức mới được tính): " + " · ".join(
+                f"mức {fmt('length', float(x))} → TB {fmt('length', v['mean'])} ({v['counted']}/{v['n']} tính)"
+                for x, v in sorted(real.items(), key=lambda kv: float(kv[0]))))
     lines += [f"  ↪ {n}" for n in notes]
     loss = (data.get("production") or {}).get("template_loss") or {}
     if len(loss) >= 2:
@@ -552,6 +614,10 @@ def main():
         sid = int(sys.argv[2])
         st = assign(con, sid, load_config(), legacy_spec=True)
         print(f"Kịch bản #{sid}:", ", ".join(f"{KNOBS[k]['label']} {fmt(k, v)}" for k, v in st.items()))
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "recheck-length":
+        for sid, length, secs, ok in recheck_length(con):
+            print(f"#{sid}: mức {fmt('length', length)}, thật {fmt('length', secs)} -> {'tính' if ok else 'KHÔNG tính'}")
         return
     print(status_text(cfg=load_config()))
     print(production_block() or "(chưa đủ số liệu giữ chân theo loại cảnh)")

@@ -121,6 +121,13 @@ sources:
         - {code: NY.GDP.MKTP.CD,    name: "Quy mô GDP",                       unit: "tỷ USD", scale: 1000000000}
         - {code: SP.URB.TOTL.IN.ZS, name: "Tỷ lệ dân số sống ở thành thị",    unit: "%"}
         - {code: NE.EXP.GNFS.ZS,    name: "Xuất khẩu so với GDP",             unit: "% GDP"}
+        # 01/12/2026: thêm — 7 chỉ số trên đã dùng hết (đã kiểm: đủ số liệu cả 10 nước, dựng được cuộc đua)
+        - {code: SP.DYN.TFRT.IN,    name: "Tổng tỷ suất sinh",                unit: "con mỗi phụ nữ"}
+        - {code: SL.TLF.CACT.FE.ZS, name: "Tỷ lệ phụ nữ tham gia lực lượng lao động", unit: "%", per: phụ nữ}
+        - {code: SP.POP.TOTL,       name: "Dân số",                           unit: "triệu người", scale: 1000000}
+        - {code: IT.CEL.SETS.P2,    name: "Thuê bao di động trên 100 dân",    unit: "thuê bao", start_year: 1995}
+        - {code: SP.POP.65UP.TO.ZS, name: "Tỷ lệ dân số từ 65 tuổi trở lên",  unit: "%", per: người}
+        - {code: NV.IND.MANF.ZS,    name: "Công nghiệp chế biến chế tạo so với GDP", unit: "% GDP"}
     # "Bản đồ thế giới": một chỉ số của mọi nước trong cùng một năm -> Việt Nam đứng thứ mấy,
     # ai cao nhất/thấp nhất, bản đồ thế giới tô màu. Tên/đơn vị lấy từ `indicators` ở trên theo mã.
     world:

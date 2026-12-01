@@ -82,6 +82,18 @@ def _today_since(cfg: dict, now: datetime = None) -> str:
     return midnight.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
+def local_day(cfg: dict, now: datetime = None) -> str:
+    """Ngày hôm nay theo giờ của Du (YYYY-MM-DD)."""
+    tz = timezone(timedelta(hours=float(cfg["daily"].get("utc_offset_hours", 9))))
+    return (now or datetime.now(timezone.utc)).astimezone(tz).strftime("%Y-%m-%d")
+
+
+def script_yield(con, cfg: dict, now: datetime = None) -> tuple:
+    """(số kịch bản đạt, số kịch bản đã viết) HÔM NAY theo giờ của Du — để báo khi ngày thiếu video."""
+    rows = con.execute("SELECT status FROM scripts WHERE created_at >= ?", (_today_since(cfg, now),)).fetchall()
+    return sum(1 for r in rows if r["status"] == "verified"), len(rows)
+
+
 def todays_mix(con, cfg: dict, now: datetime = None) -> list:
     """[(mảng, dạng video)] của các Shorts đã gửi duyệt HÔM NAY — video sau trong ngày phải khác cả hai."""
     from . import learning
@@ -501,9 +513,20 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
     if made + already < want and text_only:
         problems.append(f"Bỏ qua bài báo toàn chữ ({', '.join(f'#{i}' for i in text_only)}): không có bản đồ / biểu đồ"
                         " nào — video kiểu này bị lướt qua nhiều nhất (luật 01/12).")
-    if made + already < want and skipped and made + already > 0:
-        problems.append(f"Hôm nay {made + already}/{want} video: kịch bản còn lại ({', '.join(f'#{i}' for i in skipped)})"
-                        " trùng mảng hoặc dạng với video đã làm hôm nay — để dành cho ngày sau.")
+    # THIẾU VIDEO trong ngày (đã có ít nhất 1): báo MỘT lần mỗi ngày. Ca thật 01/12/2026: kênh Hàn 1/2 video (3/4
+    # kịch bản rớt cổng), lượt 07:30 và lượt bù 18:40 đều im lặng — Du không biết hôm đó thiếu
+    day = local_day(cfg)
+    if 0 < made + already < want and db.get_state(con, "shortfall_day") != day:
+        db.set_state(con, "shortfall_day", day)
+        if skipped:
+            problems.append(f"Hôm nay {made + already}/{want} video: kịch bản còn lại"
+                            f" ({', '.join(f'#{i}' for i in skipped)}) trùng mảng hoặc dạng với video đã làm hôm nay"
+                            " — để dành cho ngày sau.")
+        else:
+            ok, total = script_yield(con, cfg)
+            problems.append(f"Hôm nay {made + already}/{want} video: hết kịch bản đạt chuẩn để dựng"
+                            f" (Biên kịch hôm nay: {ok}/{total} kịch bản đạt). Lượt chạy bù buổi chiều chỉ dựng"
+                            " kịch bản có sẵn; mai Biên kịch viết tiếp.")
     if made == 0 and already == 0:
         reason = "\n\n".join(problems) if problems else "Không có kịch bản nào qua được Kiểm chứng."
         tg.send_message(f"⚠️ Hôm nay chưa có video để duyệt.\n\n{reason}"[:3500]

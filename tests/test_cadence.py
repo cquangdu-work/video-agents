@@ -189,6 +189,19 @@ class TwoPerDayTest(DailyCase):
         self.assertTrue(any("1/2 video" in m and "#2" in m for m in self.msgs))
         self.assertFalse(any("chưa có video" in m for m in self.msgs))
 
+    def test_short_day_is_reported_once(self):
+        # Ca thật 01/12/2026 kênh Hàn: 1 kịch bản đạt / 4 -> 1/2 video, cả lượt sáng lẫn lượt bù đều im lặng
+        self.script(1, 27); self.source(1, OWID_SOURCE, "세계 지도: 2024년 A")
+        self.script(2, 26, status="draft"); self.script(3, 25, status="draft")
+        self.assertEqual(daily.script_yield(self.con, CFG2), (1, 3))
+        self.assertEqual(daily.run_daily(skip_ideas=True, runner=self.runner()), 1)
+        short = [m for m in self.msgs if "1/2 video" in m]
+        self.assertEqual(len(short), 1)
+        self.assertIn("1/3 kịch bản đạt", short[0])
+        self.msgs.clear()
+        self.assertEqual(daily.run_daily(skip_ideas=True, runner=self.runner()), 0)   # lượt bù 18:40
+        self.assertEqual(self.msgs, [])                                                # không nhắc lại
+
 
 class StartDateTest(unittest.TestCase):
     def test_new_cadence_only_from_its_date(self):

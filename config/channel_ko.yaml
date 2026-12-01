@@ -91,6 +91,13 @@ sources:
         - {code: EG.USE.ELEC.KH.PC, name: "1인당 전력 소비량",       unit: "kWh"}
         - {code: NY.GDP.MKTP.CD,    name: "GDP 규모",              unit: "억 달러", scale: 100000000}
         - {code: SP.URB.TOTL.IN.ZS, name: "도시 인구 비율",          unit: "%"}
+        # 01/12/2026: thêm — 6 chỉ số trên đã dùng hết (đã kiểm: đủ số liệu cả 10 nước). Không thêm 65세 이상
+        # (tuần 28-30/11 đã có 2 video) và 인구 (đơn vị 만 명 thành "141,000만 명" ở Trung Quốc)
+        - {code: SP.DYN.TFRT.IN,    name: "합계출산율",             unit: "명"}
+        - {code: SL.TLF.CACT.FE.ZS, name: "여성 경제활동 참가율",     unit: "%", per: phụ nữ}
+        - {code: IT.CEL.SETS.P2,    name: "인구 100명당 휴대전화 가입", unit: "건", start_year: 1995}
+        - {code: NV.IND.MANF.ZS,    name: "GDP 대비 제조업 비중",     unit: "%"}
+        - {code: NE.EXP.GNFS.ZS,    name: "GDP 대비 수출 비중",       unit: "%"}
     # Bản đồ thế giới THEO GÓC NHÌN HÀN QUỐC (Du chốt 20/11/2026): assets/geo/world_ko.json, Dokdo + 동해 tự vẽ
     # (src/render/geo.py). "한국은 세계 몇 위", so với Nhật Bản và trong OECD.
     world:

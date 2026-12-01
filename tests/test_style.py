@@ -149,6 +149,30 @@ class LengthTest(StyleCase):
         # trần cảnh tính theo câu dài nhất (13 từ): 7 cảnh x 13 = 91 <= 102 từ (24/11/2026)
         self.assertEqual(crew.scene_budget({**short, "pacing": {"words_per_second": 3.4}}), (7, 7))
 
+    def test_only_videos_inside_their_arm_count_for_length(self):
+        # Ca thật kênh Hàn đến 01/12/2026: mức 50 ra 35-42 giây, mức 40 ra 25,6 giây mà vẫn tính cho mức của nó
+        self.assertTrue(style.length_ok(50, 38.4))
+        self.assertFalse(style.length_ok(50, 35.1))             # dưới 37,5 - 1,5 giây
+        self.assertTrue(style.length_ok(40, 29.3))
+        self.assertFalse(style.length_ok(40, 25.6))
+        self.assertTrue(style.length_ok(30, 32.9))
+        self.assertFalse(style.length_ok(30, 33.5))             # dài hơn 30 x 1,1
+        for sid, length in ((1, 50.0), (2, 40.0), (3, 40.0)):
+            style.preassign(self.con, sid, length=length)
+            self.con.execute("INSERT INTO videos (script_id, file, created_at) VALUES (?, ?, 'x')", (sid, f"f{sid}.mp4"))
+        style.preassign(self.con, 4, length=None)               # kịch bản viết trước thử nghiệm độ dài
+        self.con.execute("INSERT INTO videos (script_id, file, created_at) VALUES (4, 'f4.mp4', 'x')")
+        self.con.commit()
+        secs = {"f1.mp4": 38.7, "f2.mp4": 25.6, "f3.mp4": 32.4, "f4.mp4": 50.0}
+        done = style.recheck_length(self.con, duration=lambda f: secs[f])
+        self.assertEqual(done, [(1, 50.0, 38.7, True), (2, 40.0, 25.6, False), (3, 40.0, 32.4, True)])
+        self.assertIsNone(style.get(self.con, 2)["applied"]["length"])          # không tính cho mức 40
+        self.assertEqual(style.get(self.con, 3)["applied"]["length"], 40.0)
+        self.assertEqual(style.length_reality(self.con),
+                         {"50": {"n": 1, "counted": 1, "mean": 38.7}, "40": {"n": 2, "counted": 1, "mean": 29.0}})
+        cfg = {"style": {"test": ["length"]}}
+        self.assertIn("mức 40 giây → TB 29 giây (1/2 tính)", "\n".join(style.weekly_lines(self.con, cfg=cfg)))
+
 
 class TempoTest(unittest.TestCase):
     def test_style_tempo_applies_only_when_the_video_stays_long_enough(self):
