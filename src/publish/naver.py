@@ -60,10 +60,15 @@ def _tz(cfg: dict) -> timezone:
 
 def clip_text(video: dict) -> str:
     """Chữ mô tả 동영상 클립: tiêu đề + mô tả YouTube (bỏ link YouTube, #Shorts, dòng ghi công nhạc) + tối đa 5
-    hashtag + dòng AI_NOTE."""
+    hashtag + dòng AI_NOTE. Đường link (nguồn World Bank…) bỏ, giữ TÊN nguồn: app Clip hiện link thành chuỗi chữ dài
+    không bấm được (ảnh Du gửi 01/12/2026: "…view=map&year=2025") — link bài viết / tin có ô "콘텐츠 링크" riêng."""
     from .facebook import caption
     tags, lines = [], []
     for line in caption(video).splitlines():
+        if "://" in line:
+            line = re.sub(r"\s*[—–-]?\s*https?://\S+", "", line).rstrip(" —–-:")
+            if not line.strip():
+                continue
         s = line.strip()
         if s.startswith(MUSIC_LINE) or AI_LINE.search(s):
             continue
@@ -134,6 +139,10 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
     if not want_video and not post:
         return False
     sent = False
+    cat = str(ncfg.get("category") or "").strip()
+    # 카테고리 là ô BẮT BUỘC của màn hình đăng (ảnh Du gửi 01/12/2026); Naver không công bố danh sách -> Du chọn một lần,
+    # ghi vào publish.naver.category để bot nhắc đúng tên
+    cat_step = f"카테고리: {cat}" if cat else "chọn 카테고리 (bắt buộc)"
     if want_video:
         path = video_path(video["script_id"])
         note = "bản KHÔNG nhạc nền (muốn có nhạc: chọn nhạc trong trình biên tập Clip — Naver đã xử lý bản quyền)"
@@ -144,7 +153,7 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
         if path.exists():
             tg.send_document(path, caption=(f"📦 Naver Clip — 동영상 클립 cho video #{video['id']}: {note}.\n"
                                             "App Clip Creator: 만들기 → 동영상 → chọn file này → dán chữ ở tin dưới →"
-                                            " bật 'AI 활용' → 등록. Đăng xong bấm ✅ ở tin dưới."))
+                                            f" {cat_step} → bật 'AI 활용' → 올리기. Đăng xong bấm ✅ ở tin dưới."))
             tg.send_message(clip_text(video), buttons=[[("✅ Đã đăng video Naver", f"nv:{video['id']}")]])
             sent = True
         else:
@@ -152,7 +161,8 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
     if post:
         text, image = post
         tg.send_document(image, caption=(f"📦 Naver Clip — 게시물 클립 (bài ảnh) cho video #{video['id']}: 만들기 →"
-                                         " 게시물 → chọn ảnh này → dán chữ ở tin dưới → bật 'AI 활용' → 등록."))
+                                         f" 게시물 → chọn ảnh này → dán chữ ở tin dưới → {cat_step} → bật 'AI 활용' →"
+                                         " 올리기."))
         tg.send_message(text, buttons=[[("✅ Đã đăng bài Naver", f"np:{video['id']}")]])
         db.set_state(con, f"naver_sentpost_{video['id']}", _today(cfg, now))
         sent = True

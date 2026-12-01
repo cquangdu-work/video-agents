@@ -463,6 +463,7 @@ publish:
     videos_per_day: 1        # gói video mỗi ngày (kênh làm 2 Shorts/ngày; nhiệm vụ chỉ cần 10 video/tháng)
     mission: {clips: 10, posts: 15}   # nhiệm vụ cơ bản: 10 동영상 클립 HOẶC 15 게시물 클립 / tháng (đủ cả hai: bốc thăm thêm)
     remind_days: 5           # còn ≤ 5 ngày cuối tháng mà chưa đạt -> nhắc mỗi ngày
+    category: ""             # 카테고리 Du chọn trong app (ô bắt buộc; Naver không công bố danh sách) — ghi đúng tên hiện trong app
   tiktok:
     # BẬT 21/11/2026 (Du: "đổi luôn"): tài khoản TikTok của Du (đăng ký ở Hàn, Target user của app Sandbox) chuyển từ
     # kênh Việt sang kênh Hàn. Vẫn là hộp thư: bot đẩy bản nháp, Du mở app dán chú thích + bật "AI" rồi đăng.

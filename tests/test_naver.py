@@ -16,7 +16,7 @@ NAVER_CFG["daily"] = {"utc_offset_hours": 9}
 NAVER_CFG["publish"]["naver"] = {"enabled": True, "videos_per_day": 1, "mission": {"clips": 10, "posts": 15},
                                  "remind_days": 5}
 DESC = ("2024년 한국 출산율은 0.75명이에요.\n▶ 시리즈 「이번 달 통계」 #이번달통계\n"
-        "전체 보기: https://www.youtube.com/playlist?list=PL1\n출처: KOSIS\n배경음악: New Land — ALBIS (YouTube 오디오 보관함)\n"
+        "전체 보기: https://www.youtube.com/playlist?list=PL1\n출처: KOSIS — https://kosis.kr/statHtml/x?a=1&b=2\n배경음악: New Land — ALBIS (YouTube 오디오 보관함)\n"
         "#출산율 #한국 #Shorts #숫자세계 #통계 #인구 #저출산")
 NOW = datetime(2026, 12, 10, 3, tzinfo=timezone.utc)          # 12:00 giờ Hàn
 
@@ -58,6 +58,8 @@ class ClipTextTest(NaverCase):
         t = naver.clip_text(self.video())
         self.assertTrue(t.startswith("한국 출산율 0.75명, 215개국 중 214위"))
         self.assertNotIn("youtube.com", t)                   # link YouTube không hợp Naver
+        self.assertNotIn("://", t)                           # app Clip hiện link thành chuỗi chữ dài (ảnh Du gửi)
+        self.assertIn("\n출처: KOSIS\n", t)
         self.assertNotIn("#Shorts", t)
         self.assertNotIn("배경음악", t)                       # bản Naver không có nhạc nền
         self.assertIn("#출산율 #한국 #숫자세계 #통계 #인구", t)  # tối đa 5 hashtag
