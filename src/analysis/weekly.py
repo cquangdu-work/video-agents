@@ -448,7 +448,7 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
         except Exception as exc:
             log.warning("LLM rút bài học lỗi: %s", exc)
 
-    from .. import community, fb_insights, growth, ig_insights, learning, style, topics, yt_craft, yt_insights, yt_news
+    from .. import community, fb_insights, growth, ig_insights, learning, style, tk_insights, topics, yt_craft, yt_insights, yt_news
     from . import big_channels, rising
     style_notes, growth_lines, insight_lines, big_lines, fb_lines = [], [], [], [], []
     rising_lines, craft_lines, privacy_lines = [], [], []
@@ -504,6 +504,10 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
         except Exception as exc:
             log.warning("Agent Instagram lỗi: %s", exc)
         try:
+            fb_lines += tk_insights.update(con, cfg, now)      # AGENT TIKTOK (kênh Hàn khi có video.list, src/tk_insights.py)
+        except Exception as exc:
+            log.warning("Agent TikTok lỗi: %s", exc)
+        try:
             from ..publish import playlists        # video đăng tay / lỗi lúc đăng: bổ sung vào danh sách phát
             playlists.backfill(con, cfg, token)
         except Exception as exc:
@@ -544,7 +548,9 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
         big_lines = big_channels.report_lines(big_channels._data(), [], [])
         rising_lines = rising.report_lines(rising._data())
         craft_lines = yt_craft.report_lines(con, yt_craft._data())
-        fb_lines = fb_insights.report_lines(fb_insights._data().get("latest") or {})             + ig_insights.report_lines(ig_insights._data().get("latest") or {})
+        fb_lines = (fb_insights.report_lines(fb_insights._data().get("latest") or {})
+                    + ig_insights.report_lines(ig_insights._data().get("latest") or {})
+                    + tk_insights.report_lines(tk_insights._data().get("latest") or {}))
 
     report =format_report(rows, len(videos), source, weight_notes, insights)
     for part, what in ((lambda: growth_lines, "tăng trưởng"),

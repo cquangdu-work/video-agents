@@ -33,6 +33,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "output"
 AI_NOTE = ("※ AI 활용 안내: 출처(본문 표기)의 수치를 직접 대조해 차트·화면을 만들었고, 대본 작성과 내레이션 음성에"
            " AI를 활용했습니다.")
+AI_NOTE_HUMAN = ("※ AI 활용 안내: 출처(본문 표기)의 수치를 직접 대조해 차트·화면을 제작하고 직접 내레이션을 녹음했으며,"
+                 " 대본 초안 정리에만 AI를 보조로 활용했습니다.")
 MUSIC_LINE = ("배경음악:", "Nhạc nền:")        # mô tả YouTube ghi công nhạc — bản Naver không có nhạc nền
 AI_LINE = re.compile(r"AI 음성|giọng (đọc )?AI|AI voice", re.I)   # dòng nhãn AI sẵn có của mô tả: thay bằng AI_NOTE
 CLIP_TEXT_MAX = 1000
@@ -61,6 +63,22 @@ def _tz(cfg: dict) -> timezone:
     return timezone(timedelta(hours=float((cfg.get("daily") or {}).get("utc_offset_hours", 9))))
 
 
+def has_human_voice(script_id) -> bool:
+    """Video đã được Du tự thu giọng thật qua Telegram (assemble.dub_with_voice) -> ghi chú AI chỉ nêu phần nháp kịch bản."""
+    import json
+    if not script_id:
+        return False
+    try:
+        meta = json.loads((ROOT / "data" / "render" / f"audio_{script_id}" / "meta.json").read_text(encoding="utf-8"))
+        return bool(meta.get("human_voice"))
+    except (OSError, ValueError):
+        return False
+
+
+def ai_note_for(video: dict) -> str:
+    return AI_NOTE_HUMAN if has_human_voice((video or {}).get("script_id")) else AI_NOTE
+
+
 def clip_text(video: dict) -> str:
     """Chữ mô tả 동영상 클립: tiêu đề + mô tả YouTube (bỏ link YouTube, #Shorts, dòng ghi công nhạc) + tối đa 5
     hashtag + dòng AI_NOTE. Đường link (nguồn World Bank…) bỏ, giữ TÊN nguồn: app Clip hiện link thành chuỗi chữ dài
@@ -81,7 +99,8 @@ def clip_text(video: dict) -> str:
         lines.append(line)
     body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     tags = list(dict.fromkeys(tags))[:HASHTAGS_MAX]
-    tail = ("\n\n" + " ".join(tags) if tags else "") + "\n\n" + AI_NOTE
+    note = ai_note_for(video)
+    tail = ("\n\n" + " ".join(tags) if tags else "") + "\n\n" + note
     return body[:CLIP_TEXT_MAX - len(tail)].rstrip() + tail
 
 
@@ -95,7 +114,7 @@ def post_parts(video: dict, source_name: str = None):
         return None
     tags = re.findall(r"(?m)^\s*(#\S+(?:\s+#\S+)*)\s*$", text)
     body = with_source(strip_hashtags(text), source_name)
-    return body + ("\n\n" + tags[-1].strip() if tags else "") + "\n\n" + AI_NOTE, Path(image)
+    return body + ("\n\n" + tags[-1].strip() if tags else "") + "\n\n" + ai_note_for(video), Path(image)
 
 
 def _source_of(con, video: dict):
@@ -144,8 +163,9 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
     key = f"naver_pkg_{video['id']}"
     if db.get_state(con, key) and not force:
         return False
-    want_video = force or packages_today(con, cfg, now) < int(ncfg.get("videos_per_day", 1))
-    post = post_parts(video, _source_of(con, video))
+    (clips_done, posts_done), (need_c, need_p) = progress(con, cfg, now), mission(cfg)
+    want_video = force or (packages_today(con, cfg, now) < int(ncfg.get("videos_per_day", 1)) and clips_done < need_c)
+    post = post_parts(video, _source_of(con, video)) if (force or posts_done < need_p) else None
     if post:                         # soát lại bằng cổng bậc đơn vị (thêm 01/12/2026 — bài #19 đã duyệt mà sai 10 lần)
         from ..claims import scale_problems
         row = con.execute("SELECT i.title, i.summary FROM scripts s JOIN ideas i ON i.id = s.idea_id WHERE s.id = ?",

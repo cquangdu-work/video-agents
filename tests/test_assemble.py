@@ -377,6 +377,38 @@ class TrialRunTest(unittest.TestCase):
         self.assertEqual(release_props.read_text(encoding="utf-8"), '{"release": true}')
         self.assertTrue((root / "tmp" / "x.web.props.json").exists())
 
+    def test_dub_with_human_voice_and_telegram_voice_reply(self):
+        import json
+        import wave
+        import numpy as np
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "data" / "specs").mkdir(parents=True)
+        (root / "output").mkdir(parents=True)
+        (root / "data" / "specs" / "script_6.yaml").write_text(
+            "- {template: statement, seconds: 3, voice: 'Một câu nói rõ ràng.', params: {text: x}}\n",
+            encoding="utf-8")
+        isolate(self, root)
+
+        def fake_convert(src, dst):
+            with wave.open(str(dst), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+                w.writeframes(np.zeros(24000 * 2, dtype=np.int16).tobytes())
+
+        assembled = []
+        with mock.patch.object(assemble, "ROOT", root), \
+                mock.patch.object(assemble, "RENDER", root / "data" / "render"), \
+                mock.patch.object(assemble, "OUTPUT", root / "output"):
+            raw = root / "voice.ogg"; raw.write_bytes(b"ogg")
+            out = assemble.dub_with_voice(
+                6, raw, convert=fake_convert,
+                run_assemble=lambda sid: assembled.append(sid) or (root / "output" / f"final_{sid}.mp4").write_bytes(b"mp4"))
+            self.assertEqual(assembled, [6])
+            self.assertTrue(out.exists())
+            meta = json.loads((root / "data" / "render" / "audio_6" / "meta.json").read_text(encoding="utf-8"))
+            self.assertTrue(meta["human_voice"])
+            self.assertTrue((root / "data" / "render" / "audio_6" / "v_00.wav").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

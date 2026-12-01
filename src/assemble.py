@@ -544,5 +544,73 @@ def main():
     print(final)
 
 
+def dub_with_voice(script_id: int, raw_audio: Path, transcribe=None, convert=None, run_assemble=None) -> Path:
+    """Thay giọng TTS của kịch bản `script_id` bằng BẢN THU GIỌNG THẬT của Du (tin nhắn thoại Telegram):
+    1. Đổi file âm thanh về WAV PCM 16-bit 24 kHz mono;
+    2. Dóng mốc từng từ bằng Whisper và cắt theo câu bằng `batch.split_at_sentences` (cho phép đọc liền hơi `can_join`);
+    3. Đánh dấu `human_voice: true` trong `meta.json` (gói Naver Clip tự đổi ghi chú AI, không bị coi là "phần lớn do AI");
+    4. Gọi lại `assemble` để dựng lại video phát hành + bản không nhạc (0 lượt gọi TTS)."""
+    from .audio.batch import split_at_sentences
+    spec_path = ROOT / "data" / "specs" / f"script_{script_id}.yaml"
+    spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+    groups = voice_groups(spec)
+    todo = [g for g in groups if _voice(spec[g[0]])]
+    if not todo:
+        raise RuntimeError(f"Spec #{script_id} không có lời đọc để lồng tiếng")
+    texts = [_voice(spec[g[0]]) for g in todo]
+    audio_dir = RENDER / f"audio_{script_id}"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    human_wav = audio_dir / "human_raw.wav"
+    if convert:
+        convert(Path(raw_audio), human_wav)
+    else:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_audio), "-ar", "24000", "-ac", "1",
+                        "-c:a", "pcm_s16le", str(human_wav)], check=True)
+    wav_paths = [audio_dir / f"v_{g[0]:02d}.wav" for g in todo]
+    tmp_dir = audio_dir / "_dub_tmp"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    staged_paths = [tmp_dir / p.name for p in wav_paths]
+    joined = {}
+    if len(todo) == 1:
+        shutil.copy(human_wav, staged_paths[0])
+    else:
+        if transcribe is None:
+            from .audio.subtitles import transcribe_words as transcribe
+        words = transcribe(human_wav)
+        owner = split_at_sentences(human_wav, texts, words, staged_paths, can_join=[True] * (len(texts) - 1))
+        if any(o is None for o in owner):
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise RuntimeError("Chưa tách khớp đủ câu với kịch bản — hãy đọc đủ các câu rõ ràng rồi gửi lại")
+        for i, o in enumerate(owner):
+            if o != i:
+                joined[todo[i][0]] = todo[o][0]
+    # Đã cắt khớp thành công mới thay cache giọng cũ (tránh làm hỏng video đang có nếu bản thu bị cụt)
+    drop_stale_voice(audio_dir, texts)
+    for pat in ("v_*.wav", "fit_*.wav", "loop_*.wav", "full.wav", "words.json", "joined.json"):
+        for old in audio_dir.glob(pat):
+            old.unlink(missing_ok=True)
+    for staged in staged_paths:
+        if staged.exists():
+            shutil.move(str(staged), str(audio_dir / staged.name))
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    (audio_dir / "joined.json").write_text(json.dumps(joined), encoding="utf-8")
+    meta_path = audio_dir / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    meta["human_voice"] = True
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    if run_assemble:
+        run_assemble(script_id)
+    else:
+        old_argv = sys.argv[:]
+        try:
+            sys.argv = ["assemble", str(script_id)]
+            main()
+        finally:
+            sys.argv = old_argv
+    return OUTPUT / f"final_{script_id}.mp4"
+
+
 if __name__ == "__main__":
     main()

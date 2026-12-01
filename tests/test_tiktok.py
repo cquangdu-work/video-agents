@@ -215,6 +215,29 @@ class BotTest(DbCase):
         self.assertIn("Đã kết nối TikTok: thegioiquaconso", self.msgs()[-1])
         self.assertEqual(db.get_state(self.con, "tt_auth_state"), "")
 
+    def test_tiktok_stats_scope_and_weekly_tk_insights(self):
+        from src import tk_insights
+        review.handle_update(self.con, text("/tiktok stats"), self.cfg)
+        self.assertIn("video.list", self.msgs()[-1])
+        # Token chưa có video.list -> nhắc nhẹ trong báo cáo tuần, không sập
+        tiktok._save({"access_token": "AT", "refresh_token": "RT", "scope": "user.info.basic,video.upload",
+                      "expires_in": 7200, "refresh_expires_in": 86400})
+        with mock.patch.object(tiktok, "ready", return_value=True):
+            lines = tk_insights.update(self.con, self.cfg, datetime(2026, 12, 1, tzinfo=timezone.utc))
+        self.assertTrue(any("video.list" in l for l in lines))
+        # Khi có quyền video.list -> ghép bài theo tiêu đề, tính lượt xem 30 ngày & bài >= 60 giây
+        tiktok._save({"access_token": "AT", "refresh_token": "RT",
+                      "scope": "user.info.basic,video.upload,video.list",
+                      "expires_in": 7200, "refresh_expires_in": 86400})
+        now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        items = [{"id": "tk1", "title": "Tiêu đề\n#thegioiquaconso", "create_time": int(now.timestamp() - 5 * 86400),
+                  "duration": 62, "view_count": 4200, "like_count": 120, "comment_count": 8, "share_count": 15}]
+        with mock.patch.object(tiktok, "ready", return_value=True):
+            lines = tk_insights.update(self.con, self.cfg, now, fetch=lambda max_count=20: items)
+        joined = "\n".join(lines)
+        self.assertIn("4.200 / 100.000", joined)
+        self.assertIn("1/1 bài ≥ 60 giây", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

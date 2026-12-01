@@ -103,8 +103,10 @@ class DbCase(unittest.TestCase):
         from src.analysis import learned          # luật Du dạy (/hoc) ghi vào learned.yaml giả
         p = mock.patch.object(learned, "LEARNED_PATH", self.root / "learned.yaml")
         p.start(); self.addCleanup(p.stop)
-        from src.publish import facebook          # VM có token Trang thật: test không được đăng lên Facebook
+        from src.publish import facebook, tiktok  # VM có token thật: test không được đụng Facebook / TikTok
         p = mock.patch.object(facebook, "TOKEN_PATH", self.root / "no_fb_token.json")
+        p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(tiktok, "TOKEN_PATH", self.root / "no_tt_token.json")
         p.start(); self.addCleanup(p.stop)
         self.addCleanup(self.tmp.cleanup)
         env = mock.patch.dict(os.environ, {"TELEGRAM_CHAT_ID": OWNER, "TELEGRAM_BOT_TOKEN": "T0KEN"})

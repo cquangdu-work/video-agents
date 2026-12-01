@@ -188,3 +188,22 @@ class ProgressTest(NaverCase):
         for i in range(15):
             naver.mark(self.con, "post", 500 + i, NAVER_CFG, late)
         self.assertFalse(naver.remind(self.con, NAVER_CFG, datetime(2026, 12, 29, 3, tzinfo=timezone.utc)))  # đã đạt
+
+    def test_auto_package_pauses_once_monthly_mission_is_complete_and_human_voice_updates_ai_note(self):
+        self.add_post()
+        (self.root / "output" / "naver_6.mp4").write_bytes(b"voice")
+        for i in range(10):
+            naver.mark(self.con, "clip", 700 + i, NAVER_CFG, NOW)
+        for i in range(15):
+            naver.mark(self.con, "post", 800 + i, NAVER_CFG, NOW)
+        self.sent.clear()
+        # Đã đủ 10 clip + 15 bài trong tháng -> không tự đẩy thêm gói làm phiền Du mỗi ngày
+        self.assertFalse(naver.send_package(self.con, self.video(), NAVER_CFG, NOW))
+        self.assertEqual(self.sent, [])
+        # Nhưng Du gọi /naver <id> (force=True) thì vẫn gửi kèm dòng ghi chú giọng thật khi đã tự thu
+        meta_dir = self.root / "data" / "render" / "audio_6"
+        meta_dir.mkdir(parents=True, exist_ok=True)
+        (meta_dir / "meta.json").write_text('{"human_voice": true}', encoding="utf-8")
+        self.assertTrue(naver.send_package(self.con, self.video(), NAVER_CFG, NOW, force=True))
+        self.assertTrue(any(naver.AI_NOTE_HUMAN in t for t in self.texts()))
+        self.assertFalse(any(naver.AI_NOTE in t for t in self.texts()))

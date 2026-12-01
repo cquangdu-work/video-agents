@@ -1024,17 +1024,18 @@ def _finish_renewal(con, text: str) -> None:
                        " Muốn có: /capquyen lại và tích hết."))
 
 
-def _start_tiktok(con) -> None:
+def _start_tiktok(con, include_stats: bool = False) -> None:
     from .publish import tiktok
     try:
-        a = tiktok.start_auth()
+        a = tiktok.start_auth(include_stats=include_stats)
     except tiktok.TikTokAuthError as exc:
         tg.send_message(f"⚠️ Không tạo được link TikTok: {exc}")
         return
     db.set_state(con, "tt_auth_state", a["state"])
+    extra = " (gồm quyền đọc lượt xem video.list)" if include_stats else ""
     tg.send_message(
-        "🎵 Kết nối TikTok (≈1 phút):\n"
-        "1. Mở link dưới, đăng nhập đúng tài khoản TikTok của kênh, bấm cho phép (giữ cả 2 quyền).\n"
+        f"🎵 Kết nối TikTok{extra} (≈1 phút):\n"
+        "1. Mở link dưới, đăng nhập đúng tài khoản TikTok của kênh, bấm cho phép (giữ đủ các quyền).\n"
         "2. TikTok chuyển về trang của kênh — bấm “Sao chép” rồi dán vào đây.\n\n" + a["url"])
 
 
@@ -1252,8 +1253,57 @@ def _handle_craft(con, text: str, background: bool = True) -> bool:
     return True
 
 
+def _handle_voice_dub(con, msg: dict, background: bool = True) -> bool:
+    """Du trả lời tin duyệt video bằng TIN NHẮN THOẠI / FILE ÂM THANH -> lồng giọng thật của Du thay cho TTS
+    (giải quyết rủi ro "phần lớn do AI tạo" trên Naver Clip và cho phép thử giọng thật)."""
+    voice_obj = msg.get("voice") or msg.get("audio")
+    reply_mid = (msg.get("reply_to_message") or {}).get("message_id")
+    if not voice_obj or not reply_mid or not voice_obj.get("file_id"):
+        return False
+    row = con.execute("SELECT id, script_id, status, title, tg_message_id FROM videos WHERE tg_message_id=?",
+                      (reply_mid,)).fetchone()
+    if not row or not row["script_id"] or row["status"] != "pending_review":
+        return False
+    vid, sid, title, old_mid = row["id"], row["script_id"], row["title"] or "", row["tg_message_id"]
+    tg.send_message(f"🎙 Đã nhận bản thu giọng thật cho video #{vid} — đang dóng phụ đề và dựng lại...",
+                    reply_to=old_mid)
+
+    def work():
+        from . import assemble
+        raw_path = ROOT / "data" / "render" / f"audio_{sid}" / "telegram_voice.ogg"
+        try:
+            tg.download_file(voice_obj["file_id"], raw_path)
+            out_mp4 = assemble.dub_with_voice(sid, raw_path)
+        except Exception as exc:
+            log.warning("Lồng giọng thật cho video #%s lỗi: %s", vid, exc)
+            tg.send_message(f"⚠️ Chưa dựng lại được bằng giọng thu ({exc}) — bản giọng AI cũ vẫn giữ nguyên.")
+            return
+        c2 = db.connect()
+        try:
+            new_mid = tg.send_video(
+                out_mp4,
+                caption=f"🎙 Video #{vid} (đã lồng GIỌNG THẬT của Du):\n{title}",
+                buttons=[[("✅ Duyệt đăng", f"ok:{vid}"), ("❌ Loại", f"no:{vid}")]],
+            )
+            if new_mid:
+                db.update_video(c2, vid, tg_message_id=new_mid)
+                if old_mid:
+                    tg.clear_buttons(old_mid)
+        finally:
+            c2.close()
+
+    if background:
+        import threading
+        threading.Thread(target=work, daemon=True).start()
+    else:
+        work()
+    return True
+
+
 def _handle_message(con, msg: dict) -> None:
     if not _from_owner(msg.get("chat"), msg.get("from")):
+        return
+    if _handle_voice_dub(con, msg):
         return
     text = (msg.get("text") or "").strip()
     if not text:
@@ -1267,9 +1317,11 @@ def _handle_message(con, msg: dict) -> None:
     if _fold(text).split()[0] == "/naver":            # tiến độ Naver Clip tháng này / gửi lại gói của một video
         _handle_naver(con, text)
         return
-    if text.lower() in ("/tiktok", "tiktok"):
-        _start_tiktok(con)
-        return
+    if _fold(text).split()[0] in ("/tiktok", "tiktok") and len(text.split()) <= 2:
+        arg = _fold(text).split()[1] if len(text.split()) == 2 else ""
+        if arg in ("", "stats", "daydu"):
+            _start_tiktok(con, include_stats=arg in ("stats", "daydu"))
+            return
     if "tiktok-callback" in text:
         _finish_tiktok(con, text)
         return

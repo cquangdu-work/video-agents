@@ -36,6 +36,7 @@ TOKEN_PATH = ROOT / ".secrets" / "tiktok_token.json"
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
 API = "https://open.tiktokapis.com/v2"
 SCOPES = "user.info.basic,video.upload"
+STATS_SCOPE = "video.list"
 DEFAULT_REDIRECT = "https://cquangdu-work.github.io/thegioiquaconso/tiktok-callback.html"
 
 # Media Transfer Guide: file < 5 MB gửi nguyên; khúc thường 5-64 MB, khúc cuối tới 128 MB;
@@ -61,13 +62,27 @@ def _client() -> tuple:
 
 
 # ------------------------------------------------------------------ cấp quyền
-def start_auth(redirect: str = DEFAULT_REDIRECT) -> dict:
-    """-> {"url", "state"}; bên gọi giữ state để đối chiếu khi Du dán địa chỉ về."""
+def start_auth(redirect: str = DEFAULT_REDIRECT, include_stats: bool = False) -> dict:
+    """-> {"url", "state"}; bên gọi giữ state để đối chiếu khi Du dán địa chỉ về.
+    `include_stats=True`: xin thêm `video.list` (Display API) để Chủ nhật agent đọc lượt xem TikTok."""
     state = secrets.token_urlsafe(16)
+    scopes = f"{SCOPES},{STATS_SCOPE}" if include_stats else SCOPES
     url = AUTH_URL + "?" + urllib.parse.urlencode({
-        "client_key": _client()[0], "response_type": "code", "scope": SCOPES,
+        "client_key": _client()[0], "response_type": "code", "scope": scopes,
         "redirect_uri": redirect, "state": state, "disable_auto_auth": 1})
     return {"url": url, "state": state}
+
+
+def ready() -> bool:
+    return TOKEN_PATH.is_file() and bool(os.getenv("TIKTOK_CLIENT_KEY"))
+
+
+def has_scope(scope: str) -> bool:
+    try:
+        tok = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
+        return scope in {s.strip() for s in str(tok.get("scope") or "").split(",") if s.strip()}
+    except (OSError, ValueError):
+        return False
 
 
 def _save(body: dict, now: datetime = None) -> dict:
@@ -197,6 +212,14 @@ def publish_status(publish_id: str) -> dict:
 def whoami() -> dict:
     """Tài khoản TikTok mà token đang trỏ vào (quyền user.info.basic)."""
     return _api("GET", "/user/info/", access_token(), params={"fields": "open_id,display_name"}).get("user", {})
+
+
+def list_videos(max_count: int = 20) -> list:
+    """Danh sách video công khai gần đây của tài khoản (Display API `video.list`)."""
+    fields = "id,title,create_time,duration,view_count,like_count,comment_count,share_count"
+    data = _api("POST", "/video/list/", access_token(), params={"fields": fields},
+                json={"max_count": max(1, min(int(max_count), 20))})
+    return data.get("videos") or []
 
 
 def main():

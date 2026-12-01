@@ -142,6 +142,28 @@ def send_document(path: Path, caption: str = "", buttons: list = None):
     return _send_file("sendDocument", "document", path, caption, buttons)
 
 
+def download_file(file_id: str, dest: Path) -> Path:
+    """Tải một file từ Telegram về đĩa (vd tin nhắn thoại Du tự thu để lồng tiếng thật cho video).
+    Không in URL chứa token vào log nếu lỗi."""
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token:
+        raise RuntimeError("Thiếu TELEGRAM_BOT_TOKEN")
+    info = _call("getFile", file_id=file_id)
+    file_path = (info or {}).get("file_path")
+    if not file_path:
+        raise RuntimeError("Telegram không trả đường dẫn file")
+    url = f"https://api.telegram.org/file/bot{token}/{file_path}"
+    try:
+        r = requests.get(url, timeout=120)
+        r.raise_for_status()
+    except Exception as exc:
+        raise RuntimeError(f"Tải file Telegram lỗi ({type(exc).__name__})") from None
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(r.content)
+    return dest
+
+
 def get_updates(offset: int = 0, timeout: int = 50):
     """Lấy sự kiện mới (nút bấm, tin nhắn). None = lỗi mạng, [] = không có gì mới."""
     # timeout = số giây Telegram giữ kết nối chờ sự kiện; HTTP phải chờ lâu hơn thế
