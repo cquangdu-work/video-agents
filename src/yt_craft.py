@@ -12,6 +12,17 @@ CODE tổng hợp thành "bảng đồng thuận" trước khi bất cứ điề
 3. DỮ LIỆU — kênh nào đang lên, video nào đang chạy và vì sao: src/analysis/rising.py (số đo của nó hiện cạnh
    các điều trong bảng).
 
+NỀN TẢNG KHÁC (01/12/2026, Du xin "tăng thêm nguồn học làm kênh ở các trang mạng xã hội khác"): kênh cũng đăng lên
+Facebook (Reels + bài ảnh), Instagram (Reels + bài ảnh) và TikTok (kênh Hàn) -> `yt_craft.platforms` thêm nguồn cho
+từng nền tảng, cùng ba lớp: trang chính thức (Meta Transparency Center — thẻ hệ thống AI xếp hạng Reels, Facebook /
+Instagram for Creators, TikTok Support, tiêu chuẩn For You; nhiều trang chỉ hiện chữ sau khi chạy JavaScript ->
+`render: js` đọc bằng Chromium không giao diện), bài viết ngành (Social Media Today, Buffer, Hootsuite...: nền tảng
+đoán theo tiêu đề), video kinh nghiệm (tìm trên YouTube theo từ khoá của từng nền tảng). Mỗi bài học mang `platform`;
+điều cần kiểm cũng ghi nền tảng (`CLAIMS[...]["platforms"]`): điều chung của video ngắn (giây đầu, vòng lặp...) được
+nguồn của MỌI nền tảng góp phiếu — vì cùng một video đăng mọi nơi; điều riêng (Facebook hạ Trang đăng lại, TikTok chỉ
+trả tiền video > 1 phút...) chỉ nguồn của nền tảng đó góp. Lời dặn riêng nền tảng: bài viết Facebook / Instagram
+(`post_block`, src/fb_post.py) hoặc báo cáo cho Du (chiến lược — TikTok Du tự đăng).
+
 Model chỉ TRÍCH theo khuôn cố định: mỗi bài học có chủ đề trong danh mục, câu NGUYÊN VĂN làm căn cứ (bài viết: code
 tìm lại câu đó trong bài — không thấy thì bài học không được tính), loại bằng chứng (chính thức / số liệu / kinh
 nghiệm / ý kiến), và nó ỦNG HỘ / NÓI NGƯỢC điều nào trong danh sách ĐIỀU CẦN KIỂM (`CLAIMS`). Code đếm theo NGUỒN ĐỘC
@@ -42,11 +53,30 @@ from .analysis import learned as store
 
 log = logging.getLogger("yt_craft")
 
+PLATFORMS = {"youtube": "YouTube", "facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok"}
+ALL = tuple(PLATFORMS)                  # điều chung của video ngắn: nguồn của mọi nền tảng cùng góp
+OWNER = {"youtube": "YouTube", "facebook": "Meta (Facebook)", "instagram": "Meta (Instagram)", "tiktok": "TikTok"}
+# nguồn chung (bài viết ngành, kênh dạy làm mạng xã hội) nói về nền tảng nào: đoán theo tiêu đề
+PLATFORM_WORDS = {"facebook": re.compile(r"facebook|\bfb\b|페이스북|페북", re.I),
+                  "instagram": re.compile(r"instagram|\binsta\b|\big\b|mosseri|\breels?\b|인스타|릴스", re.I),
+                  "tiktok": re.compile(r"tik ?tok|틱톡|\bfyp\b|for you (page|feed)", re.I)}
+PLATFORM_CRAFT = re.compile(r"algorithm|\breach\b|recommend|ranking|distribut|creator|monetiz|original|\bviews?\b|"
+                            r"engag|\bgrow|follower|\bhooks?\b|caption|hashtag|insight|analytic|eligib|reward|trial|"
+                            r"retention|watch time|\btips?\b|strateg|\bai\b|label|for you|\bfyp\b|\bsearch|\bseo\b|"
+                            r"best time|viral|"
+                            r"알고리즘|조회수|팔로워|수익|노출|떡상|성장|"
+                            r"thuật toán|lượt xem|tiếp cận|tương tác|kiếm tiền|người theo dõi|phát triển", re.I)
+# kênh không chạy quảng cáo, không bán hàng, không dùng các mạng xã hội khác
+PLATFORM_SKIP = re.compile(r"\bads?\b|advertis|\bpaid\b|\bboost|shopp|affiliate|commerce|\bb2b\b|linkedin|pinterest|"
+                           r"\bthreads\b|snapchat|\bsnap\b|whatsapp|messenger|bluesky|\bx\b|twitter|smart glasses|"
+                           r"ray-ban|earnings|lawsuit|\bban\b|\bbans\b|influencer marketing|small business|"
+                           r"quảng cáo|bán hàng|광고|쇼핑|공구", re.I)
+
 TOPICS = {"mo_dau": "câu / hình mở đầu, vài giây đầu",
           "giu_chan": "giữ chân: nhịp, độ dài, câu thừa, cách kết",
           "tieu_de": "tiêu đề, hình thu nhỏ, mô tả, hashtag",
           "chu_de": "chọn chủ đề, ý tưởng, ngách",
-          "phan_phoi": "YouTube đề xuất / phân phối video thế nào, Analytics",
+          "phan_phoi": "nền tảng đề xuất / phân phối video thế nào, số đo",
           "nhip_dang": "giờ đăng, tần suất, đều đặn",
           "nguoi_xem": "người đăng ký, bình luận, cộng đồng",
           "kiem_tien": "điều kiện và chính sách kiếm tiền",
@@ -66,30 +96,33 @@ STATUS = {"dong_thuan": "đồng thuận", "tranh_cai": "tranh cãi", "nguoc": "
 
 # ĐIỀU CẦN KIỂM — giả thuyết về cách làm YouTube mà kênh này dùng được. `stages`: ai đọc lời dặn khi điều đó đồng thuận
 # (writer = Biên kịch, producer = Sản xuất, metadata = Đăng bài, strategy = chỉ báo Du). `own`: số đo của kênh mình đặt
-# cạnh (own_evidence). `market`: số đo thị trường của agent Kênh đang lên (rising.market_facts). Thêm / sửa một điều ở
-# đây: lượt Chủ nhật sau tự gắn lại MỌI bài học đã có vào danh sách mới (claims_signature -> map_lessons), không phải
-# đọc lại nguồn.
+# cạnh (own_evidence). `market`: số đo thị trường của agent Kênh đang lên (rising.market_facts). `platforms`: nguồn của
+# nền tảng nào được góp phiếu (không ghi = chỉ YouTube; ALL = điều chung của video ngắn). Stage "post" = bài viết ảnh
+# Facebook / Instagram (src/fb_post.py). Thêm / sửa một điều ở đây: lượt Chủ nhật sau tự gắn lại MỌI bài học đã có vào
+# danh sách mới (claims_signature -> map_lessons), không phải đọc lại nguồn.
 CLAIMS = {
-    "giay_dau": {"topic": "mo_dau", "shorts": True, "stages": ("writer", "producer"), "own": "engaged",
-                 "text": "Với Shorts, 1-2 giây đầu quyết định người xem ở lại hay lướt qua.",
+    "giay_dau": {"topic": "mo_dau", "shorts": True, "stages": ("writer", "producer"), "own": "engaged", "platforms": ALL,
+                 "text": "Với video ngắn (Shorts / Reels / TikTok), 1-2 giây đầu quyết định người xem ở lại hay lướt qua.",
                  "advice": {"writer": "Câu đầu tiên phải tự gây tò mò bằng chính con số / sự đối lập — không chào,"
                                       " không dẫn dắt, không định nghĩa.",
                             "producer": "Khung hình đầu tiên đã phải có hình số liệu rõ ràng — không mở bằng màn hình"
                                         " trống hay chữ dẫn."}},
-    "vong_lap": {"topic": "giu_chan", "shorts": True, "stages": ("writer",),
-                 "text": "Câu kết nối liền về câu mở đầu (vòng lặp) làm người xem xem lại, tăng thời lượng xem của Shorts.",
+    "vong_lap": {"topic": "giu_chan", "shorts": True, "stages": ("writer",), "platforms": ALL,
+                 "text": "Câu kết nối liền về câu mở đầu (vòng lặp) làm người xem xem lại, tăng thời lượng xem của video"
+                         " ngắn.",
                  "advice": {"writer": "Câu kết nối liền mạch về câu mở đầu để video phát lại tự nhiên."}},
-    "khong_cau_thua": {"topic": "giu_chan", "shorts": False, "stages": ("writer",),
+    "khong_cau_thua": {"topic": "giu_chan", "shorts": False, "stages": ("writer",), "platforms": ALL,
                        "text": "Video giữ chân tốt khi không có câu thừa: cắt phần dẫn dắt, câu nào cũng thêm thông tin.",
                        "advice": {"writer": "Câu nào bỏ đi mà video không mất gì thì bỏ; mỗi câu thêm thông tin hoặc"
                                             " nói con số đó nghĩa là gì."}},
     "ngan_hon": {"topic": "giu_chan", "shorts": True, "stages": ("strategy",), "own": "length", "market": "hit_seconds",
                  "text": "Shorts ngắn hơn (khoảng dưới 30 giây) thường được xem hết nhiều hơn và được đẩy mạnh hơn."},
     "doi_hinh": {"topic": "giu_chan", "shorts": True, "stages": ("producer",), "own": "pace", "market": "hit_shot",
+                 "platforms": ALL,
                  "text": "Hình thay đổi đều đặn (vài giây một lần) giữ mắt người xem trên video ngắn.",
                  "advice": {"producer": "Cứ 2-3 giây phải có thay đổi trên hình (số mới hiện, thanh mọc, cảnh mới) —"
                                         " không để một hình đứng yên lâu."}},
-    "tat_tieng": {"topic": "giu_chan", "shorts": True, "stages": ("producer",),
+    "tat_tieng": {"topic": "giu_chan", "shorts": True, "stages": ("producer",), "platforms": ALL,
                   "text": "Nhiều người xem video ngắn khi tắt tiếng: chữ / số trên hình phải tự kể được câu chuyện.",
                   "advice": {"producer": "Con số chính của mỗi cảnh phải đọc được trên hình mà không cần nghe."}},
     "tieu_de_shorts": {"topic": "tieu_de", "shorts": True, "stages": ("metadata",), "own": "search",
@@ -103,17 +136,18 @@ CLAIMS = {
     "thu_nhom_nho": {"topic": "phan_phoi", "shorts": True, "stages": ("strategy",), "own": "plateau",
                      "text": "YouTube thử mỗi Shorts với một nhóm người xem nhỏ trước; họ xem / không lướt qua thì mới"
                              " mở rộng — nhiều video dừng ở cùng một mức lượt xem."},
-    "nguoi_xem_quyet": {"topic": "phan_phoi", "shorts": False, "stages": ("strategy",),
+    "nguoi_xem_quyet": {"topic": "phan_phoi", "shorts": False, "stages": ("strategy",), "platforms": ALL,
                         "text": "Hệ thống đề xuất đi theo phản hồi của người xem (xem bao lâu, có lướt qua không, có hài"
                                 " lòng không), không theo mẹo kỹ thuật."},
     "gio_dang": {"topic": "nhip_dang", "shorts": True, "stages": ("strategy",), "own": "lifecycle",
                  "text": "Với Shorts, giờ đăng ít quan trọng vì video được thử dần với người xem trong nhiều ngày."},
     "deu_dan": {"topic": "nhip_dang", "shorts": False, "stages": ("strategy",), "market": "rising_per_week",
+                "platforms": ALL,
                 "text": "Đăng đều đặn quan trọng hơn đăng thật nhiều; đăng dày mà chất lượng giảm thì mỗi video bị"
                         " đẩy ít đi."},
-    "mot_ngach": {"topic": "chu_de", "shorts": False, "stages": ("strategy",),
-                  "text": "Kênh giữ một chủ đề và định dạng nhất quán thì YouTube tìm đúng người xem nhanh hơn."},
-    "dung_luc": {"topic": "chu_de", "shorts": False, "stages": ("strategy",),
+    "mot_ngach": {"topic": "chu_de", "shorts": False, "stages": ("strategy",), "platforms": ALL,
+                  "text": "Kênh giữ một chủ đề và định dạng nhất quán thì nền tảng tìm đúng người xem nhanh hơn."},
+    "dung_luc": {"topic": "chu_de", "shorts": False, "stages": ("strategy",), "platforms": ALL,
                  "text": "Chủ đề đúng lúc (tin mới, số vừa công bố, chuyện đang được bàn) dễ có lượt xem đột biến hơn."},
     "shorts_sang_dai": {"topic": "video_dai", "shorts": False, "stages": ("strategy",), "own": "longform",
                         "text": "Người xem Shorts ít chuyển sang video dài của cùng kênh; video dài cần ý tưởng, tiêu đề"
@@ -123,12 +157,55 @@ CLAIMS = {
                                " (nội dung không nguyên bản / lặp lại).",
                        "advice": {"writer": "Mỗi video phải có phát hiện riêng và cách kể riêng — đừng dùng lại khung"
                                             " câu của video trước."}},
-    "nhan_ai": {"topic": "chinh_sach", "shorts": False, "stages": ("strategy",),
+    "nhan_ai": {"topic": "chinh_sach", "shorts": False, "stages": ("strategy",), "platforms": ALL,
                 "text": "Nội dung tạo / chỉnh bằng AI trông như thật phải được gắn nhãn nội dung đã chỉnh sửa hoặc"
                         " tổng hợp."},
-    "binh_luan": {"topic": "nguoi_xem", "shorts": False, "stages": ("strategy",),
+    "binh_luan": {"topic": "nguoi_xem", "shorts": False, "stages": ("strategy",), "platforms": ALL,
                   "text": "Trả lời bình luận và tương tác sớm với người xem giúp kênh lớn nhanh hơn."},
+    # ---- riêng Facebook / Instagram / TikTok (01/12/2026)
+    "fb_nguyen_ban": {"topic": "chinh_sach", "shorts": False, "stages": ("strategy",), "platforms": ("facebook",),
+                      "text": "Facebook hạ phân phối và có thể ngừng kiếm tiền với Trang chủ yếu đăng lại nội dung của"
+                              " người khác; nội dung gốc hoặc có thêm giá trị riêng được ưu tiên."},
+    "fb_deu_reels": {"topic": "nhip_dang", "shorts": True, "stages": ("strategy",), "own": "fb_cadence",
+                     "platforms": ("facebook",),
+                     "text": "Chương trình kiếm tiền / tăng trưởng của Facebook xét Reels đăng đều trên nhiều ngày khác"
+                             " nhau trong tháng."},
+    "cau_tuong_tac": {"topic": "nguoi_xem", "shorts": False, "stages": ("post",), "platforms": ("facebook", "instagram"),
+                      "text": "Câu xin tương tác (\"like nếu…\", \"chia sẻ nếu…\", \"bình luận CÓ\") bị Facebook /"
+                              " Instagram hạ phân phối.",
+                      "advice": {"post": "Không xin like / chia sẻ / bình luận theo kiểu câu tương tác; kết bằng một"
+                                         " câu hỏi thật về con số."}},
+    "chu_thich_dau": {"topic": "tieu_de", "shorts": False, "stages": ("post",), "platforms": ("facebook", "instagram"),
+                      "text": "Câu đầu của chú thích (phần hiện trước \"xem thêm\") quyết định người ta có đọc / xem"
+                              " tiếp hay không.",
+                      "advice": {"post": "Câu đầu tiên (khoảng 125 ký tự) phải tự đứng được: con số bất ngờ nhất và"
+                                         " đang đo cái gì."}},
+    "logo_nen_tang": {"topic": "phan_phoi", "shorts": True, "stages": ("strategy",),
+                      "platforms": ("facebook", "instagram"),
+                      "text": "Reels mang logo / watermark của nền tảng khác (như TikTok) bị giảm phân phối."},
+    "ig_nguyen_ban": {"topic": "chinh_sach", "shorts": False, "stages": ("strategy",), "platforms": ("instagram",),
+                      "text": "Instagram chỉ đề xuất tài khoản cho người chưa theo dõi khi phần lớn bài gần đây là nội"
+                              " dung gốc; tài khoản chủ yếu đăng lại nội dung người khác mất đề xuất."},
+    "ig_gui": {"topic": "phan_phoi", "shorts": True, "stages": ("strategy",), "platforms": ("instagram",),
+               "text": "Với Reels trên Instagram, lượt gửi cho bạn bè (chia sẻ qua tin nhắn) là tín hiệu mạnh để tiếp"
+                       " cận người chưa theo dõi."},
+    "ig_trial": {"topic": "phan_phoi", "shorts": True, "stages": ("strategy",), "platforms": ("instagram",),
+                 "text": "Trial Reels (Reel thử, chỉ hiện cho người chưa theo dõi) giúp thử cách làm mới mà không làm"
+                         " phiền người đang theo dõi."},
+    "tt_mot_phut": {"topic": "kiem_tien", "shorts": False, "stages": ("strategy",), "own": "tt_length",
+                    "platforms": ("tiktok",),
+                    "text": "Creator Rewards của TikTok chỉ trả tiền cho video dài hơn 1 phút."},
+    "tt_fyf": {"topic": "chinh_sach", "shorts": True, "stages": ("strategy",), "platforms": ("tiktok",),
+               "text": "TikTok chỉ đưa lên For You video đạt tiêu chuẩn FYF; nội dung không nguyên bản, chất lượng thấp"
+                       " hoặc AI không gắn nhãn bị loại khỏi For You."},
+    "tt_tim_kiem": {"topic": "tieu_de", "shorts": True, "stages": ("strategy",), "platforms": ("tiktok",),
+                    "text": "Người dùng TikTok tìm kiếm nhiều; từ khoá trong chú thích, chữ trên hình và lời nói giúp"
+                            " video được tìm thấy lâu dài."},
 }
+
+
+def claim_platforms(c: dict) -> tuple:
+    return tuple(c.get("platforms") or ("youtube",))
 # Tiêu đề / mô tả đáng xem (code lọc trước, model lọc tiếp khi trích bài học)
 # Chỉ xét TIÊU ĐỀ (chạy thật 29/11: xét cả mô tả thì "Đăng ký kênh" ở cuối mô tả cho lọt video toán học — tìm "thuật
 # toán youtube shorts" ra "7 Cấp Độ Toán Học"; "thuật toán" một mình cũng là chuyện toán nên không dùng làm dấu hiệu).
@@ -151,6 +228,30 @@ def _cfg(cfg: dict) -> dict:
     return {"official_pages": [], "official_channels": [], "practice_channels": [], "practice_feeds": [],
             "practice_queries": [], "watch_per_week": 5, "read_per_week": 4, "search_days": 28,
             "max_age_months": 18, **((cfg or {}).get("yt_craft") or {})}
+
+
+def platforms_cfg(cfg: dict) -> dict:
+    """`yt_craft.platforms`: nguồn học của các nền tảng khác kênh cũng đăng. `enabled` = nền tảng kênh dùng (kênh Việt:
+    facebook; kênh Hàn: facebook, instagram, tiktok); trang chính thức chia theo nền tảng; kênh / bài viết dùng chung
+    (nền tảng đoán theo tiêu đề, hoặc ghi `platform:`); mỗi nền tảng `watch_per_week` video + `read_per_week` bài."""
+    raw = ((cfg or {}).get("yt_craft") or {}).get("platforms") or {}
+    out = {"enabled": [], "official_pages": {}, "official_channels": [], "practice_channels": [],
+           "practice_feeds": [], "practice_queries": [], "watch_per_week": 2, "read_per_week": 2, "search_days": 28,
+           "max_age_months": 12, **raw}
+    out["enabled"] = [p for p in out.get("enabled") or [] if p in PLATFORMS and p != "youtube"]
+    if raw.get("enabled") is False:
+        out["enabled"] = []
+    return out
+
+
+def guess_platform(text: str, default: str = "youtube") -> str:
+    """Link / bài Du gửi nói về nền tảng nào (nhắc YouTube thì là YouTube)."""
+    if re.search(r"youtube|youtu\.be|\bshorts\b|유튜브|쇼츠", str(text or ""), re.I):
+        return "youtube"
+    for p, rx in PLATFORM_WORDS.items():
+        if rx.search(str(text or "")):
+            return p
+    return default
 
 
 def _now() -> str:
@@ -178,10 +279,12 @@ def profile() -> str:
     return lang.pick(
         vi="kênh YouTube Shorts tiếng Việt giải thích SỐ LIỆU (so sánh các nước, Việt Nam đứng thứ mấy) bằng biểu đồ /"
            " bản đồ động dựng bằng code, giọng đọc AI, mỗi ngày 1 video 30-60 giây, kèm video dài tổng hợp hằng tuần;"
-           " kênh còn rất nhỏ, chưa bật kiếm tiền; 98% lượt xem đến từ luồng Shorts",
+           " kênh còn rất nhỏ, chưa bật kiếm tiền; 98% lượt xem đến từ luồng Shorts. Cùng video đăng thành Reels trên"
+           " Trang Facebook, kèm một bài ảnh + chữ mỗi ngày",
         ko="kênh YouTube Shorts tiếng HÀN giải thích SỐ LIỆU (Hàn Quốc so với Nhật Bản / OECD, bản đồ 17 tỉnh) bằng biểu"
            " đồ / bản đồ động dựng bằng code, giọng đọc AI, mỗi ngày 2 video 30-60 giây, kèm video dài hằng tuần; kênh"
-           " còn rất nhỏ, chưa bật kiếm tiền; 97% lượt xem đến từ luồng Shorts")
+           " còn rất nhỏ, chưa bật kiếm tiền; 97% lượt xem đến từ luồng Shorts. Cùng video đăng thành Reels trên"
+           " Facebook + Instagram (kèm bài ảnh 4:5 mỗi ngày) và lên TikTok (chủ kênh tự đăng từ bản nháp)")
 
 
 # ------------------------------------------------------------------ đọc nguồn
@@ -191,6 +294,34 @@ def _get(url: str) -> bytes:
                                                "Accept-Language": "en-US,en;q=0.8"})
     r.raise_for_status()
     return r.content
+
+
+def _browser() -> str:
+    import shutil
+    for cand in (os.getenv("CHROME_BIN"), "/snap/bin/chromium", "chromium", "chromium-browser", "google-chrome"):
+        path = cand and (shutil.which(cand) or (cand if os.path.isfile(cand) else None))
+        if path:
+            return path
+    raise RuntimeError("máy không có Chromium để đọc trang chạy JavaScript")
+
+
+def _render(url: str) -> bytes:
+    """Trang chỉ hiện chữ sau khi chạy JavaScript (TikTok Support, Meta Transparency Center, Instagram / Facebook for
+    Creators — tải thường chỉ được khung trống, đo 01/12/2026): Chromium không giao diện dựng trang rồi in ra HTML.
+    Đo trên VM: 3-8 giây một trang, hai lần đọc liền nhau ra cùng một bản chữ (không báo nhầm "trang đổi").
+    Chromium của Remotion (headless_shell) treo với các trang này -> dùng bản Chromium của hệ thống."""
+    import subprocess
+    out = subprocess.run([_browser(), "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=10000",
+                          "--dump-dom", url], capture_output=True, timeout=180).stdout
+    if not out:
+        raise RuntimeError("Chromium không trả về trang")
+    return out
+
+
+def _fetch(page: dict, get=None) -> bytes:
+    if get:
+        return get(page["url"])
+    return (_render if page.get("render") == "js" else _get)(page["url"])
 
 
 def page_text(html: bytes) -> tuple:
@@ -246,8 +377,12 @@ def feed_articles(feed: dict, get=None) -> list:
 
 
 def relevant(item: dict) -> bool:
+    """Tiêu đề đáng xem. Nguồn của nền tảng khác: phải nói về cách làm (thuật toán, tiếp cận, người theo dõi, kiếm
+    tiền...) và không về quảng cáo trả tiền / bán hàng / mạng xã hội kênh không dùng."""
     title = item.get("title", "")
-    return bool(RELEVANT.search(title)) and not SKIP.search(title)
+    if (item.get("platform") or "youtube") == "youtube":
+        return bool(RELEVANT.search(title)) and not SKIP.search(title)
+    return bool(PLATFORM_CRAFT.search(title)) and not SKIP.search(title) and not PLATFORM_SKIP.search(title)
 
 
 def fresh_enough(item: dict, months: int, now: datetime) -> bool:
@@ -270,6 +405,7 @@ def search_practice(c: dict, now: datetime, get_json=None) -> list:
     after = (now - timedelta(days=365)).isoformat(timespec="seconds").replace("+00:00", "Z")
     out = []
     for q in queries:
+        plat = q.get("platform") or "youtube"
         yt_quota.spend("search", now=now)
         # xếp theo ĐỘ LIÊN QUAN, không theo lượt xem (29/11: xếp theo lượt xem ra phóng sự "Làng Youtube triệu đô" của
         # VTC News và video kiếm tiền Facebook — nhiều lượt xem nhưng không dạy gì về cách làm)
@@ -287,14 +423,15 @@ def search_practice(c: dict, now: datetime, get_json=None) -> list:
             vid = (it.get("id") or {}).get("videoId")
             sn = it.get("snippet") or {}
             title = _unescape(sn.get("title", ""))
-            if SKIP_EXTRA.search(title) and not re.search(r"youtube|유튜브|shorts|쇼츠", title, re.I):
+            if plat == "youtube" and SKIP_EXTRA.search(title) and not re.search(r"youtube|유튜브|shorts|쇼츠", title,
+                                                                                 re.I):
                 continue
             if vid and not NEWS_CHANNEL.search(_unescape(sn.get("channelTitle", ""))):
                 out.append({"id": f"yt:{vid}", "video_id": vid, "layer": "thuc_chien", "kind": "video",
                             "source": _unescape(sn.get("channelTitle", "?")), "title": _unescape(sn.get("title", "")),
                             "link": f"https://www.youtube.com/watch?v={vid}", "published": sn.get("publishedAt", ""),
-                            "views": 1000 - rank, "local": True,     # thứ tự kết quả tìm kiếm
-                            "summary": _unescape(sn.get("description", ""))[:300]})
+                            "views": 1000 - rank, "local": q.get("lang", "vi") != "en",   # thứ tự kết quả tìm kiếm
+                            "platform": plat, "summary": _unescape(sn.get("description", ""))[:300]})
     return out
 
 
@@ -311,28 +448,35 @@ def link_item(link: str) -> dict:
         vid = m.group(1)
         return {"id": f"yt:{vid}", "video_id": vid, "layer": "thuc_chien", "kind": "video", "source": "Du gửi",
                 "title": link, "link": f"https://www.youtube.com/watch?v={vid}", "published": "", "views": 0,
-                "from_du": True}
+                "from_du": True, "platform": "youtube"}
+    # bài viết: nền tảng đoán theo địa chỉ (đọc xong thì đoán lại theo tiêu đề — read_item)
     return {"id": link, "layer": "thuc_chien", "kind": "article", "source": "Du gửi", "title": link, "link": link,
-            "published": "", "from_du": True}
+            "published": "", "from_du": True, "platform": guess_platform(link)}
 
 
 # ------------------------------------------------------------------ trích bài học
-def _claims_listing() -> str:
-    return "\n".join(f"{k}: {c['text']}" for k, c in CLAIMS.items())
+def _claims_listing(platform: str = None) -> str:
+    """Danh sách điều cần kiểm đưa model gắn — chỉ những điều nguồn của `platform` được góp phiếu."""
+    return "\n".join(f"{k}: {c['text']}" for k, c in CLAIMS.items()
+                     if platform is None or platform in claim_platforms(c))
 
 
-def lesson_prompt(what: str, official: bool = False) -> str:
+def lesson_prompt(what: str, official: bool = False, platform: str = "youtube") -> str:
     """Lời dặn TRÍCH bài học. Không đưa danh sách điều cần kiểm vào đây (chạy thật 29/11: model vừa trích vừa gắn mã thì
     gần như không gắn, còn chép nguyên câu của danh sách làm "bài học") — việc gắn là một lượt riêng (map_lessons)."""
-    task = (f"Đây là nguồn CHÍNH THỨC của YouTube. Rút TỐI ĐA {MAX_LESSONS} điều nguồn nói về cách YouTube VẬN HÀNH hoặc"
-            " QUY ĐỊNH mà kênh trên cần biết: phân phối / đề xuất video, cách đếm lượt xem, Shorts, chỉ số đo, điều kiện"
-            " và chính sách kiếm tiền, chính sách nội dung, AI — kể cả thay đổi gần đây. Bỏ qua: hướng dẫn bấm nút trong"
-            " ứng dụng, tính năng livestream / mua sắm / trò chơi."
+    name = PLATFORMS.get(platform, "YouTube")
+    short = "Shorts" if platform == "youtube" else "Reels / video ngắn"
+    task = (f"Đây là nguồn CHÍNH THỨC của {OWNER.get(platform, name)}. Rút TỐI ĐA {MAX_LESSONS} điều nguồn nói về cách"
+            f" {name} VẬN HÀNH hoặc QUY ĐỊNH mà kênh trên cần biết: phân phối / đề xuất video, cách đếm lượt xem,"
+            f" {short}, chỉ số đo, điều kiện và chính sách kiếm tiền, chính sách nội dung, AI — kể cả thay đổi gần đây."
+            " Bỏ qua: hướng dẫn bấm nút trong ứng dụng, tính năng livestream / mua sắm / trò chơi."
             if official else
-            f"Nguồn nói về cách làm YouTube. Rút TỐI ĐA {MAX_LESSONS} điều nguồn KHẲNG ĐỊNH hoặc KHUYÊN về cách làm video"
-            " và phát triển kênh mà kênh trên ÁP DỤNG ĐƯỢC. Bỏ qua: máy quay, đèn, micro, phần mềm dựng, năng suất cá"
-            " nhân, livestream, nhà tài trợ, bán khoá học / công cụ, đăng lại (reup) video người khác, mẹo lách luật.")
-    return f"""Bạn học nghề làm YouTube cho kênh sau: {profile()}.
+            f"Nguồn nói về cách làm {name}. Rút TỐI ĐA {MAX_LESSONS} điều nguồn KHẲNG ĐỊNH hoặc KHUYÊN về cách làm video"
+            f" và phát triển kênh{'' if platform == 'youtube' else f' / tài khoản trên {name}'} mà kênh trên ÁP DỤNG"
+            " ĐƯỢC. Bỏ qua: máy quay, đèn, micro, phần mềm dựng, năng suất cá"
+            " nhân, livestream, nhà tài trợ, bán khoá học / công cụ, đăng lại (reup) video người khác, mẹo lách luật"
+            + ("." if platform == "youtube" else ", quảng cáo trả tiền, bán hàng, mạng xã hội khác."))
+    return f"""Bạn học nghề làm {name} cho kênh sau: {profile()}.
 
 Nguồn: {what}. {task}
 
@@ -360,16 +504,17 @@ def _codes(value, exclude=()) -> list:
     return list(dict.fromkeys(x for x in value if isinstance(x, str) and x in CLAIMS and x not in exclude))
 
 
-def map_prompt(listing: str) -> str:
+def map_prompt(listing: str, platform: str = "youtube") -> str:
     return f"""Kênh: {profile()}.
-Dưới đây là các bài học về cách làm YouTube (đánh số) và DANH SÁCH ĐIỀU CẦN KIỂM (có mã). Với TỪNG bài học:
+Dưới đây là các bài học về cách làm {PLATFORMS.get(platform, "YouTube")} (đánh số) và DANH SÁCH ĐIỀU CẦN KIỂM (có mã).
+Với TỪNG bài học:
 - "supports" / "contradicts": mã các điều trong danh sách mà bài học ỦNG HỘ RÕ RÀNG / NÓI NGƯỢC RÕ RÀNG. Bài học chỉ
   cùng chủ đề mà không khẳng định cùng ý (hoặc ý ngược lại) thì để trống. Đa số bài học không khớp điều nào — đừng cố gắn.
 - "useful": true nếu bài học giúp KÊNH TRÊN làm video / phát triển kênh / hiểu luật YouTube tốt hơn; false nếu nói về
   chuyện khác (vé sự kiện, nền tảng khác, kênh vlog đời sống, tính năng không dùng tới...).
 
 DANH SÁCH ĐIỀU CẦN KIỂM:
-{_claims_listing()}
+{_claims_listing(platform)}
 
 BÀI HỌC:
 {listing}
@@ -386,14 +531,19 @@ def claims_signature() -> str:
 def map_lessons(con, post=None) -> int:
     """Lượt riêng: gắn mỗi bài học CHƯA gắn vào các điều nó ủng hộ / nói ngược (model phân loại, code chỉ nhận mã có
     thật, một mã không vừa ủng hộ vừa nói ngược). Trả số bài học đã gắn; Gemini lỗi thì dừng, lần sau gắn tiếp."""
-    rows = con.execute("SELECT id, claim, quote FROM craft_lessons WHERE COALESCE(mapped, 0) = 0 ORDER BY id"
-                       " LIMIT 400").fetchall()
+    rows = con.execute("SELECT id, claim, quote, COALESCE(platform, 'youtube') AS platform FROM craft_lessons"
+                       " WHERE COALESCE(mapped, 0) = 0 ORDER BY id LIMIT 400").fetchall()
+    # mỗi mẻ chỉ một nền tảng: model chỉ thấy các điều nguồn nền tảng đó được góp phiếu (code soát lại bên dưới)
+    batches = []
+    for plat in dict.fromkeys(r["platform"] for r in rows):
+        same = [r for r in rows if r["platform"] == plat]
+        batches += [(plat, same[i:i + MAP_BATCH]) for i in range(0, len(same), MAP_BATCH)]
     done = 0
-    for i in range(0, len(rows), MAP_BATCH):
-        batch = rows[i:i + MAP_BATCH]
+    for plat, batch in batches:
+        allowed = {k for k, c in CLAIMS.items() if plat in claim_platforms(c)}
         listing = "\n".join(f"{k + 1}. {r['claim']}" + (f" (nguyên văn: “{r['quote'][:160]}”)" if r["quote"] else "")
                             for k, r in enumerate(batch))
-        raw = gemini([{"text": map_prompt(listing)}], post=post)
+        raw = gemini([{"text": map_prompt(listing, plat)}], post=post)
         if raw is None:
             break
         entries = raw.get("map", next((v for v in raw.values() if isinstance(v, list)), [])) \
@@ -405,8 +555,9 @@ def map_lessons(con, post=None) -> int:
             except (AttributeError, TypeError, ValueError):
                 continue
             if 0 <= k < len(batch):
-                sup = _codes(d.get("supports"))
-                got[k] = (sup, _codes(d.get("contradicts"), sup), 0 if d.get("useful") is False else 1)
+                sup = [x for x in _codes(d.get("supports")) if x in allowed]
+                ag = [x for x in _codes(d.get("contradicts"), sup) if x in allowed]
+                got[k] = (sup, ag, 0 if d.get("useful") is False else 1)
         for k, r in enumerate(batch):
             sup, ag, useful = got.get(k, ([], [], 1))
             con.execute("UPDATE craft_lessons SET supports = ?, contradicts = ?, useful = ?, mapped = 1 WHERE id = ?",
@@ -496,8 +647,9 @@ def clean_lessons(raw, item: dict, text: str = None) -> list:
 def extract_text(item: dict, text: str, post=None):
     """Bài học từ một bài viết / trang. None = gọi model lỗi (để tuần sau đọc lại)."""
     official = item["layer"] == "chinh_thuc"
-    raw = gemini([{"text": lesson_prompt(f"{item['source']}: {item['title']}", official) + "\n\nNGUỒN:\n"
-                   + text[:MAX_CHARS]}], post=post)
+    raw = gemini([{"text": lesson_prompt(f"{item['source']}: {item['title']}", official,
+                                         item.get("platform") or "youtube") + "\n\nNGUỒN:\n" + text[:MAX_CHARS]}],
+                 post=post)
     return None if raw is None else clean_lessons(raw, item, text)
 
 
@@ -505,7 +657,8 @@ def extract_video(item: dict, post=None):
     """Bài học từ một video YouTube công khai (Gemini xem video — tính năng chính thức của Gemini API)."""
     raw = gemini([{"file_data": {"file_uri": item["link"]}, "video_metadata": {"fps": 0.1, "end_offset": "1500s"}},
                   {"text": lesson_prompt(f"video YouTube của {item['source']}: {item['title']}",
-                                         item["layer"] == "chinh_thuc")}], video=True, post=post)
+                                         item["layer"] == "chinh_thuc", item.get("platform") or "youtube")}],
+                 video=True, post=post)
     return None if raw is None else clean_lessons(raw, item)
 
 
@@ -528,14 +681,14 @@ def due(last: str, days: int, now: datetime) -> bool:
     return str(last or "") <= (now - timedelta(days=days) + timedelta(hours=12)).isoformat()
 
 
-def summarize_change(name: str, added: list, removed: list, post=None) -> dict:
+def summarize_change(name: str, added: list, removed: list, post=None, platform: str = "youtube") -> dict:
     listing = ("CÂU MỚI THÊM:\n" + "\n".join(f"+ {s}" for s in added[:40])
                + "\n\nCÂU BỊ BỎ:\n" + "\n".join(f"- {s}" for s in removed[:40]))
-    raw = gemini([{"text": f"""Trang chính thức "{name}" của YouTube vừa thay đổi. Kênh: {profile()}.
+    raw = gemini([{"text": f"""Trang chính thức "{name}" của {OWNER.get(platform, "YouTube")} vừa thay đổi. Kênh: {profile()}.
 Chỉ dựa trên các câu dưới đây, cho biết:
 - "summary": 1-3 câu TIẾNG VIỆT nói đúng điều đã đổi (không suy diễn)
 - "impact": "cao" nếu đổi điều kiện / chính sách kiếm tiền, chính sách nội dung, AI, cách tính lượt xem hoặc phân phối
-  Shorts; "vua" nếu nên biết; "thap" nếu chỉ sửa chữ
+  video ngắn; "vua" nếu nên biết; "thap" nếu chỉ sửa chữ
 - "action": việc kênh nên làm (ngắn), không có thì ""
 
 {listing}
@@ -553,12 +706,13 @@ def _store_source(con, item: dict, status: str, content: str = None, changed: bo
     now = _now()
     h = hashlib.sha1(content.encode("utf-8")).hexdigest() if content is not None else None
     con.execute("INSERT INTO craft_sources (id, layer, kind, source, title, link, published, content_hash, content,"
-                " status, read_at, changed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET"
-                " title=excluded.title, status=excluded.status, read_at=excluded.read_at,"
+                " status, read_at, changed_at, platform) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE"
+                " SET title=excluded.title, status=excluded.status, read_at=excluded.read_at,"
                 " content_hash=COALESCE(excluded.content_hash, content_hash), content=COALESCE(excluded.content, content),"
                 " changed_at=CASE WHEN ? THEN excluded.read_at ELSE changed_at END",
                 (item["id"], item["layer"], item["kind"], item["source"], item.get("title", ""), item.get("link", ""),
-                 item.get("published", ""), h, content, status, now, None, int(changed)))
+                 item.get("published", ""), h, content, status, now, None, item.get("platform") or "youtube",
+                 int(changed)))
 
 
 def _store_lessons(con, item: dict, lessons: list, replace: bool = False) -> None:
@@ -566,31 +720,36 @@ def _store_lessons(con, item: dict, lessons: list, replace: bool = False) -> Non
         con.execute("DELETE FROM craft_lessons WHERE source_id = ?", (item["id"],))
     for les in lessons:
         con.execute("INSERT INTO craft_lessons (source_id, layer, source, kind, topic, claim, quote, evidence, shorts,"
-                    " verified, supports, contradicts, published, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    " verified, supports, contradicts, published, at, platform)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (item["id"], item["layer"], item["source"], item["kind"], les["topic"], les["claim"], les["quote"],
                      les["evidence"], int(les["shorts"]), None if les["verified"] is None else int(les["verified"]),
-                     json.dumps(les["supports"]), json.dumps(les["contradicts"]), item.get("published", ""), _now()))
+                     json.dumps(les["supports"]), json.dumps(les["contradicts"]), item.get("published", ""), _now(),
+                     item.get("platform") or "youtube"))
 
 
 def check_page(con, page: dict, get=None, post=None, dry_run: bool = False) -> dict:
     """Một trang chính thức: lần đầu -> trích bài học; giống lần trước -> thôi; khác -> tóm tắt phần đổi + trích lại.
     Trả {"status": new|same|changed|failed|minor, ...}."""
+    plat = page.get("platform") or "youtube"
     item = {"id": page["url"], "layer": "chinh_thuc", "kind": "page", "source": page.get("source", "YouTube Help"),
-            "title": page["name"], "link": page["url"], "published": ""}
+            "title": page["name"], "link": page["url"], "published": "", "platform": plat}
     try:
-        title, text = page_text((get or _get)(page["url"]))
+        title, text = page_text(_fetch(page, get))
     except Exception as exc:
         log.warning("Học nghề: không tải được %s: %s", page["url"], exc)
-        return {"status": "failed", "name": page["name"], "why": str(exc)[:100]}
+        return {"status": "failed", "name": page["name"], "why": str(exc)[:100], "platform": plat}
     if len(text) < 300 or MISSING.search(title) or MISSING.search(text[:200]):
-        return {"status": "failed", "name": page["name"], "why": "trang không còn / đổi địa chỉ"}
+        why = ("trang chỉ hiện chữ sau khi chạy JavaScript — thêm render: js" if len(text) < 300 and
+               not page.get("render") and not MISSING.search(title) else "trang không còn / đổi địa chỉ")
+        return {"status": "failed", "name": page["name"], "why": why, "platform": plat}
     row = con.execute("SELECT content_hash, content FROM craft_sources WHERE id = ?", (item["id"],)).fetchone()
     h = hashlib.sha1(text.encode("utf-8")).hexdigest()
     if row and row["content_hash"] == h:
         if not dry_run:
             _store_source(con, item, "read")
         return {"status": "same", "name": page["name"]}
-    out = {"status": "new", "name": page["name"], "url": page["url"]}
+    out = {"status": "new", "name": page["name"], "url": page["url"], "platform": plat}
     if row:
         added, removed = diff_sentences(row["content"] or "", text)
         if len(" ".join(added + removed)) < 40:          # đổi vặt (dấu câu, ngày cập nhật): nhớ bản mới, không báo
@@ -598,7 +757,7 @@ def check_page(con, page: dict, get=None, post=None, dry_run: bool = False) -> d
                 _store_source(con, item, "read", text)
             return {"status": "minor", "name": page["name"]}
         out.update(status="changed", added=added, removed=removed,
-                   **summarize_change(page["name"], added, removed, post))
+                   **summarize_change(page["name"], added, removed, post, plat))
         from .yt_news import HIGH_IMPACT
         out["urgent"] = out["impact"] == "cao" and bool(HIGH_IMPACT.search(" ".join(added + removed)))
     lessons = extract_text(item, text, post)
@@ -632,7 +791,8 @@ def _mark_failed(con, item: dict) -> None:
 def pick_items(items: list, n: int) -> list:
     """Tối đa n mục, nhiều lượt xem trước, mỗi nguồn MỘT mục trước rồi mới tới mục thứ hai — để bài học đến từ nhiều
     nguồn độc lập (đếm đồng thuận theo nguồn). Link Du gửi luôn đứng đầu."""
-    ranked = sorted(items, key=lambda it: (not it.get("from_du"), -(it.get("views") or 0), it.get("title", "")))
+    ranked = sorted(items, key=lambda it: it.get("published") or "", reverse=True)   # ngang nhau: bài mới trước
+    ranked = sorted(ranked, key=lambda it: (not it.get("from_du"), -(it.get("views") or 0)))
     out, used = [], set()
     for rnd in range(3):
         for it in ranked:
@@ -670,12 +830,72 @@ def gather(con, c: dict, data: dict, now: datetime, get=None, search=None) -> tu
             data["search_queue"] = [it for it in found if relevant(it)][:30]
             data["searched_at"] = now.isoformat(timespec="seconds")
     videos += [dict(it) for it in data.get("search_queue") or [] if relevant(it)]     # lọc lại: bộ lọc có thể đã đổi
+    videos = [dict(v, platform="youtube") for v in videos]
+    articles = [dict(a, platform="youtube") for a in articles]
     for link in data.get("queue") or []:
         (videos if YT_ID.search(link) else articles).append(link_item(link))
     seen = _seen(con, [it["id"] for it in videos + articles])
     videos = list({it["id"]: it for it in videos if it["id"] not in seen}.values())
     articles = list({it["id"]: it for it in articles if it["id"] not in seen}.values())
     return balance(videos, c["watch_per_week"]), pick_items(articles, c["read_per_week"])
+
+
+def _assign(item: dict, platforms: list):
+    """Nguồn chung của nền tảng khác -> nền tảng nó nói tới (None = không thuộc nền tảng nào kênh dùng). Nguồn có ghi
+    sẵn nền tảng (kênh chính thức, từ khoá tìm kiếm của một nền tảng) vẫn phải nhắc tên nền tảng trong tiêu đề — trừ
+    nguồn chính thức (29/11: tìm "thuật toán…" ra cả video về YouTube lẫn video toán học)."""
+    title = item.get("title", "")
+    fixed = item.get("platform")
+    if fixed:
+        ok = fixed in platforms and (item["layer"] == "chinh_thuc" or PLATFORM_WORDS[fixed].search(title))
+        return fixed if ok else None
+    return next((p for p in platforms if PLATFORM_WORDS[p].search(title)), None)
+
+
+def gather_platforms(con, pc: dict, data: dict, now: datetime, get=None, search=None) -> dict:
+    """{nền tảng: (video cần xem, bài cần đọc)} tuần này cho các nền tảng khác YouTube — mỗi nền tảng một suất riêng
+    (`watch_per_week`, `read_per_week`), để bài về Facebook / Instagram / TikTok không chiếm chỗ của YouTube và ngược
+    lại. Một nguồn chỉ thuộc MỘT nền tảng (cái đầu tiên khớp)."""
+    plats = pc["enabled"]
+    if not plats:
+        return {}
+    pool = []
+    for ch in pc["official_channels"]:
+        try:
+            pool += [dict(v, platform=ch.get("platform")) for v in channel_videos(ch, "chinh_thuc", get)
+                     if fresh_enough(v, 6, now)]
+        except Exception as exc:
+            log.warning("Học nghề: RSS %s lỗi: %s", ch.get("name"), exc)
+    for ch in pc["practice_channels"]:
+        try:
+            pool += [dict(v, platform=ch.get("platform")) for v in channel_videos(ch, "thuc_chien", get)
+                     if fresh_enough(v, pc["max_age_months"], now)]
+        except Exception as exc:
+            log.warning("Học nghề: RSS %s lỗi: %s", ch.get("name"), exc)
+    for feed in pc["practice_feeds"]:
+        try:
+            pool += [dict(a, platform=feed.get("platform")) for a in feed_articles(feed, get) if fresh_enough(a, 6, now)]
+        except Exception as exc:
+            log.warning("Học nghề: feed %s lỗi: %s", feed.get("name"), exc)
+    queries = [q for q in pc["practice_queries"] if q.get("platform") in plats]
+    if queries and due(data.get("platform_searched_at"), pc["search_days"], now):
+        found = (search or search_practice)({"practice_queries": queries}, now)
+        if found:
+            data["platform_search_queue"] = found[:60]
+            data["platform_searched_at"] = now.isoformat(timespec="seconds")
+    pool += [dict(it) for it in data.get("platform_search_queue") or []]
+    keep = {}
+    for it in pool:
+        p = _assign(it, plats)
+        if p and it["id"] not in keep and relevant(dict(it, platform=p)):
+            keep[it["id"]] = dict(it, platform=p)
+    seen = _seen(con, list(keep))
+    out = {}
+    for p in plats:
+        mine = [it for it in keep.values() if it["platform"] == p and it["id"] not in seen]
+        out[p] = (balance([it for it in mine if it["kind"] == "video"], pc["watch_per_week"]),
+                  pick_items([it for it in mine if it["kind"] != "video"], pc["read_per_week"]))
+    return out
 
 
 def balance(videos: list, n: int) -> list:
@@ -711,7 +931,8 @@ def read_item(con, item: dict, get=None, post=None, dry_run: bool = False):
             return None
         if item.get("from_du") and title:
             item = dict(item, title=title[:200], source=re.sub(r"^www\.", "", re.sub(r"^https?://([^/]+).*", r"\1",
-                                                                                     item["link"])))
+                                                                                     item["link"])),
+                        platform=guess_platform(title, item.get("platform") or "youtube"))
         lessons = extract_text(item, text, post)
     if dry_run:
         return lessons
@@ -756,6 +977,7 @@ def board(con, now: datetime = None, own: dict = None, market: dict = None) -> d
         w = lesson_weight(r, now)
         if not w:
             continue
+        plat = r["platform"] or "youtube"
         for side, col in (("for", "supports"), ("against", "contradicts")):
             try:
                 keys = _codes(json.loads(r[col] or "[]"))
@@ -763,7 +985,7 @@ def board(con, now: datetime = None, own: dict = None, market: dict = None) -> d
                 keys = []
             for key in keys:
                 c = CLAIMS.get(key)
-                if not c or (c["shorts"] and not r["shorts"]):
+                if not c or (c["shorts"] and not r["shorts"]) or plat not in claim_platforms(c):
                     continue
                 k = (key, side, r["source"])
                 if w > best.get(k, (0, ""))[0]:
@@ -836,6 +1058,33 @@ def own_evidence(con) -> dict:
         med = statistics.median(long_views)
         out["shorts_sang_dai"] = (f"kênh mình: video dài trung vị {_vn(med)} lượt xem ({len(long_views)} video)",
                                   "ung_ho" if med < 100 else None)
+    secs = shorts_seconds(con)
+    if secs:
+        out["tt_mot_phut"] = (f"kênh mình: {sum(s > 60 for s in secs)}/{len(secs)} video dài hơn 1 phút (dài nhất"
+                              f" {_vn(round(max(secs)))} giây)", None)
+    try:
+        from . import fb_insights
+        n, days = (fb_insights._data().get("latest") or {}).get("cm") or (0, 0)
+        if n:
+            out["fb_deu_reels"] = (f"kênh mình: {n} Reels trên {days} ngày khác nhau trong 30 ngày qua", None)
+    except Exception as exc:
+        log.info("Học nghề: không đọc được số Facebook: %s", exc)
+    return out
+
+
+def shorts_seconds(con) -> list:
+    """Độ dài thật (giây) của các Shorts đã đăng — đọc từ kết quả Kiểm định ("Độ dài": "25.6s")."""
+    out = []
+    for (qc,) in con.execute("SELECT qc FROM videos WHERE status = 'published' AND script_id IS NOT NULL"):
+        try:
+            checks = json.loads(qc or "[]")
+        except ValueError:
+            continue
+        for ch in checks if isinstance(checks, list) else []:
+            m = re.match(r"\s*([\d.]+)\s*s", str(ch.get("value") or "")) if isinstance(ch, dict) else None
+            if m and str(ch.get("name", "")).startswith("Độ dài"):
+                out.append(float(m.group(1)))
+                break
     return out
 
 
@@ -845,19 +1094,24 @@ def _board_data(data: dict = None) -> dict:
     return b if isinstance(b, dict) else {}
 
 
-def advice_block(stage: str, who: str, data: dict = None) -> str:
-    """Lời dặn cho một khâu: chỉ điều ĐỒNG THUẬN, chữ viết sẵn trong CLAIMS."""
+def advice_block(stage: str, who: str, data: dict = None, platform: str = None) -> str:
+    """Lời dặn cho một khâu: chỉ điều ĐỒNG THUẬN, chữ viết sẵn trong CLAIMS. `platform`: khâu chỉ phục vụ một nền tảng
+    (tiêu đề YouTube, bài viết Facebook...) -> chỉ điều của nền tảng đó; Biên kịch / Sản xuất làm MỘT video đăng mọi
+    nơi -> mọi điều."""
     lines = []
     for key, b in _board_data(data).items():
         c = CLAIMS.get(key)
         if not c or not b.get("use") or stage not in c["stages"] or stage not in (c.get("advice") or {}):
+            continue
+        if platform and platform not in claim_platforms(c):
             continue
         srcs = ", ".join((b.get("for") or [])[:3])
         lines.append(f"- {c['advice'][stage]} ({len(b.get('for') or [])} nguồn cùng nói"
                      + (", có nguồn chính thức của YouTube" if b.get("official") else "") + f": {srcs})")
     if not lines:
         return ""
-    return (f"\nKINH NGHIỆM NGHỀ YOUTUBE cho {who} (agent Học nghề: điều nhiều nguồn độc lập cùng nói):\n"
+    craft = "YOUTUBE" if platform in (None, "youtube") else PLATFORMS[platform].upper()
+    return (f"\nKINH NGHIỆM NGHỀ {craft} cho {who} (agent Học nghề: điều nhiều nguồn độc lập cùng nói):\n"
             + "\n".join(lines[:4]) + "\nĐây là lời dặn về CÁCH LÀM — luật kiểm chứng số liệu và chính sách vẫn giữ nguyên.\n")
 
 
@@ -870,7 +1124,12 @@ def producer_block(data: dict = None) -> str:
 
 
 def metadata_block(data: dict = None) -> str:
-    return advice_block("metadata", "ĐĂNG BÀI", data)
+    return advice_block("metadata", "ĐĂNG BÀI", data, "youtube")
+
+
+def post_block(platform: str = "facebook", data: dict = None) -> str:
+    """Lời dặn cho người viết bài ảnh + chữ trên Trang Facebook / Instagram (src/fb_post.py)."""
+    return advice_block("post", f"BÀI VIẾT {PLATFORMS.get(platform, platform).upper()}", data, platform)
 
 
 # ------------------------------------------------------------------ báo cáo
@@ -884,12 +1143,14 @@ def new_lessons(con, since: str = "", n: int = 5, unmatched: bool = False, diver
         if not lesson_weight(r) or (unmatched and (json.loads(r["supports"] or "[]")
                                                   or json.loads(r["contradicts"] or "[]"))):
             continue
-        g = next((g for g in groups if g["topic"] == r["topic"] and similarity(g["claim"], r["claim"]) >= 0.4), None)
+        plat = r["platform"] or "youtube"
+        g = next((g for g in groups if g["topic"] == r["topic"] and g["platform"] == plat
+                  and similarity(g["claim"], r["claim"]) >= 0.4), None)
         if g:
             g["sources"].add(r["source"])
         else:
             groups.append({"topic": r["topic"], "claim": r["claim"], "source": r["source"], "sources": {r["source"]},
-                           "evidence": r["evidence"]})
+                           "evidence": r["evidence"], "platform": plat})
     groups.sort(key=lambda g: -len(g["sources"]))
     if diverse:                  # mỗi nguồn một bài trước (trang chính thức nặng nhất, không thì chiếm hết chỗ)
         first, used = [], set()
@@ -901,9 +1162,14 @@ def new_lessons(con, since: str = "", n: int = 5, unmatched: bool = False, diver
     return groups[:n]
 
 
+def _tag(platform: str) -> str:
+    return "" if (platform or "youtube") == "youtube" else f"[{PLATFORMS.get(platform, platform)}] "
+
+
 def _claim_line(key: str, b: dict) -> str:
     c = CLAIMS[key]
-    bits = [f"{len(b['for'])} nguồn ủng hộ" + (" (có YouTube)" if b.get("official") else "")]
+    who = "YouTube" if claim_platforms(c) == ("youtube",) else "nguồn chính thức"
+    bits = [f"{len(b['for'])} nguồn ủng hộ" + (f" (có {who})" if b.get("official") else "")]
     if b.get("against_src"):
         bits.append(f"{len(b['against_src'])} nói ngược")
     extra = "; ".join(x for x in (b.get("own"), b.get("market")) if x)
@@ -918,14 +1184,20 @@ def report_lines(con, data: dict, summary: dict = None, now: datetime = None) ->
     s = summary or {}
     ran = (f"tuần này xem {s.get('watched', 0)} video, đọc {s.get('read', 0)} bài, soát {s.get('pages', 0)} trang"
             " chính thức; " if summary is not None else "")
-    lines = ["", f"📚 Học nghề YouTube ({ran}kho {total[0]} bài học từ {total[1]} nguồn):"]
+    others = [p for p in (s.get("platforms") if summary is not None else data.get("platforms")) or []
+              if p in PLATFORMS and p != "youtube"]
+    per = dict(con.execute("SELECT COALESCE(platform, 'youtube'), COUNT(*) FROM craft_lessons GROUP BY 1").fetchall())
+    split = (" — " + ", ".join(f"{PLATFORMS[p]} {per.get(p, 0)}" for p in ["youtube"] + others)) if others else ""
+    head = "YouTube" + (" + " + ", ".join(PLATFORMS[p] for p in others) if others else "")
+    lines = ["", f"📚 Học nghề {head} ({ran}kho {total[0]} bài học từ {total[1]} nguồn{split}):"]
     for ch in s.get("changes") or []:
-        lines.append(f"  {'❗' if ch.get('urgent') else '•'} Trang chính thức đổi — {ch['name']}: {ch['summary']}"
-                     + (f" → {ch['action']}" if ch.get("action") else "") + f" {ch['url']}")
+        lines.append(f"  {'❗' if ch.get('urgent') else '•'} {_tag(ch.get('platform'))}Trang chính thức đổi —"
+                     f" {ch['name']}: {ch['summary']}" + (f" → {ch['action']}" if ch.get("action") else "")
+                     + f" {ch['url']}")
     for f in s.get("failed") or []:
-        lines.append(f"  ⚠️ Chưa đọc được trang “{f['name']}” ({f['why']})"
+        lines.append(f"  ⚠️ {_tag(f.get('platform'))}Chưa đọc được trang “{f['name']}” ({f['why']})"
                      + (" — sửa địa chỉ trong yt_craft.official_pages" if "địa chỉ" in f["why"] else
-                        " — tuần sau thử lại"))
+                        " — sửa cấu hình trang" if "render" in f["why"] else " — tuần sau thử lại"))
     used = [k for k, v in b.items() if k in CLAIMS and v.get("use") and set(CLAIMS[k]["stages"]) - {"strategy"}]
     if used:
         lines.append("  ✅ Đồng thuận, đã thành lời dặn agent:")
@@ -936,14 +1208,15 @@ def report_lines(con, data: dict, summary: dict = None, now: datetime = None) ->
         lines.append("  🧭 Chiến lược (Du quyết) / còn tranh cãi:")
         lines += [_claim_line(k, b[k]) + f" [{STATUS[b[k]['status']]}]" for k in strat]
     week = (now - timedelta(days=7)).isoformat(timespec="seconds")
-    fresh = new_lessons(con, since=week, n=4, diverse=True)
+    fresh = new_lessons(con, since=week, n=4 + 2 * len(others), diverse=True)
     if fresh:
         lines.append("  🆕 Mới học tuần này:")
-        lines += [f"  • {g['claim']} — {', '.join(sorted(g['sources']))} ({EVIDENCE[g['evidence']][0]})" for g in fresh]
+        lines += [f"  • {_tag(g['platform'])}{g['claim']} — {', '.join(sorted(g['sources']))}"
+                  f" ({EVIDENCE[g['evidence']][0]})" for g in fresh]
     many = [g for g in new_lessons(con, n=20, unmatched=True) if len(g["sources"]) >= 3][:2]
     for g in many:
-        lines.append(f"  💡 {len(g['sources'])} nguồn cùng nói (chưa có trong danh sách kiểm): “{g['claim']}”"
-                     " — muốn đội agent làm theo: /hoc <luật>")
+        lines.append(f"  💡 {_tag(g['platform'])}{len(g['sources'])} nguồn cùng nói (chưa có trong danh sách kiểm):"
+                     f" “{g['claim']}” — muốn đội agent làm theo: /hoc <luật>")
     return lines if len(lines) > 2 or summary is not None else []
 
 
@@ -957,7 +1230,7 @@ def status_text(con) -> str:
     if queue:
         lines.append(f"  ⏳ Chờ đọc: {len(queue)} link Du gửi")
     lines.append("Gửi thêm: /hocnghe them <link video YouTube hoặc bài viết>")
-    return "\n".join(lines[1:])[:3900]
+    return "\n".join(lines[1:])          # bot gửi bằng tg.send_long (chia tin ở ranh giới dòng)
 
 
 def queue_link(link: str) -> int:
@@ -1005,14 +1278,17 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
            dry_run: bool = False) -> list:
     """Agent Phân tích gọi mỗi Chủ nhật. Trả về các dòng báo cáo."""
     c = _cfg(cfg)
+    pc = platforms_cfg(cfg)
     data = _data()
     sources = [c[k] for k in ("official_pages", "official_channels", "practice_channels", "practice_feeds",
                               "practice_queries")]
-    if c.get("enabled") is False or not (any(sources) or data.get("queue")):
+    if c.get("enabled") is False or not (any(sources) or data.get("queue") or pc["enabled"]):
         return []
     now = now or datetime.now(timezone.utc)
-    summary = {"pages": 0, "watched": 0, "read": 0, "changes": [], "failed": []}
-    for page in c["official_pages"]:
+    summary = {"pages": 0, "watched": 0, "read": 0, "changes": [], "failed": [], "platforms": pc["enabled"]}
+    pages = [dict(page, platform="youtube") for page in c["official_pages"]]
+    pages += [dict(page, platform=p) for p in pc["enabled"] for page in (pc["official_pages"] or {}).get(p) or []]
+    for page in pages:
         res = check_page(con, page, get, post, dry_run)
         summary["pages"] += 1
         if res["status"] == "failed":
@@ -1023,6 +1299,8 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
             print(f"[trang] {page['name']}: " + " | ".join(les["claim"] for les in res["lessons"]))
         con.commit()
     videos, articles = gather(con, c, data, now, get, search)
+    for p, (vids, arts) in gather_platforms(con, pc, data, now, get, search).items():
+        videos, articles = videos + vids, articles + arts
     fails = 0
     for it in videos + articles:
         if fails >= 3:                     # 3 nguồn liền lỗi: Gemini đang hỏng / hết hạn mức -> để tuần sau, không đánh dấu
@@ -1037,7 +1315,7 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
         if it.get("from_du"):
             data["queue"] = [x for x in data.get("queue") or [] if link_item(x)["id"] != it["id"]]
         if dry_run:
-            print(f"[{it['layer']}] {it['source']}: {it['title']}\n" + "\n".join(
+            print(f"[{it['layer']}] {_tag(it.get('platform'))}{it['source']}: {it['title']}\n" + "\n".join(
                 f"   - ({les['topic']}, {les['evidence']}, {'✓' if les['verified'] else '?' if les['verified'] is None else '✗'})"
                 f" {les['claim']}" for les in lessons))
     if not dry_run:
@@ -1059,18 +1337,20 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
         own = {}
     data["board"] = board(con, now, own, {k: market[c_["market"]] for k, c_ in CLAIMS.items()
                                           if c_.get("market") and market.get(c_["market"])})
-    data["changes"] = ([{k: ch.get(k) for k in ("name", "url", "summary", "impact", "action")}
+    data["changes"] = ([{k: ch.get(k) for k in ("name", "url", "summary", "impact", "action", "platform")}
                         | {"date": now.strftime("%Y-%m-%d")} for ch in summary["changes"]]
                        + (data.get("changes") or []))[:20]
+    data["platforms"] = pc["enabled"]
     data["updated_at"] = now.isoformat(timespec="seconds")
     if dry_run:
         return report_lines(con, data, summary, now)
     _save(data)
     urgent = [ch for ch in summary["changes"] if ch.get("urgent")]
     if urgent:
-        (send or tg.send_message)("📚 Trang chính thức của YouTube vừa đổi điều có thể ảnh hưởng tới kênh (agent Học"
+        owners = " / ".join(dict.fromkeys(OWNER.get(ch.get("platform") or "youtube", "YouTube") for ch in urgent))
+        (send or tg.send_message)(f"📚 Trang chính thức của {owners} vừa đổi điều có thể ảnh hưởng tới kênh (agent Học"
                                   " nghề):\n\n" + "\n\n".join(
-                                      f"• {ch['name']}: {ch['summary']}"
+                                      f"• {_tag(ch.get('platform'))}{ch['name']}: {ch['summary']}"
                                       + (f"\n  → Nên làm: {ch['action']}" if ch.get("action") else "")
                                       + f"\n  {ch['url']}" for ch in urgent)
                                   + "\n\nLuật của hệ thống KHÔNG tự đổi — Du quyết (dạy bằng /hoc nếu cần).")

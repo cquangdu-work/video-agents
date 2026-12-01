@@ -89,6 +89,11 @@ Yêu cầu:
 - Kết bằng MỘT câu hỏi mở thật về chủ đề để người đọc bình luận (không xin like/share).
 - Dòng cuối: {source_line} (KHÔNG có đường link). Không hashtag (máy tự thêm).{lang_rule}
 Luật chính sách: {cfg.get('policy_rules', '')}"""
+    try:                 # agent Học nghề: điều nhiều nguồn về Facebook / Instagram cùng nói (chỉ khi đã đồng thuận)
+        from .yt_craft import post_block
+        base += post_block(platform)
+    except Exception as exc:
+        log.info("Bài viết: không đọc được lời dặn agent Học nghề: %s", exc)
     prompt = base
     for attempt in range(2):
         text = str(run(role="Biên tập viên mạng xã hội của kênh dữ liệu",

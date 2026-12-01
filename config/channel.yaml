@@ -354,6 +354,37 @@ yt_craft:
   practice_queries:        # video kinh nghiệm làm YouTube CÙNG THỊ TRƯỜNG (code lọc video reup / làm video AI hàng loạt)
     - {q: "kinh nghiệm làm youtube shorts", lang: vi, region: VN}
     - {q: "cách tăng view youtube shorts", lang: vi, region: VN}   # "thuật toán…" ra video toán học (29/11)
+  # HỌC NGHỀ Ở NỀN TẢNG KHÁC (01/12/2026): kênh Việt đăng Reels + bài ảnh trên Trang Facebook. Cùng ba lớp nguồn; trang
+  # `render: js` chỉ hiện chữ sau khi chạy JavaScript (đọc bằng Chromium trên VM). Kênh / bài viết dùng chung: nền
+  # tảng đoán theo tiêu đề (bài không nói về nền tảng kênh dùng thì bỏ).
+  platforms:
+    enabled: [facebook]
+    watch_per_week: 2      # mỗi nền tảng (không chiếm suất của YouTube)
+    read_per_week: 2
+    official_pages:
+      facebook:
+        - {name: "Facebook Reels xếp hạng thế nào (thẻ hệ thống AI)", source: "Meta Transparency Center", render: js,
+           url: "https://transparency.meta.com/features/explaining-ranking/fb-reels/"}
+        - {name: "Nội dung bị hạ phân phối", source: "Meta Transparency Center", render: js,
+           url: "https://transparency.meta.com/features/approach-to-ranking/types-of-content-we-demote/"}
+        - {name: "Chống nội dung không nguyên bản", source: "Facebook for Creators", render: js,
+           url: "https://creators.facebook.com/blog/combating-unoriginal-content"}
+        - {name: "Kiếm tiền từ nội dung trên Facebook", source: "Facebook for Creators", render: js,
+           url: "https://creators.facebook.com/tools/facebook-content-monetization"}
+        - {name: "Creator Fast Track", source: "Facebook for Creators", render: js,
+           url: "https://creators.facebook.com/creator-fast-track"}
+    official_channels:
+      - {name: Facebook for Creators, id: UCmXokhXCDtexsnFNtj1qC5Q, platform: facebook}
+    practice_channels:     # kênh dạy làm mạng xã hội (RSS) — nền tảng đoán theo tiêu đề
+      - {name: Social Media Examiner, id: UCS3lFRhXKfCZ8FvRqPjy9NA}
+    practice_feeds:        # tin + kinh nghiệm mạng xã hội (RSS)
+      - {name: Social Media Today, url: "https://www.socialmediatoday.com/feeds/news/"}
+      - {name: Buffer, url: "https://buffer.com/resources/rss/"}
+      - {name: Hootsuite, url: "https://blog.hootsuite.com/feed/"}
+      - {name: Social Media Examiner, url: "https://www.socialmediaexaminer.com/feed/"}
+    practice_queries:      # tìm trên YouTube 28 ngày/lần (100 đơn vị mỗi từ khoá)
+      - {q: "facebook reels algorithm", lang: en, platform: facebook}
+      - {q: "thuật toán facebook reels", lang: vi, region: VN, platform: facebook}
 
 rising:
   region: VN               # bảng xu hướng + tìm kiếm theo nước của người xem

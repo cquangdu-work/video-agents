@@ -315,6 +315,61 @@ yt_craft:
   practice_queries:        # video kinh nghiệm làm YouTube ở Hàn (thử 29/11: có video "100일 동안 매일 쇼츠" kèm số thật)
     - {q: "유튜브 쇼츠 알고리즘", lang: ko, region: KR}
     - {q: "유튜브 쇼츠 조회수", lang: ko, region: KR}
+  # HỌC NGHỀ Ở NỀN TẢNG KHÁC (01/12/2026): kênh Hàn đăng Reels Facebook + Instagram (kèm bài ảnh) và TikTok. Xem chú
+  # thích cùng mục ở config/channel.yaml.
+  platforms:
+    enabled: [facebook, instagram, tiktok]
+    watch_per_week: 2      # mỗi nền tảng
+    read_per_week: 2
+    official_pages:
+      facebook:
+        - {name: "Facebook Reels xếp hạng thế nào (thẻ hệ thống AI)", source: "Meta Transparency Center", render: js,
+           url: "https://transparency.meta.com/features/explaining-ranking/fb-reels/"}
+        - {name: "Nội dung bị hạ phân phối", source: "Meta Transparency Center", render: js,
+           url: "https://transparency.meta.com/features/approach-to-ranking/types-of-content-we-demote/"}
+        - {name: "Chống nội dung không nguyên bản", source: "Facebook for Creators", render: js,
+           url: "https://creators.facebook.com/blog/combating-unoriginal-content"}
+        - {name: "Kiếm tiền từ nội dung trên Facebook", source: "Facebook for Creators", render: js,
+           url: "https://creators.facebook.com/tools/facebook-content-monetization"}
+      instagram:
+        - {name: "Đề xuất trên Instagram (ai được đề xuất)", source: "Instagram Help", render: js,
+           url: "https://help.instagram.com/313829416281232"}
+        - {name: "Reels trên Instagram xếp hạng thế nào (thẻ hệ thống AI)", source: "Meta Transparency Center",
+           render: js, url: "https://transparency.meta.com/features/explaining-ranking/ig-reels-chaining/"}
+        - {name: "Mục Khám phá xếp hạng thế nào (thẻ hệ thống AI)", source: "Meta Transparency Center", render: js,
+           url: "https://transparency.meta.com/features/explaining-ranking/ig-explore/"}
+        - {name: "Đề xuất và nội dung nguyên bản", source: "Instagram for Creators", render: js,
+           url: "https://creators.instagram.com/recommendations-and-originality"}
+        - {name: "Hướng dẫn nội dung nguyên bản", source: "Instagram for Creators", render: js,
+           url: "https://creators.instagram.com/original-content-guidelines/"}
+        - {name: "Instagram xếp hạng thế nào (Adam Mosseri)", source: "Instagram Blog",
+           url: "https://about.instagram.com/blog/announcements/instagram-ranking-explained"}
+      tiktok:
+        - {name: "TikTok đề xuất video thế nào", source: "TikTok Support", render: js,
+           url: "https://support.tiktok.com/en/using-tiktok/exploring-videos/how-tiktok-recommends-content"}
+        - {name: "Tiêu chuẩn được lên For You", source: "TikTok Community Guidelines", render: js,
+           url: "https://www.tiktok.com/community-guidelines/en/fyf-standards"}
+        - {name: "Creator Rewards Program", source: "TikTok Support", render: js,
+           url: "https://support.tiktok.com/en/business-and-creator/creator-rewards-program/creator-rewards-program"}
+        - {name: "Gắn nhãn nội dung AI", source: "TikTok Support", render: js,
+           url: "https://support.tiktok.com/en/using-tiktok/creating-videos/ai-generated-content"}
+    official_channels:
+      - {name: Facebook for Creators, id: UCmXokhXCDtexsnFNtj1qC5Q, platform: facebook}
+    practice_channels:     # kênh dạy làm mạng xã hội (RSS) — nền tảng đoán theo tiêu đề
+      - {name: Social Media Examiner, id: UCS3lFRhXKfCZ8FvRqPjy9NA}
+      - {name: Vanessa Lau, id: UCdOPzgbosSnbfwd9-iXP2NA}
+      - {name: Later, id: UCqzYIYj-fRHV6bv16SpEhFQ}
+    practice_feeds:
+      - {name: Social Media Today, url: "https://www.socialmediatoday.com/feeds/news/"}
+      - {name: Buffer, url: "https://buffer.com/resources/rss/"}
+      - {name: Hootsuite, url: "https://blog.hootsuite.com/feed/"}
+      - {name: Social Media Examiner, url: "https://www.socialmediaexaminer.com/feed/"}
+    practice_queries:      # tìm trên YouTube 28 ngày/lần (100 đơn vị mỗi từ khoá)
+      - {q: "인스타 릴스 알고리즘", lang: ko, region: KR, platform: instagram}
+      - {q: "틱톡 알고리즘 조회수", lang: ko, region: KR, platform: tiktok}
+      - {q: "instagram reels algorithm", lang: en, platform: instagram}
+      - {q: "tiktok algorithm", lang: en, platform: tiktok}
+      - {q: "facebook reels algorithm", lang: en, platform: facebook}
 
 rising:
   region: KR

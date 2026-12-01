@@ -214,7 +214,10 @@ _ADDED_COLUMNS = [("video_stats", "engaged_views", "INTEGER"),       # 19/11/202
                   ("videos", "ig_post_msg", "INTEGER"), ("videos", "ig_post_id", "TEXT"),
                   ("videos", "ig_post_due", "TEXT"),
                   # agent Học nghề (29/11/2026): bảng tạo buổi chiều, cột gắn-điều-cần-kiểm thêm sau lượt chạy thử đầu
-                  ("craft_lessons", "mapped", "INTEGER"), ("craft_lessons", "useful", "INTEGER")]
+                  ("craft_lessons", "mapped", "INTEGER"), ("craft_lessons", "useful", "INTEGER"),
+                  # học nghề cả Facebook / Instagram / TikTok (01/12/2026): nguồn + bài học nói về nền tảng nào
+                  # (NULL = youtube, các dòng có từ trước)
+                  ("craft_sources", "platform", "TEXT"), ("craft_lessons", "platform", "TEXT")]
 
 
 def connect() -> sqlite3.Connection:

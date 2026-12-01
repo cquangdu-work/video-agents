@@ -33,7 +33,8 @@ IMPACTS = ("cao", "vua", "thap")
 # (thử thật 20/11: chấm "cao" cho tin YouTube tính thêm lượt xem chung trên TV vào số lượt xem công khai)
 HIGH_IMPACT = re.compile(r"monetiz|partner program|\bypp\b|polic|guideline|revenue|strike|copyright|synthetic|"
                          r"altered|\bai\b|artificial intelligence|disclos|inauthentic|reused|repetitive|"
-                         r"mass[- ]produced|unoriginal|originality|\bapi\b|quota|terms of service|community guidelines", re.I)
+                         r"mass[- ]produced|unoriginal|originality|\bapi\b|quota|terms of service|community guidelines|"
+                         r"creator rewards|eligib|recommendab|\bfyf\b|for you feed|demot", re.I)
 PROFILE = ("kênh YouTube Shorts tiếng Việt giải thích SỐ LIỆU bằng biểu đồ / bản đồ dựng bằng code, giọng đọc"
            " AI, phụ đề tự động, đăng qua YouTube Data API theo lịch, kèm video dài tổng hợp hằng tuần; CHƯA bật"
            " kiếm tiền, đang nhắm điều kiện YouTube Partner Program; chủ kênh duyệt từng video. Cùng video được"

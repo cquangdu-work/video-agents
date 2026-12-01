@@ -79,12 +79,14 @@ class Case(unittest.TestCase):
         self.sent = []
 
     def add_lesson(self, source, supports=(), contradicts=(), evidence="kinh_nghiem", layer="thuc_chien",
-                   verified=None, shorts=1, published="2026-10-01T00:00:00+00:00", claim="điều gì đó đủ dài"):
+                   verified=None, shorts=1, published="2026-10-01T00:00:00+00:00", claim="điều gì đó đủ dài",
+                   platform=None):
         self.con.execute("INSERT INTO craft_lessons (source_id, layer, source, kind, topic, claim, quote, evidence,"
-                         " shorts, verified, supports, contradicts, published, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         " shorts, verified, supports, contradicts, published, at, platform)"
+                         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (f"id-{source}-{claim}", layer, source, "video", "mo_dau", claim, "", evidence, shorts,
                           verified, json.dumps(list(supports)), json.dumps(list(contradicts)), published,
-                          NOW.isoformat()))
+                          NOW.isoformat(), platform))
         self.con.commit()
 
 
@@ -571,6 +573,148 @@ class RisingTest(Case):
         self.assertIn("~1,5 giây/lần", facts["hit_shot"])
         self.assertIn("trung vị 9 Shorts/tuần", facts["rising_per_week"])
         self.assertEqual(rising.market_facts({"hits": [{"seconds": 20}]}), {})
+
+
+# ------------------------------------------------------------------ nền tảng khác (01/12/2026)
+PLAT_CFG = {**CFG, "yt_craft": {
+    "official_pages": [], "practice_channels": [], "practice_feeds": [], "practice_queries": [],
+    "platforms": {
+        "enabled": ["facebook", "instagram"], "watch_per_week": 1, "read_per_week": 2,
+        "official_pages": {"facebook": [{"name": "Facebook Reels AI", "url": "https://meta.example/fb-reels",
+                                         "source": "Meta Transparency Center", "render": "js"}],
+                           "tiktok": [{"name": "TikTok đề xuất", "url": "https://tiktok.example/recommend"}]},
+        "practice_feeds": [{"name": "Social Media Today", "url": "https://smt.example/feed"}],
+        "practice_channels": [{"name": "SME", "id": "UCsme"}],
+        "practice_queries": [{"q": "instagram reels algorithm", "lang": "en", "platform": "instagram"},
+                             {"q": "tiktok algorithm", "lang": "en", "platform": "tiktok"}]}}}
+META_TEXT = ("Facebook Reels AI system. The system predicts how likely you are to watch a reel, like it, share it or"
+             " follow the creator. Reels with watermarks from other apps and unoriginal reposts are shown lower. ") * 4
+
+
+def plat_get(url):
+    if "smt.example/feed" in url:
+        return rss([("Instagram Shares New Tips on Reels Reach", "https://smt.example/ig-reach", "x"),
+                    ("TikTok Updates Creator Rewards Eligibility", "https://smt.example/tt", "x"),
+                    ("Facebook Adds Reels Insights for Creators", "https://smt.example/fb-insights", "x"),
+                    ("Meta Ads Cost Optimization Tips for Facebook", "https://smt.example/fb-ads", "x"),
+                    ("LinkedIn adds new creator analytics", "https://smt.example/li", "x")])
+    if "UCsme" in url:
+        return yt_feed([("sme00000001", "How to Grow on Instagram With Reels in 2027", "2026-11-25T00:00:00+00:00", 5000),
+                        ("sme00000002", "We Sold Nothing After Our Sale", "2026-11-26T00:00:00+00:00", 9000)])
+    if "smt.example/" in url:
+        return page("Instagram says sends per reach is the strongest signal for reaching new people with Reels. " * 6,
+                    "Social Media Today")
+    if "meta.example/fb-reels" in url:
+        return page(META_TEXT, "Facebook Reels")
+    raise AssertionError(url)
+
+
+class PlatformTest(Case):
+    def test_sources_are_split_by_platform(self):
+        # ca thật 01/12: tin Social Media Today trộn mọi mạng xã hội — chỉ giữ bài về nền tảng kênh dùng, về cách làm
+        self.assertEqual(yt_craft._assign({"title": "Instagram Shares New Tips on Reels Reach", "layer": "thuc_chien"},
+                                          ["facebook", "instagram"]), "instagram")
+        self.assertIsNone(yt_craft._assign({"title": "TikTok Updates Creator Rewards", "layer": "thuc_chien"},
+                                           ["facebook", "instagram"]))
+        self.assertFalse(yt_craft.relevant({"title": "Meta Ads Cost Optimization Tips for Facebook",
+                                            "platform": "facebook"}))
+        self.assertFalse(yt_craft.relevant({"title": "Instagram adds new fonts to Stories", "platform": "instagram"}))
+        # từ khoá tìm của một nền tảng: video phải nhắc tên nền tảng (không thì có thể là video về YouTube)
+        self.assertIsNone(yt_craft._assign({"title": "The algorithm explained", "layer": "thuc_chien",
+                                            "platform": "instagram"}, ["instagram"]))
+        self.assertEqual(yt_craft.guess_platform("https://buffer.com/resources/instagram-trial-reels/"), "instagram")
+        self.assertEqual(yt_craft.guess_platform("YouTube Shorts vs TikTok"), "youtube")
+
+    def test_gather_gives_each_platform_its_own_quota(self):
+        pc = yt_craft.platforms_cfg(PLAT_CFG)
+        self.assertEqual(pc["enabled"], ["facebook", "instagram"])
+        search = lambda c, now: [{"id": "yt:igs00000001", "video_id": "igs00000001", "layer": "thuc_chien",
+                                  "kind": "video", "source": "Later", "title": "Instagram Reels algorithm 2027",
+                                  "link": "l", "published": "2026-11-01T00:00:00Z", "views": 1000,
+                                  "platform": "instagram"}]
+        out = yt_craft.gather_platforms(self.con, pc, {}, NOW, get=plat_get, search=search)
+        self.assertEqual([a["link"] for a in out["facebook"][1]], ["https://smt.example/fb-insights"])
+        self.assertEqual([a["link"] for a in out["instagram"][1]], ["https://smt.example/ig-reach"])
+        self.assertEqual(len(out["instagram"][0]), 1)                       # suất 1 video / tuần / nền tảng
+        self.assertEqual(out["facebook"][0], [])
+
+    def test_render_js_pages_use_the_browser(self):
+        with mock.patch.object(yt_craft, "_render", return_value=page(META_TEXT)) as r, \
+                mock.patch.object(yt_craft, "_get", side_effect=AssertionError("tải thường")):
+            yt_craft._fetch({"url": "u", "render": "js"})
+        r.assert_called_once_with("u")
+        with mock.patch.object(yt_craft, "_get", return_value=b"x") as g:
+            yt_craft._fetch({"url": "u2"})
+        g.assert_called_once_with("u2")
+
+    def test_board_counts_votes_only_for_the_right_platform(self):
+        # Instagram góp phiếu cho điều CHUNG của video ngắn, không cho điều riêng YouTube / TikTok
+        self.add_lesson("Instagram Help", ["giay_dau", "tieu_de_shorts", "tt_mot_phut"], evidence="chinh_thuc",
+                        layer="chinh_thuc", verified=1, platform="instagram")
+        b = yt_craft.board(self.con, NOW)
+        self.assertEqual(b["giay_dau"]["for"], ["Instagram Help"])
+        self.assertEqual((b["tieu_de_shorts"]["for"], b["tt_mot_phut"]["for"]), ([], []))
+        self.add_lesson("TikTok Support", ["tt_mot_phut"], evidence="chinh_thuc", layer="chinh_thuc", verified=1,
+                        platform="tiktok")
+        self.assertEqual(yt_craft.board(self.con, NOW)["tt_mot_phut"]["status"], "dong_thuan")
+
+    def test_post_advice_reaches_only_its_platform(self):
+        for s in ("Buffer", "Hootsuite"):
+            self.add_lesson(s, ["cau_tuong_tac"], evidence="so_lieu", verified=1, platform="facebook")
+        data = {"board": yt_craft.board(self.con, NOW)}
+        self.assertIn("câu tương tác", yt_craft.post_block("facebook", data))
+        self.assertIn("BÀI VIẾT FACEBOOK", yt_craft.post_block("facebook", data))
+        self.assertEqual(yt_craft.metadata_block(data), "")                   # tiêu đề YouTube không nhận
+        self.assertEqual(yt_craft.writer_block(data), "")
+
+    def test_mapping_shows_and_accepts_only_the_platform_claims(self):
+        item = {"id": "smt:1", "layer": "thuc_chien", "kind": "article", "source": "SMT", "platform": "tiktok"}
+        yt_craft._store_lessons(self.con, item, [{"topic": "kiem_tien", "claim": "Creator Rewards cần video trên 1 phút.",
+                                                  "quote": "", "evidence": "y_kien", "shorts": True, "verified": None,
+                                                  "supports": [], "contradicts": []}])
+        prompts = []
+
+        def post(url, params=None, json=None, timeout=None):
+            prompts.append(json["contents"][0]["parts"][-1]["text"])
+            return Resp({"map": [{"i": 1, "supports": ["tt_mot_phut", "tieu_de_shorts", "giay_dau"]}]})
+        yt_craft.map_lessons(self.con, post)
+        self.assertIn("cách làm TikTok", prompts[0])
+        self.assertIn("tt_mot_phut:", prompts[0])
+        self.assertNotIn("tieu_de_shorts:", prompts[0])                       # điều riêng YouTube: không đưa model
+        row = self.con.execute("SELECT supports, platform FROM craft_lessons").fetchone()
+        self.assertEqual((json.loads(row["supports"]), row["platform"]), (["tt_mot_phut", "giay_dau"], "tiktok"))
+
+    def test_sunday_run_reads_platform_pages_and_reports_them(self):
+        calls = []
+
+        def post(url, params=None, json=None, timeout=None):
+            text = json["contents"][0]["parts"][-1]["text"]
+            calls.append(text)
+            if "BÀI HỌC:\n" in text:
+                return Resp({"map": []})
+            return Resp({"lessons": [lesson("phan_phoi", "Reels có watermark của ứng dụng khác bị xếp thấp hơn.",
+                                            "Reels with watermarks from other apps and unoriginal reposts are shown"
+                                            " lower")]})
+        with mock.patch.object(rising, "market_facts", return_value={}):
+            lines = yt_craft.update(self.con, PLAT_CFG, NOW, get=plat_get, post=post, send=self.sent.append,
+                                    search=lambda c, now: [])
+        page_row = self.con.execute("SELECT platform, status FROM craft_sources WHERE id = ?",
+                                    ("https://meta.example/fb-reels",)).fetchone()
+        self.assertEqual(tuple(page_row), ("facebook", "read"))
+        self.assertTrue(any("CHÍNH THỨC của Meta (Facebook)" in c for c in calls))
+        # trang TikTok không đọc: kênh không bật TikTok
+        self.assertIsNone(self.con.execute("SELECT 1 FROM craft_sources WHERE id = ?",
+                                           ("https://tiktok.example/recommend",)).fetchone())
+        self.assertIn("📚 Học nghề YouTube + Facebook, Instagram", lines[1])
+        self.assertTrue(any("[Facebook] Reels có watermark" in x for x in lines))
+
+    def test_own_evidence_video_length_for_tiktok(self):
+        for k, secs in enumerate((25.6, 48.0, 61.5), 1):
+            self.con.execute("INSERT INTO scripts (id, idea_id, status) VALUES (?, 1, 'verified')", (k,))
+            self.con.execute("INSERT INTO videos (id, script_id, file, status, qc) VALUES (?,?,'f','published',?)",
+                             (k, k, json.dumps([{"name": "Độ dài", "value": f"{secs}s", "ok": True}])))
+        own = yt_craft.own_evidence(self.con)
+        self.assertEqual(own["tt_mot_phut"][0], "kênh mình: 1/3 video dài hơn 1 phút (dài nhất 62 giây)")
 
 
 if __name__ == "__main__":
