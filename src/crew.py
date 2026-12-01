@@ -18,8 +18,11 @@ log = logging.getLogger(__name__)
 
 def _model_chain() -> list:
     """Model chính + các model dự phòng (free tier Gemini hay quá tải 503)."""
+    from . import gemini_paid
     chain = [os.getenv("MODEL", "gemini/gemini-3.5-flash-lite")]
     chain += [m.strip() for m in os.getenv("MODEL_FALLBACKS", "").split(",") if m.strip()]
+    if gemini_paid.key():                # đường lùi chót: model chính bằng key trả phí (tín dụng AI Pro)
+        chain.append(gemini_paid.paid_variant(chain[0]))
     return chain
 
 
@@ -29,12 +32,17 @@ def writer_chain() -> list:
     Vì sao (19/11/2026): bản lite không viết nổi khổ 45-60 giây xen kẽ số/ý nghĩa — 0/8 bản nháp
     thật qua cổng chuẩn, câu nào cũng nhét một con số dù có khuôn cảnh. Chỉ Biên kịch dùng model mạnh
     hơn (vẫn gói miễn phí), các bước khác giữ bản lite cho đỡ tốn hạn mức ngày."""
+    from . import gemini_paid
     chain = [m.strip() for m in [os.getenv("WRITER_MODEL", "")]
              + os.getenv("WRITER_MODEL_FALLBACKS", "").split(",") if m.strip()]
+    if chain and gemini_paid.key():
+        # model Biên kịch hết 20 lượt miễn phí/ngày -> CÙNG model bằng key trả phí, trước khi lùi về bản lite
+        chain.insert(1, gemini_paid.paid_variant(chain[0]))
     return list(dict.fromkeys(chain + _model_chain()))
 
 
 _skip_until = {}          # model -> thời điểm (time.time) tới đó thì bỏ qua: quá tải / hết hạn mức ngày
+_daily_out = set()        # model MIỄN PHÍ đã hết hạn mức ngày -> bản "@paid" của nó mới được dùng (src/gemini_paid.py)
 SKIP_OVERLOADED = 600     # giây bỏ qua một model vừa quá tải 3 lần liền
 
 
@@ -56,21 +64,38 @@ def _run_single_task(role: str, goal: str, description: str, expected_output: st
 
     from crewai import LLM, Agent, Crew, Task
 
+    from . import gemini_paid
+
     last_exc = None
     chain = models or _model_chain()
     # "Cầu dao" (19/11/2026): model vừa quá tải 3 lần / hết hạn mức ngày thì các lượt gọi SAU trong cùng
     # tiến trình bỏ qua nó luôn — trước đây lượt nào cũng chờ ~2 phút cho model đang 503 rồi mới lùi.
     # Model cuối chuỗi luôn được thử (đường lùi chót).
-    active = [m for m in chain if _skip_until.get(m, 0) <= time.time()] or chain[-1:]
+    active = ([m for m in chain if _skip_until.get(m, 0) <= time.time()]
+              or [m for m in chain if not gemini_paid.split(m)[1]][-1:])     # đường lùi chót: model MIỄN PHÍ cuối
     for model in active:
+        base, paid = gemini_paid.split(model)
+        # key trả phí: chỉ sau khi CHÍNH model đó (miễn phí) hết hạn mức ngày, còn trần lượt / còn tiền
+        if paid and (base not in _daily_out or not gemini_paid.available()):
+            continue
+        if paid:
+            log.warning("%s hết hạn mức miễn phí — dùng key trả phí (tín dụng Google AI Pro)", base)
         for attempt in range(3):
             try:
                 # timeout: model mới đông khách có khi treo hàng phút thay vì báo 503 -> coi là tạm thời
+                extra = {"api_key": gemini_paid.key()} if paid else {}
                 agent = Agent(role=role, goal=goal, backstory="",
-                              llm=LLM(model=model, temperature=0.7, timeout=150), verbose=False)
+                              llm=LLM(model=base, temperature=0.7, timeout=150, **extra), verbose=False)
                 task = Task(description=description, expected_output=expected_output, agent=agent)
-                return str(Crew(agents=[agent], tasks=[task], verbose=False).kickoff())
+                out = str(Crew(agents=[agent], tasks=[task], verbose=False).kickoff())
+                if paid:
+                    gemini_paid.record("writer" if base == os.getenv("WRITER_MODEL") else "llm")
+                return out
             except Exception as exc:
+                if paid and gemini_paid.is_depleted(exc):
+                    gemini_paid.mark_depleted()          # hết số dư trả trước: thôi dùng key trả phí hôm nay
+                    last_exc = exc
+                    break
                 if not _is_transient(exc):
                     raise
                 last_exc = exc
@@ -78,6 +103,8 @@ def _run_single_task(role: str, goal: str, description: str, expected_output: st
                     # hết hạn mức NGÀY (vd gemini-3-flash miễn phí chỉ 20 lượt/ngày, đo 19/11): chờ vô ích
                     log.warning("%s hết hạn mức ngày — chuyển model dự phòng", model)
                     _skip_until[model] = time.time() + 12 * 3600
+                    if not paid:
+                        _daily_out.add(base)
                     break
                 wait = 20 * (attempt + 1)
                 log.warning("%s quá tải (lần %d) — chờ %ds rồi thử lại", model, attempt + 1, wait)

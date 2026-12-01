@@ -32,6 +32,7 @@ class QuotaExhausted(RuntimeError):
 # Model đã cạn quota trong tiến trình này -> các cảnh sau bỏ qua luôn, khỏi chờ lại.
 # (Mỗi lượt assemble là một tiến trình mới nên sang hôm sau tập này tự rỗng.)
 _spent = set()
+_paid_ok = {True}        # rỗng = key trả phí đã chạm trần / hết tiền trong tiến trình này (src/gemini_paid.py)
 
 
 def _model_chain() -> list:
@@ -144,9 +145,37 @@ def synth(text: str, out_path: Path, timeout: int = 120) -> Path:
                 last = f"{model}: HTTP {r.status_code} {r.text[:200]}"
                 log.warning("TTS %s từ chối (HTTP %d): %s", model, r.status_code, r.text[:200])
                 break
+    # Mọi model miễn phí cạn quota NGÀY -> đọc bằng key trả phí (tín dụng Google AI Pro, src/gemini_paid.py) thay vì
+    # chờ lượt chạy bù buổi chiều. Một video ~1 lượt gọi (đọc gộp cả bài).
+    spent = [m for m in chain if m in _spent]
+    if spent and _paid_ok:
+        from .. import gemini_paid
+        if gemini_paid.available():
+            try:
+                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{chain[0]}:generateContent",
+                                  params={"key": gemini_paid.key()}, json=body, timeout=timeout)
+            except requests.RequestException as exc:
+                r, last = None, f"{chain[0]} (trả phí): {type(exc).__name__}"
+            if r is not None and r.status_code == 200:
+                try:
+                    audio = base64.b64decode(r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    out_path.write_bytes(audio)
+                    gemini_paid.record("tts")
+                    log.warning("TTS: hết hạn mức miễn phí — đã đọc bằng key trả phí (%s)", chain[0])
+                    return out_path
+                except (KeyError, IndexError, TypeError, ValueError):
+                    last = f"{chain[0]} (trả phí): 200 nhưng không có âm thanh"
+            elif r is not None:
+                last = f"{chain[0]} (trả phí): HTTP {r.status_code} {r.text[:120]}"
+                if r.status_code == 402 or gemini_paid.is_depleted(r.text):
+                    gemini_paid.mark_depleted()
+                    _paid_ok.clear()
+                elif r.status_code == 429:
+                    _paid_ok.clear()                     # key trả phí cũng chạm trần: thôi trong tiến trình này
+            log.warning("TTS bằng key trả phí không thành: %s", last)
     # Có model cạn quota -> chạy lại sau là được (kể cả khi model dự phòng khác bị
     # lỗi kiểu khác, ví dụ ghi sai tên): báo "tạm thời". Còn lại mới là hỏng thật.
-    spent = [m for m in chain if m in _spent]
     if spent:
         raise QuotaExhausted(f"Hết quota TTS ({', '.join(spent)}). Lỗi cuối: {last}")
     raise RuntimeError(f"TTS thất bại trên mọi model: {last}")

@@ -392,6 +392,13 @@ def run_weekly(dry_run: bool = False, use_telegram: bool = True, now: datetime =
         con.close()      # Windows: kết nối mở giữ khóa file DB
 
 
+def _paid_lines(now) -> list:
+    """Lượt gọi Gemini bằng key trả phí (tín dụng Google AI Pro, src/gemini_paid.py) 7 ngày qua — chưa có key: rỗng."""
+    from .. import gemini_paid
+    line = gemini_paid.week_line(now)
+    return ["", line] if line else []
+
+
 def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
     now = now or datetime.now(timezone.utc)
     videos = published_videos(con)
@@ -504,7 +511,8 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
                        (lambda: learning.weekly_lines(con, now), "tự học"),
                        (lambda: style.weekly_lines(con, now, style_notes), "học cách dựng"),
                        (lambda: community.weekly_lines(con, now), "cộng đồng"),
-                       (lambda: topics.weekly_lines(con, now), "chủ đề được yêu cầu")):
+                       (lambda: topics.weekly_lines(con, now), "chủ đề được yêu cầu"),
+                       (lambda: _paid_lines(now), "Gemini trả phí")):
         try:
             report = "\n".join([report] + part())
         except Exception as exc:
