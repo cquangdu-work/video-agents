@@ -318,5 +318,74 @@ class VoiceDirectionTest(unittest.TestCase):
         self.assertTrue(tts.uses_interactions("gemini-3.8-flash-lite-tts"))
 
 
+class LyriaPoolTest(unittest.TestCase):
+    CFG = {"music": {"generate": {"enabled": True, "per_week": 4, "target_per_mood": 2}}}
+
+    def _post(self, calls):
+        import base64
+
+        class R:
+            status_code = 200
+            text = ""
+
+            def json(self):
+                return {"steps": [{"type": "model_output", "content": [
+                    {"type": "text", "text": "{}"}, {"type": "audio", "data": base64.b64encode(b"ID3x").decode()}]}]}
+
+        def fake(url, headers=None, json=None, timeout=None):
+            calls.append(json)
+            return R()
+        return fake
+
+    def test_refill_fills_fewest_moods_and_respects_week_and_target(self):
+        from src import gemini_paid
+        from src.audio import lyria, music
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "calm-Osaka Rain - ALBIS.mp3").write_bytes(b"x")
+        calls = []
+        now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        with mock.patch.object(gemini_paid, "available", return_value=True), \
+                mock.patch.object(gemini_paid, "key", return_value="k"), \
+                mock.patch.object(gemini_paid, "record"):
+            made = lyria.refill(self.CFG, tmp, now, post=self._post(calls))
+            self.assertEqual(len(made), 4)                                  # per_week
+            self.assertEqual(sorted(music.mood_of_file(p) for p in made), ["bright", "calm", "calm", "serious"])
+            self.assertTrue(all("Instrumental only" in c["input"] and c["model"] == "lyria-3.5" for c in calls))
+            self.assertEqual(lyria.refill(self.CFG, tmp, now, post=self._post(calls)), [])   # tuần này đủ rồi
+            later = lyria.refill(self.CFG, tmp, now + timedelta(days=7), post=self._post(calls))
+            self.assertEqual(len(later), 2)                                 # còn thiếu tới target_per_mood = 2
+            self.assertEqual(lyria.refill(self.CFG, tmp, now + timedelta(days=14), post=self._post(calls)), [])
+        self.assertEqual(lyria.refill({"music": {}}, tmp, now), [])         # chưa bật: không gọi gì
+
+    def test_generated_tracks_are_preferred_and_credited(self):
+        from src.audio import music
+        tracks = [{"name": "calm-Osaka Rain - ALBIS.mp3", "mood": "calm"},
+                  {"name": "calm-Lyria 20261201-1 - Google Lyria.mp3", "mood": "calm"}]
+        pick = music.choose_track(tracks, "calm", {}, "s", prefer_generated=True, limit=3)
+        self.assertTrue(music.is_generated(pick["name"]))
+        busy = {"calm-Lyria 20261201-1 - Google Lyria.mp3": 3}
+        self.assertFalse(music.is_generated(music.choose_track(tracks, "calm", busy, "s", True, 3)["name"]))
+        self.assertIn("AI", music.credit("calm-Lyria 20261201-1 - Google Lyria.mp3"))
+
+    def test_generated_track_unlocks_music_on_all_platforms(self):
+        import json
+        from src.publish import music_rights
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "data" / "render" / "audio_7").mkdir(parents=True)
+        (tmp / "data" / "render" / "audio_7" / "meta.json").write_text(
+            json.dumps({"music": "calm-Lyria 20261201-1 - Google Lyria.mp3"}), encoding="utf-8")
+        (tmp / "nomusic_7.mp4").write_bytes(b"x")
+        video = {"id": 1, "script_id": 7, "file": "output/final_7.mp4"}
+        with mock.patch.object(music_rights, "OUTPUT", tmp), mock.patch.object(music_rights, "ROOT", tmp):
+            self.assertEqual(music_rights.file_for(video, "facebook", {}), tmp / "output/final_7.mp4")
+            self.assertIn("Nhạc nền", music_rights.caption_for("Nhạc nền: nhạc do AI tạo (Google Lyria)", video,
+                                                               "tiktok", {}))
+
+    def test_korean_narration_gets_mood(self):
+        from src.audio import music
+        self.assertEqual(music.pick_mood("지진과 홍수로 사망자가 늘었습니다"), "serious")
+        self.assertEqual(music.pick_mood("한국이 일본을 추월하며 1위 기록"), "bright")
+
+
 if __name__ == "__main__":
     unittest.main()

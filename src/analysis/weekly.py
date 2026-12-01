@@ -474,6 +474,13 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
             playlists.backfill(con, cfg, token)
         except Exception as exc:
             log.warning("Danh sách phát lỗi: %s", exc)
+        try:
+            from ..audio import lyria              # KHO NHẠC TỰ TẠO (Du chốt cách B 01/12/2026): thêm vài bài mỗi tuần
+            made = lyria.refill(cfg)
+            if made:
+                log.info("Kho nhạc: thêm %d bài Lyria", len(made))
+        except Exception as exc:
+            log.warning("Tạo nhạc Lyria lỗi: %s", exc)
         if use_telegram:
             try:
                 from .. import backup              # SAO LƯU ra ngoài VM: DB + learned.yaml vào Telegram của Du

@@ -130,7 +130,8 @@ def finalize(raw: dict, idea: dict, scenes: list, cfg: dict, music_credit: str =
         # Ghi công luôn: bài thư viện "không cần ghi công" thì thừa cũng không sao, bài Creative
         # Commons thì BẮT BUỘC — file tải về không mang theo loại giấy phép nên không phân biệt được
         library = cfg.get('music', {}).get('library', 'YouTube Audio Library')
-        extras.append(lang.pick(vi="Nhạc nền: ", ko="배경음악: ") + f"{music_credit} ({library})")
+        tail = "" if "Lyria" in music_credit else f" ({library})"      # bài tự tạo: ghi công đã nói rõ nguồn
+        extras.append(lang.pick(vi="Nhạc nền: ", ko="배경음악: ") + f"{music_credit}{tail}")
     if pub.get("disclosure"):
         extras.append(pub["disclosure"])
     if hashtags:

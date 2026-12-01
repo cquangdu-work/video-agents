@@ -232,6 +232,12 @@ music:
   max_uses_per_week: 3
   library: "YouTube Audio Library"
   license: "YouTube Audio Library — dùng trong video YouTube; mô tả luôn ghi công tên bài + tác giả"
+  # KHO NHẠC TỰ TẠO bằng Google Lyria (Du chốt "cách B" 01/12/2026, src/audio/lyria.py): lượt Phân tích Chủ nhật thêm
+  # per_week bài (tâm trạng ít bài nhất trước) tới khi mỗi tâm trạng đủ target_per_mood thì dừng. Key TRẢ PHÍ
+  # (~$0,08 / bài: 6 bài/tuần ≈ $2/tháng, 48 bài ≈ $3,8 tổng). Thư mục nhạc dùng chung hai kênh -> không tạo trùng.
+  # Video ưu tiên bài tự tạo (prefer_generated) -> đăng được bản CÓ nhạc lên Reels / Instagram / TikTok.
+  prefer_generated: true
+  generate: {enabled: true, per_week: 6, target_per_mood: 16}
 
 pacing:
   scene_seconds_min: 2

@@ -9,6 +9,10 @@ Vì vậy: YouTube nhận bản phát hành (có nhạc); nền tảng khác nh�
 code tự tổng hợp), assemble dựng cùng lúc bằng một lượt ffmpeg. Muốn mở lại cho nền tảng nào (khi có nhạc được cấp
 phép cho nơi đó): thêm tên vào `publish.music_platforms` trong cấu hình kênh. TikTok: Du có thể chọn nhạc có bản
 quyền của chính TikTok trong app khi đăng từ hộp thư.
+
+Ngoại lệ (Du chốt cách B 01/12/2026): video dùng bài nhạc TỰ TẠO bằng Google Lyria (src/audio/lyria.py, ghi trong
+data/render/audio_<id>/meta.json) đăng bản có nhạc ở mọi nền tảng. Naver Clip vẫn nhận bản không nhạc (Naver không tính
+clip "phần lớn do AI tạo" — bớt một phần AI).
 """
 import logging
 from pathlib import Path
@@ -23,6 +27,17 @@ log = logging.getLogger(__name__)
 def music_platforms(cfg: dict) -> tuple:
     value = ((cfg or {}).get("publish") or {}).get("music_platforms")
     return tuple(value) if isinstance(value, (list, tuple)) else DEFAULT_PLATFORMS
+
+
+def generated_track(script_id) -> bool:
+    """Video dùng bài nhạc TỰ TẠO (Google Lyria, src/audio/lyria.py) -> đăng bản có nhạc ở mọi nền tảng được."""
+    import json
+    from ..audio.music import is_generated
+    try:
+        meta = json.loads((ROOT / "data" / "render" / f"audio_{script_id}" / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return is_generated(meta.get("music"))
 
 
 def no_music_path(script_id) -> Path:
@@ -47,7 +62,7 @@ def file_for(video: dict, platform: str, cfg: dict) -> Path:
     """File đem đăng lên `platform`. Nền tảng không được dùng nhạc mà chưa có bản không nhạc (video dựng trước 01/12/2026,
     hoặc dựng bằng engine dự phòng Manim) -> bản phát hành, kèm cảnh báo trong log."""
     main = ROOT / video["file"]
-    if platform in music_platforms(cfg) or not video.get("script_id"):
+    if platform in music_platforms(cfg) or not video.get("script_id") or generated_track(video["script_id"]):
         return main
     clean = no_music_path(video["script_id"])
     if clean.exists():

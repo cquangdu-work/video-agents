@@ -25,14 +25,26 @@ MUSIC_DIR = ROOT / "assets" / "music"
 MOODS = ("calm", "bright", "serious")
 EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
 DEFAULT_LICENSE = "YouTube Audio Library — không yêu cầu ghi công"
+# Bài TỰ TẠO bằng Google Lyria (src/audio/lyria.py, 01/12/2026): tên file có GENERATED_TAG; dùng được trên mọi nền tảng
+GENERATED_TAG = "Google Lyria"
+GENERATED_LICENSE = ("Tạo bằng Google Lyria (Gemini API, key trả phí) — điều khoản Gemini API: Google không nhận quyền"
+                     " sở hữu nội dung tạo ra; dùng được trên mọi nền tảng")
+
+
+def is_generated(name) -> bool:
+    return GENERATED_TAG in str(name or "")
 
 # Từ khoá nhận tâm trạng (đã bỏ dấu cách thừa, so chữ thường). Kênh nói chuyện số liệu nên
 # phần lớn video là "calm"; chỉ đổi khi lời đọc nghiêng rõ về một phía.
 SERIOUS_WORDS = ("tử vong", "chết", "thiệt mạng", "nạn nhân", "thiên tai", "động đất", "lũ lụt",
                  "bão", "khủng hoảng", "chiến tranh", "ung thư", "tự tử", "ô nhiễm", "dịch bệnh",
-                 "báo động", "thảm hoạ", "thảm họa", "nắng nóng", "đói", "nghèo đói", "tai nạn")
+                 "báo động", "thảm hoạ", "thảm họa", "nắng nóng", "đói", "nghèo đói", "tai nạn",
+                 # kênh Hàn (trước 01/12/2026 lời đọc tiếng Hàn luôn ra "calm")
+                 "사망", "숨져", "재난", "지진", "홍수", "태풍", "위기", "전쟁", "암 ", "자살", "오염", "질병", "사고",
+                 "폭염", "빈곤", "멸종", "소멸")
 BRIGHT_WORDS = ("tăng trưởng", "vượt", "kỷ lục", "dẫn đầu", "bứt phá", "tăng gấp", "cuộc đua",
-                "lần đầu", "thành công", "vươn lên", "hạng 1", "đứng đầu", "tăng mạnh", "nhanh nhất")
+                "lần đầu", "thành công", "vươn lên", "hạng 1", "đứng đầu", "tăng mạnh", "nhanh nhất",
+                "성장", "추월", "기록", "1위", "선두", "급증", "역전", "최고", "처음", "성공", "앞질")
 
 
 def mood_of_file(path: Path) -> str:
@@ -57,7 +69,8 @@ def register(con, tracks: list, license_text: str = DEFAULT_LICENSE) -> None:
     for t in tracks:
         con.execute("INSERT OR IGNORE INTO assets (kind, name, tags, license, note, created_at)"
                     " VALUES ('music', ?, ?, ?, ?, ?)",
-                    (t["name"], t["mood"], license_text, f"assets/music/{t['name']}", now))
+                    (t["name"], t["mood"], GENERATED_LICENSE if is_generated(t["name"]) else license_text,
+                     f"assets/music/{t['name']}", now))
     con.commit()
 
 
@@ -74,14 +87,19 @@ def pick_mood(text: str) -> str:
     return "calm"
 
 
-def choose_track(tracks: list, mood: str, uses: dict, salt: str = ""):
+def choose_track(tracks: list, mood: str, uses: dict, salt: str = "", prefer_generated: bool = False,
+                 limit: int = None):
     """Chọn bài: cùng nhóm tâm trạng (thiếu thì lùi về 'calm', rồi bất kỳ), ít dùng nhất trong 7
     ngày (uses: {tên: số lần}); hoà thì dựa vào `salt` (mã video) để mỗi video ra bài khác nhau
-    nhưng chạy lại cùng video thì vẫn đúng bài cũ."""
+    nhưng chạy lại cùng video thì vẫn đúng bài cũ. prefer_generated: trong nhóm có bài TỰ TẠO (Lyria) chưa chạm trần
+    `limit` lần/tuần thì chỉ chọn trong chúng (bài tự tạo đăng được cả Reels / TikTok — music_rights)."""
     pool = ([t for t in tracks if t["mood"] == mood] or [t for t in tracks if t["mood"] == "calm"]
             or list(tracks))
     if not pool:
         return None
+    if prefer_generated:
+        gen = [t for t in pool if is_generated(t["name"]) and (limit is None or uses.get(t["name"], 0) < limit)]
+        pool = gen or pool
     tie = lambda t: hashlib.sha1(f"{salt}|{t['name']}".encode("utf-8")).hexdigest()
     return min(pool, key=lambda t: (uses.get(t["name"], 0), tie(t)))
 
@@ -133,7 +151,11 @@ def gain_for(lufs, target_lufs: float, fallback_db: float) -> float:
 
 
 def credit(name: str) -> str:
-    """'bright-New Land - ALBIS.mp3' -> 'New Land — ALBIS' (ghi công trong mô tả video)."""
+    """'bright-New Land - ALBIS.mp3' -> 'New Land — ALBIS' (ghi công trong mô tả video). Bài tự tạo -> câu nói rõ nhạc
+    do AI tạo (metadata.finalize không gắn thêm tên thư viện)."""
+    if is_generated(name):
+        from .. import lang
+        return lang.pick(vi="nhạc do AI tạo (Google Lyria)", ko="AI 생성 음악 (Google Lyria)")
     stem = Path(name).stem
     m = re.match(r"\s*([a-zA-Z]+)\s*[-_ ]\s*(.+)$", stem)
     if m and m.group(1).lower() in MOODS:
@@ -154,8 +176,9 @@ def select(con, narration: str, salt: str, cfg: dict, folder: Path = MUSIC_DIR, 
     from ..assets_db import uses_last_week
     uses = {t["name"]: uses_last_week(con, t["name"]) for t in tracks}
     wanted = pick_mood(narration)
-    track = choose_track(tracks, wanted, uses, salt)
     limit = int(mcfg.get("max_uses_per_week", 3))
+    track = choose_track(tracks, wanted, uses, salt, prefer_generated=bool(mcfg.get("prefer_generated", True)),
+                         limit=limit)
     if uses.get(track["name"], 0) >= limit:
         log.warning("Nhạc '%s' đã dùng %d lần trong 7 ngày (trần %d) — kho nhạc nhóm '%s' cần thêm bài",
                     track["name"], uses[track["name"]], limit, track["mood"])
