@@ -113,7 +113,21 @@ def render(props: dict, out: Path, concurrency: int = 3, crf: int = 23, composit
 # Không đổi gì phía Biên kịch/Sản xuất: cùng spec, chỉ đổi cách vẽ.
 # =====================================================================================
 
-LOCATOR_MIN_SECONDS = 2.2    # cảnh định vị: bản đồ cần ~1,5 giây để tô + hiện tên
+_YEAR_WORD = re.compile(r"\bnăm\b|년|연도|\byear", re.I)
+
+
+def is_year_number(value: float, title: str, suffix: str, voice: str = "") -> bool:
+    """Số lớn là MỐC NĂM ("Năm bắt đầu nghiên cứu: 2020", lời đọc "…năm 2027") -> hiện "2020", không "2.020". Không
+    đơn vị (hoặc đơn vị "năm"/"년"), và tiêu đề nói về năm hoặc lời đọc gọi số đó là năm; "2.020 chai" là số đếm."""
+    s = str(suffix or "").strip().lower()
+    if not (float(value).is_integer() and 1800 <= value <= 2100 and s in ("", "năm", "년")):
+        return False
+    y = str(int(value))
+    return bool(_YEAR_WORD.search(str(title or "") + " " + s)
+                or re.search(rf"\bnăm\s+{y}\b|{y}\s*년|\b(?:in|since)\s+{y}\b", str(voice or ""), re.I))
+
+
+LOCATOR_MIN_SECONDS = 1.8    # cảnh định vị tô + hiện tên trong ~0,9 giây (MapView, s.locator)
 MAX_LOCATED = 3              # tối đa bấy nhiêu NƯỚC được định vị trong một video (mỗi nước một lần)
 WEB_KINDS = {"intro", "statement", "big_number", "versus", "bar_chart", "percent", "line_chart",
              "map", "bar_race"}
@@ -518,6 +532,8 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
             title, suffix = str(p.get("title", "")), str(p.get("suffix") or "")
             out.update(title=title, value=v, dec=label_decimals(v, dec), suffix=suffix,
                        color=colors.get(p.get("color", "accent"), colors["accent"]))
+            if is_year_number(v, title, suffix, voice):
+                out["year"] = True
             named = [s for s in (world or {}).get("series", []) if s["label"].lower() in title.lower()]
             if len(named) == 1:
                 out["flag"] = named[0]["flag"]

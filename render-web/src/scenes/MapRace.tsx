@@ -27,7 +27,8 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
   // Cảnh MỞ ĐẦU (26/11/2026): bản đồ tô gần xong ngay khung đầu, viền nước mình + bảng số hiện trong ~0,5 giây.
   // Đo thật: tô dần tới giây ~2,5 làm khung 0 gần như màn hình tối, 37-63% người xem lướt qua ngay giây đầu.
   // (Story.tsx đã cho cảnh mở đầu chạy trước HOOK_HEAD = 0,6 giây: tl ở khung đầu = 0,6.)
-  const hook = React.useContext(HookContext);
+  // cảnh ĐỊNH VỊ (s.locator, 01/12/2026): một-hai nước, cảnh 2 giây -> tô + hiện tên trong ~0,9 giây như cảnh mở đầu
+  const hook = React.useContext(HookContext) || !!s.locator;
   const fillStart = hook ? 0.1 : 0.35, fillSpan = hook ? 0.8 : Math.max(0.6, 0.4 * dur);
   const fillEnd = fillStart + fillSpan;
   const late = ramp(tl, fillEnd - 0.1, fillEnd + 0.4);

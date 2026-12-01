@@ -50,6 +50,7 @@ export type StatementScene = Span & {
 };
 export type BigNumberScene = Span & {
   kind: "big_number"; title: string; value: number; dec: number; suffix: string; color: string; flag?: string;
+  year?: boolean; // số là mốc năm: viết liền, không dấu nhóm nghìn
   isotype?: { mode: "share" | "per100"; count: number; icon?: string; noun: string };
   chart?: ChartState;
 };
@@ -87,6 +88,7 @@ export type MapScene = Span & {
     lines?: boolean; // false: không vẽ hai đường nối khung đánh dấu với ô (ô Seoul ở xa, đường cắt ngang bản đồ)
   };
   panel?: { label: string; value: string; color: string; pos: string }[];
+  locator?: boolean; // cảnh định vị (web_map.locator_props): tô nhanh, không số
 };
 export type BarRaceScene = Span & {
   kind: "bar_race"; title: string; years: number[]; unit: string;

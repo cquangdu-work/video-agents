@@ -136,6 +136,7 @@ def map_props(p: dict, colors: dict) -> dict:
             names.append({"text": text, "x": round(x, 1), "y": round(y - size * 0.9, 1), "anchor": "middle",
                           "size": size, "color": colors["text"]})
         out["names"] = names
+        out["locator"] = True
         if region == "asia":
             return out
 

@@ -169,7 +169,8 @@ const PeopleGrid: React.FC<{ s: BigNumberScene; brand: Brand; tl: number; dur: n
 };
 
 export const BigNumber: React.FC<P<BigNumberScene>> = ({ s, brand, tl, dur }) => {
-  const txt = fmtDec(s.value, s.dec);
+  // mốc NĂM viết liền ("2020", không phải "2.020" — ca thật video #19 kênh Việt, 25/11/2026)
+  const txt = s.year ? String(Math.round(s.value)) : fmtDec(s.value, s.dec);
   const final = txt;
   const grow = pop(tl, 0.05, 0.45);
   const panel = !!s.chart;

@@ -218,6 +218,17 @@ class LocatorTest(unittest.TestCase):
         self.assertEqual(props["scenes"][1]["kind"], "statement")
 
 
+class YearNumberTest(unittest.TestCase):
+    def test_year_big_numbers_are_not_grouped(self):
+        # ca thật video #19 kênh Việt: "Năm bắt đầu nghiên cứu 2.020", "Phủ sóng toàn quốc 2.027"
+        self.assertTrue(web.is_year_number(2020, "Năm bắt đầu nghiên cứu", ""))
+        self.assertTrue(web.is_year_number(2027, "Phủ sóng toàn quốc", "", "Robot sẽ phủ sóng toàn quốc vào năm 2027."))
+        self.assertTrue(web.is_year_number(2024, "출생아", "", "2024년 출생아는"))
+        self.assertFalse(web.is_year_number(2020, "Số chai", "chai", "xếp 2.020 chai"))
+        self.assertFalse(web.is_year_number(1800, "Sản lượng mỗi ngày", "", "xếp 1.800 chai"))
+        self.assertFalse(web.is_year_number(2020.5, "Năm", ""))
+
+
 class MusicRightsTest(unittest.TestCase):
     def test_file_for(self):
         from src.publish import music_rights
