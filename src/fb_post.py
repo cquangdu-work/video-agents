@@ -102,10 +102,25 @@ Luật chính sách: {cfg.get('policy_rules', '')}"""
         text = re.sub(r"(?m)^\s*#\S+(\s+#\S+)*\s*$", "", text).strip()      # model hay tự chèn dòng hashtag
         bad = problems(text, idea, voices)
         if not bad:
-            return text
+            return with_source(text, idea.get("source_name"))
+
         log.info("Bài viết %s bị trả lại (lần %d): %s", platform, attempt + 1, "; ".join(bad))
         prompt = base + f"\n\nBẢN TRƯỚC BỊ TRẢ LẠI vì: {'; '.join(bad)}. Viết lại cho đạt."
     return ""
+
+
+SOURCE_LINE = re.compile(r"(?m)^\s*(출처|Nguồn)\s*[:：].*$")
+
+
+def with_source(text: str, source_name) -> str:
+    """Dòng nguồn do CODE đặt từ tên nguồn thật của ý tưởng (model chỉ được dặn viết). Ca thật 01/12/2026: bài viết
+    kèm video #19 kênh Hàn ghi "출처: 숫자세계" — tên kênh, không phải nguồn. Không biết nguồn thì giữ nguyên."""
+    name = str(source_name or "").strip()
+    if not name:
+        return text
+    line = lang.pick(vi="Nguồn: ", ko="출처: ") + name
+    body = SOURCE_LINE.sub("", str(text or "")).rstrip()
+    return re.sub(r"\n{3,}", "\n\n", body) + "\n\n" + line
 
 
 def strip_hashtags(text: str) -> str:

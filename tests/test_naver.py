@@ -64,6 +64,23 @@ class ClipTextTest(NaverCase):
         self.assertNotIn("#저출산", t)
         self.assertTrue(t.endswith(naver.AI_NOTE))          # luật chương trình: ghi rõ phần dùng AI
         self.assertLessEqual(len(t), naver.CLIP_TEXT_MAX)
+        self.assertNotIn("\n\n\n", t)
+
+    def test_description_ai_line_is_replaced_not_repeated(self):
+        v = dict(self.video(), description="설명\n\nAI 음성으로 제작했습니다. 모든 수치는 게시 전에 출처와 대조했습니다.\n#숫자세계")
+        t = naver.clip_text(v)
+        self.assertNotIn("AI 음성으로", t)
+        self.assertEqual(t.count("AI"), naver.AI_NOTE.count("AI"))
+
+    def test_post_source_line_is_set_by_code(self):
+        """Ca thật 01/12/2026: bài viết kèm video #19 ghi "출처: 숫자세계" (tên kênh, không phải nguồn)."""
+        img = self.root / "i.jpg"; img.write_bytes(b"x")
+        v = dict(self.video(), ig_post="LAP1-B 은하의 산소량은 태양의 240분의 1이에요.\n\n출처: 숫자세계\n\n#숫자세계 #우주",
+                 ig_post_image=str(img))
+        from src import lang
+        text, _ = naver.post_parts(v, "ScienceDaily Top")
+        self.assertNotIn("숫자세계\n", text.split("#")[0])
+        self.assertIn(lang.pick(vi="Nguồn: ", ko="출처: ") + "ScienceDaily Top\n\n#숫자세계 #우주\n\n※ AI", text)
 
 
 class PackageTest(NaverCase):

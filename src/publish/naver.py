@@ -20,6 +20,7 @@ Luật của chương trình cần giữ (nguyên văn thông báo):
   - clip phải giữ công khai tới ngày công bố kết quả.
 """
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,9 +31,10 @@ log = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "output"
-AI_NOTE = ("※ AI 활용 안내: 공개 통계(출처 표기)의 수치를 직접 확인해 차트로 만들었고, 대본 작성과 내레이션 음성에"
+AI_NOTE = ("※ AI 활용 안내: 출처(본문 표기)의 수치를 직접 대조해 차트·화면을 만들었고, 대본 작성과 내레이션 음성에"
            " AI를 활용했습니다.")
 MUSIC_LINE = ("배경음악:", "Nhạc nền:")        # mô tả YouTube ghi công nhạc — bản Naver không có nhạc nền
+AI_LINE = re.compile(r"AI 음성|giọng (đọc )?AI|AI voice", re.I)   # dòng nhãn AI sẵn có của mô tả: thay bằng AI_NOTE
 CLIP_TEXT_MAX = 1000
 HASHTAGS_MAX = 5
 
@@ -63,25 +65,35 @@ def clip_text(video: dict) -> str:
     tags, lines = [], []
     for line in caption(video).splitlines():
         s = line.strip()
-        if s.startswith(MUSIC_LINE):
+        if s.startswith(MUSIC_LINE) or AI_LINE.search(s):
             continue
         if s.startswith("#"):
             tags += [w for w in s.split() if w.startswith("#")]
             continue
         lines.append(line)
-    body = "\n".join(lines).strip()
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     tags = list(dict.fromkeys(tags))[:HASHTAGS_MAX]
     tail = ("\n\n" + " ".join(tags) if tags else "") + "\n\n" + AI_NOTE
     return body[:CLIP_TEXT_MAX - len(tail)].rstrip() + tail
 
 
-def post_parts(video: dict):
-    """(chữ, ảnh) của 게시물 클립 = bài viết ảnh đã duyệt cùng video (Instagram, không có thì Facebook), hoặc None."""
+def post_parts(video: dict, source_name: str = None):
+    """(chữ, ảnh) của 게시물 클립 = bài viết ảnh đã duyệt cùng video (Instagram, không có thì Facebook), hoặc None.
+    Dòng 출처 đặt lại theo nguồn thật (fb_post.with_source); hashtag giữ ở cuối, trước dòng AI_NOTE."""
+    from ..fb_post import strip_hashtags, with_source
     text = (video.get("ig_post") or video.get("fb_post") or "").strip()
     image = video.get("ig_post_image") or video.get("fb_post_image")
     if not text or not image or not Path(image).exists():
         return None
-    return text + "\n\n" + AI_NOTE, Path(image)
+    tags = re.findall(r"(?m)^\s*(#\S+(?:\s+#\S+)*)\s*$", text)
+    body = with_source(strip_hashtags(text), source_name)
+    return body + ("\n\n" + tags[-1].strip() if tags else "") + "\n\n" + AI_NOTE, Path(image)
+
+
+def _source_of(con, video: dict):
+    row = con.execute("SELECT i.source_name FROM scripts s JOIN ideas i ON i.id = s.idea_id WHERE s.id = ?",
+                      (video.get("script_id"),)).fetchone()
+    return row[0] if row else None
 
 
 def _today(cfg: dict, now: datetime = None) -> str:
@@ -103,7 +115,7 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
     if db.get_state(con, key) and not force:
         return False
     want_video = force or packages_today(con, cfg, now) < int(ncfg.get("videos_per_day", 1))
-    post = post_parts(video)
+    post = post_parts(video, _source_of(con, video))
     if not want_video and not post:
         return False
     sent = False

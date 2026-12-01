@@ -46,6 +46,10 @@ class FbPostTextTest(unittest.TestCase):
         self.assertEqual(got, GOOD)                              # dòng hashtag model tự chèn bị gọt
         self.assertEqual(fb_post.draft(IDEA, VOICES, {"channel": {"name": "K", "description": "d"}},
                                        run=lambda **k: "Sai lầm! 99% người không biết."), "")
+        # dòng nguồn do code đặt (ca thật 01/12/2026: model ghi tên KÊNH làm nguồn)
+        got = fb_post.draft(IDEA, VOICES, {"channel": {"name": "K", "description": "d"}},
+                            run=lambda **k: GOOD.replace("Nguồn: World Bank Open Data", "Nguồn: Thế giới qua con số"))
+        self.assertEqual(got, GOOD)
 
     def test_hashtags_and_frame_choice(self):
         cfg = {"publish": {"hashtags_fixed": ["#thegioiquaconso", "#Shorts"]}}
