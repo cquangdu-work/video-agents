@@ -246,5 +246,42 @@ class MusicRightsTest(unittest.TestCase):
                              tmp / "output/final_7.mp4")             # video dài: chỉ YouTube
 
 
+class NoMusicCaptionTest(unittest.TestCase):
+    DESC = "Nguồn: OWID\nNhạc nền: Osaka Rain — ALBIS\n#숫자세계"
+
+    def test_credit_removed_only_when_file_has_no_music(self):
+        from src.publish import music_rights
+        tmp = Path(tempfile.mkdtemp())
+        video = {"id": 1, "script_id": 7, "file": "output/final_7.mp4"}
+        with mock.patch.object(music_rights, "OUTPUT", tmp), mock.patch.object(music_rights, "ROOT", tmp):
+            self.assertIn("Nhạc nền", music_rights.caption_for(self.DESC, video, "tiktok", {}))   # đăng bản có nhạc
+            (tmp / "nomusic_7.mp4").write_bytes(b"x")
+            out = music_rights.caption_for(self.DESC, video, "tiktok", {})
+            self.assertNotIn("Nhạc nền", out)
+            self.assertIn("Nguồn: OWID", out)
+            self.assertIn("Nhạc nền", music_rights.caption_for(self.DESC, video, "youtube", {}))
+
+
+class TikTokCoverTest(unittest.TestCase):
+    def _hint(self, scenes):
+        from src import review
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "data" / "render").mkdir(parents=True)
+        (tmp / "data" / "render" / "web_7.props.json").write_text(
+            '{"duration": 20, "scenes": %s}' % scenes, encoding="utf-8")
+        with mock.patch.object(review, "ROOT", tmp):
+            return review.tiktok_cover_hint({"id": 1, "script_id": 7})
+
+    def test_points_to_richest_scene(self):
+        hint = self._hint('[{"kind": "statement", "start": 0, "end": 3}, {"kind": "map", "start": 3, "end": 9}]')
+        self.assertIn("8,7", hint)
+        self.assertIn("bản đồ", hint)
+
+    def test_text_only_video_has_no_hint(self):
+        self.assertEqual(self._hint('[{"kind": "statement", "start": 0, "end": 3}]'), "")
+        from src import review
+        self.assertEqual(review.tiktok_cover_hint({"id": 1, "script_id": 999999}), "")      # chưa có props
+
+
 if __name__ == "__main__":
     unittest.main()

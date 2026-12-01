@@ -30,6 +30,19 @@ def no_music_path(script_id) -> Path:
     return OUTPUT / f"nomusic_{script_id}.mp4"
 
 
+MUSIC_LINE = ("배경음악:", "Nhạc nền:")        # dòng ghi công nhạc trong mô tả YouTube (src/publish/metadata.py)
+
+
+def without_music_credit(text: str) -> str:
+    """Bỏ dòng ghi công nhạc nền — chú thích đi kèm bản KHÔNG nhạc (ghi công bài không có trong video là sai)."""
+    return "\n".join(l for l in str(text or "").splitlines() if not l.strip().startswith(MUSIC_LINE)).strip()
+
+
+def caption_for(text: str, video: dict, platform: str, cfg: dict) -> str:
+    """Chú thích khớp với file thật đem đăng: bản không nhạc -> bỏ dòng ghi công nhạc."""
+    return text if file_for(video, platform, cfg) == ROOT / video["file"] else without_music_credit(text)
+
+
 def file_for(video: dict, platform: str, cfg: dict) -> Path:
     """File đem đăng lên `platform`. Nền tảng không được dùng nhạc mà chưa có bản không nhạc (video dựng trước 01/12/2026,
     hoặc dựng bằng engine dự phòng Manim) -> bản phát hành, kèm cảnh báo trong log."""

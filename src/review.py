@@ -447,7 +447,8 @@ def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
         db.set_state(con, key, "uploading")
         video = db.get_video(con, r["id"])
         try:
-            res = instagram.upload_reel(music_rights.file_for(video, "instagram", cfg), instagram.caption(video, cfg),
+            res = instagram.upload_reel(music_rights.file_for(video, "instagram", cfg),
+                                        music_rights.caption_for(instagram.caption(video, cfg), video, "instagram", cfg),
                                         bool(icfg.get("ai_generated", True)))
         except Exception as exc:
             log.exception("Đăng Instagram lỗi")
@@ -614,7 +615,8 @@ def push_facebook(con, video: dict, cfg: dict) -> None:
             state = "PUBLISHED"
     db.set_state(con, key, "uploading")
     try:
-        res = facebook.upload_reel(music_rights.file_for(video, "facebook", cfg), facebook.caption(video), state, at,
+        res = facebook.upload_reel(music_rights.file_for(video, "facebook", cfg),
+                                   music_rights.caption_for(facebook.caption(video), video, "facebook", cfg), state, at,
                                    bool(fcfg.get("ai_generated", True)))
     except facebook.FacebookAuthError as exc:
         db.set_state(con, key, "")
@@ -695,6 +697,28 @@ def tiktok_caption(video: dict) -> str:
     return "\n".join(x for x in [video.get("title") or "", "", *keep, tags] if x is not None).strip()
 
 
+COVER_NAMES = {"map": "bản đồ", "bar_race": "cuộc đua", "line_solo": "biểu đồ", "bar_chart": "biểu đồ cột",
+               "versus": "so sánh", "percent": "vòng %"}
+
+
+def tiktok_cover_hint(video: dict) -> str:
+    """Gợi ý ẢNH BÌA khi Du hoàn tất bài trong TikTok (API hộp thư không đặt được ảnh bìa). Ca thật 01/12/2026: lưới hồ
+    sơ TikTok kênh Hàn — ảnh bìa mặc định là khung đầu = thẻ chữ, video nào trông cũng như nhau; video duy nhất có ảnh
+    bìa là biểu đồ thật (cuộc đua tuổi thọ) được 318 lượt, các video thẻ chữ 89-144. Khung giàu hình nhất như ảnh bài
+    viết Facebook (fb_post.pick_frame); video chỉ có cảnh chữ / số lớn thì không gợi ý."""
+    from .fb_post import pick_frame
+    try:
+        props = json.loads((ROOT / "data" / "render" / f"web_{video['script_id']}.props.json").read_text(
+            encoding="utf-8"))
+        frame, kind = pick_frame(props)
+    except Exception:
+        return ""
+    if frame is None or kind not in COVER_NAMES:
+        return ""
+    return (f"🖼 Ảnh bìa: “Chỉnh sửa ảnh bìa” → chọn khung ở giây {lang.fixed(frame / 30, 1)}"
+            f" ({COVER_NAMES[kind]}) thay cho thẻ chữ mặc định.")
+
+
 def push_tiktok(con, video: dict, cfg: dict) -> None:
     """Đẩy video vào hộp thư TikTok của Du (nếu đã bật + đã kết nối). Mỗi video chỉ đẩy một lần;
     lỗi thì báo kèm nút thử lại. Chưa kết nối thì nhắc một lần, không chặn YouTube."""
@@ -724,10 +748,12 @@ def push_tiktok(con, video: dict, cfg: dict) -> None:
     log.info("Đã đẩy video #%d vào hộp thư TikTok (%s)", video["id"], res["status"])
     where = ("đã nằm trong hộp thư" if res["status"] == "SEND_TO_USER_INBOX"
              else f"đang xử lý ({res['status']}) — vài phút nữa sẽ vào hộp thư")
+    cover = tiktok_cover_hint(video)
     tg.send_message(
         f"📥 TikTok: video #{video['id']} {where}. Mở TikTok → Hộp thư → thông báo của app → hoàn tất"
-        " và đăng. Khi đăng: bật “Nội dung do AI tạo”.\n\n<b>Chú thích</b> (chạm để copy)\n"
-        + tg.code(tiktok_caption(video)), as_html=True)
+        " và đăng. Khi đăng: bật “Nội dung do AI tạo”." + (f"\n{cover}" if cover else "")
+        + "\n\n<b>Chú thích</b> (chạm để copy)\n"
+        + tg.code(music_rights.caption_for(tiktok_caption(video), video, "tiktok", cfg)), as_html=True)
 
 
 TT_REMIND_AFTER_HOURS = 6
@@ -778,7 +804,8 @@ def remind_tiktok_inbox(con, cfg: dict, now: datetime = None, status_of=None) ->
             tg.send_message(
                 f"⏰ TikTok: video #{vid} vẫn nằm trong hộp thư, chưa đăng.\n“{html.escape(str(video.get('title') or '')[:80])}”\n"
                 "Mở TikTok → Hộp thư → thông báo của app → hoàn tất và đăng (bật “Nội dung do AI tạo”).\n\n"
-                "<b>Chú thích</b> (chạm để copy)\n" + tg.code(tiktok_caption(video)), as_html=True)
+                "<b>Chú thích</b> (chạm để copy)\n"
+                + tg.code(music_rights.caption_for(tiktok_caption(video), video, "tiktok", cfg)), as_html=True)
             out.append(vid)
     return out
 
