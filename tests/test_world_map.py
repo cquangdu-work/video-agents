@@ -321,6 +321,15 @@ class VisualFirstTest(unittest.TestCase):
         self.assertEqual(crew.short_rich_scenes(got[:1], 3.4), [])
         self.assertEqual(crew.short_race_to_line(got[:1], 3.4)[0]["template"], "bar_race")
 
+    def test_picture_sharing_the_opening_sentence_comes_first(self):
+        # ca thật video Hàn #10: câu mở đầu chia cho cảnh chữ (hiện trước) và biểu đồ đường
+        spec = [{"template": "statement", "seconds": 2, "voice": self.HOOK, "params": {"text": "3배"}},
+                {"template": "line_chart", "seconds": 3, "voice": self.HOOK, "params": {"title": "출산율"}},
+                {"template": "versus", "seconds": 3, "voice": "Câu hai."}]
+        got = crew.visual_first(spec)
+        self.assertEqual([s["template"] for s in got], ["line_chart", "statement", "versus"])
+        self.assertEqual([s["voice"] for s in got[:2]], [self.HOOK, self.HOOK])
+
     def test_nothing_changes_when_video_opens_on_a_picture_or_has_none(self):
         opens = [{"template": "map", "seconds": 5, "voice": self.HOOK, "params": self.MAP},
                  {"template": "statement", "seconds": 3, "voice": "Câu hai."}]

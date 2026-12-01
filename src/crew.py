@@ -827,7 +827,15 @@ def visual_first(spec: list) -> list:
     if not runs:
         return spec
     hook, first = runs[0]
-    if any(spec[i].get("template") in LEAD_VISUALS for i in first):
+    inside = [i for i in first if spec[i].get("template") in LEAD_VISUALS]
+    if inside:
+        if inside[0] == first[0]:
+            return spec
+        # câu mở đầu chia cho cảnh chữ + hình (ca thật video Hàn #10: chữ "1960년 3배에서…" trước, biểu đồ sau) -> hình
+        # lên trước trong cùng câu. Giọng đọc gắn theo cảnh ĐẦU của câu nên bộ đệm giọng không lệch.
+        spec = list(spec)
+        spec.insert(first[0], spec.pop(inside[0]))
+        log.info("Câu mở đầu: %s lên trước cảnh chữ", spec[first[0]].get("template"))
         return spec
     later = next((j for j in range(first[-1] + 1, len(spec)) if spec[j].get("template") in LEAD_VISUALS), None)
     if later is None:

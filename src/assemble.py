@@ -300,7 +300,9 @@ def main():
         finally:
             con_.close()
     if args.out:
+        # bản thử: phong cách đã gán (không gán mới), núm KHOÁ theo cấu hình hiện tại (style.fixed — vd thẻ mở đầu 0 giây)
         st = with_db(lambda c: (style.get(c, args.script_id) or {}).get("assigned") or {})
+        st = {**st, **{k: v for k, v in style.plan(cfg)[1].items() if k in st}}
     else:
         st = with_db(lambda c: style.assign(c, args.script_id, cfg, legacy_spec=True))
 
