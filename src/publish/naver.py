@@ -101,6 +101,21 @@ def _source_of(con, video: dict):
     return row[0] if row else None
 
 
+def category_for(con, video: dict, ncfg: dict) -> str:
+    """카테고리 gợi ý cho một video: luật đầu tiên khớp tiêu đề + tên nguồn (`category_rules`), không thì `category`.
+    Danh sách 카테고리 của app (Du gửi ảnh 01/12/2026) có 경제 / 과학 / 테크 / 인문, 교양 / 이슈 / 건강, 의학…"""
+    row = con.execute("SELECT i.title, i.source_name FROM scripts s JOIN ideas i ON i.id = s.idea_id WHERE s.id = ?",
+                      (video.get("script_id"),)).fetchone() if video.get("script_id") else None
+    hay = " ".join(str(x or "") for x in (video.get("title"), *(row or ())))
+    for rule in ncfg.get("category_rules") or []:
+        try:
+            if re.search(str(rule.get("match") or ""), hay, re.I):
+                return str(rule.get("category") or "").strip()
+        except re.error as exc:
+            log.warning("Luật 카테고리 lỗi (%s): %s", rule, exc)
+    return str(ncfg.get("category") or "").strip()
+
+
 def _today(cfg: dict, now: datetime = None) -> str:
     return (now or datetime.now(timezone.utc)).astimezone(_tz(cfg)).date().isoformat()
 
@@ -139,7 +154,7 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
     if not want_video and not post:
         return False
     sent = False
-    cat = str(ncfg.get("category") or "").strip()
+    cat = category_for(con, video, ncfg)
     # 카테고리 là ô BẮT BUỘC của màn hình đăng (ảnh Du gửi 01/12/2026); Naver không công bố danh sách -> Du chọn một lần,
     # ghi vào publish.naver.category để bot nhắc đúng tên
     cat_step = f"카테고리: {cat}" if cat else "chọn 카테고리 (bắt buộc)"

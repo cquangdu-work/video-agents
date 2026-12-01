@@ -136,6 +136,18 @@ class PackageTest(NaverCase):
         self.assertEqual(naver.packages_today(self.con, NAVER_CFG, NOW), 1)
         self.assertEqual(naver.pending(self.con, NAVER_CFG, NOW), ([self.vid], [self.vid]))
 
+    def test_category_suggested_per_video(self):
+        ncfg = {"category": "인문, 교양", "category_rules": [{"category": "과학", "match": "ScienceDaily|은하"},
+                                                          {"category": "경제", "match": "GDP"}, {"category": "x", "match": "("}]}
+        self.assertEqual(naver.category_for(self.con, self.video(), ncfg), "인문, 교양")       # tiêu đề về 출산율
+        self.assertEqual(naver.category_for(self.con, dict(self.video(), title="130억 년 전 은하"), ncfg), "과학")
+        self.con.execute("UPDATE ideas SET source_name = 'ScienceDaily Top' WHERE id = 1"); self.con.commit()
+        self.assertEqual(naver.category_for(self.con, self.video(), ncfg), "과학")              # theo tên nguồn
+        cfg = json.loads(json.dumps(NAVER_CFG)); cfg["publish"]["naver"].update(ncfg)
+        (self.root / "output" / "naver_6.mp4").write_bytes(b"voice only")
+        naver.send_package(self.con, self.video(), cfg, NOW)
+        self.assertIn("카테고리: 과학", [c[2]["caption"] for c in self.sent if c[0] == "send_document"][0])
+
     def test_disabled_or_long_video_sends_nothing(self):
         off = json.loads(json.dumps(NAVER_CFG)); off["publish"]["naver"]["enabled"] = False
         self.assertFalse(naver.send_package(self.con, self.video(), off, NOW))

@@ -463,7 +463,13 @@ publish:
     videos_per_day: 1        # gói video mỗi ngày (kênh làm 2 Shorts/ngày; nhiệm vụ chỉ cần 10 video/tháng)
     mission: {clips: 10, posts: 15}   # nhiệm vụ cơ bản: 10 동영상 클립 HOẶC 15 게시물 클립 / tháng (đủ cả hai: bốc thăm thêm)
     remind_days: 5           # còn ≤ 5 ngày cuối tháng mà chưa đạt -> nhắc mỗi ngày
-    category: ""             # 카테고리 Du chọn trong app (ô bắt buộc; Naver không công bố danh sách) — ghi đúng tên hiện trong app
+    # 카테고리 (ô bắt buộc khi đăng). Tên ghi ĐÚNG như trong app (Du gửi ảnh danh sách 01/12/2026). Luật đầu tiên khớp
+    # tiêu đề + tên nguồn của video thắng; không khớp luật nào -> `category`.
+    category: "인문, 교양"    # số liệu dân số / xã hội / bản đồ / xếp hạng các nước
+    category_rules:
+      - {category: "테크", match: "인공지능|\\bAI\\b|로봇|반도체|전기차|스마트폰|인터넷|자율주행|배터리"}
+      - {category: "과학", match: "ScienceDaily|EurekAlert|arXiv|PubMed|우주|은하|블랙홀|혜성|행성|천문|망원경|기후|온난화|탄소|이산화탄소|CO2|재생에너지|에너지|전력|원자력|화석연료|과학자|연구진"}
+      - {category: "경제", match: "GDP|국내총생산|소득|경제|수출|수입|무역|물가|인플레이션|고용률|실업|임금|성장률|부채|금리|투자|FDI|생산량|산업|커피|쌀|관광"}
   tiktok:
     # BẬT 21/11/2026 (Du: "đổi luôn"): tài khoản TikTok của Du (đăng ký ở Hàn, Target user của app Sandbox) chuyển từ
     # kênh Việt sang kênh Hàn. Vẫn là hộp thư: bot đẩy bản nháp, Du mở app dán chú thích + bật "AI" rồi đăng.
