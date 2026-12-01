@@ -124,6 +124,15 @@ class PackageTest(NaverCase):
         naver.send_package(self.con, self.video(), NAVER_CFG, NOW)
         self.assertEqual([p.name for p in self.docs()], ["naver_6.mp4"])          # chỉ video, không bài sai
         self.assertTrue(any("lệch bậc đơn vị" in t for t in self.texts()))
+        self.assertEqual(naver.pending(self.con, NAVER_CFG, NOW), ([self.vid], []))   # bài không gửi: không chờ đăng
+
+    def test_sent_post_counts_as_one_package(self):
+        """Khoá "naver_sentpost_<id>" không được đếm như một gói (LIKE 'naver_pkg_%' từng khớp nhầm khoá khác)."""
+        self.add_post()
+        (self.root / "output" / "naver_6.mp4").write_bytes(b"voice only")
+        naver.send_package(self.con, self.video(), NAVER_CFG, NOW)
+        self.assertEqual(naver.packages_today(self.con, NAVER_CFG, NOW), 1)
+        self.assertEqual(naver.pending(self.con, NAVER_CFG, NOW), ([self.vid], [self.vid]))
 
     def test_disabled_or_long_video_sends_nothing(self):
         off = json.loads(json.dumps(NAVER_CFG)); off["publish"]["naver"]["enabled"] = False

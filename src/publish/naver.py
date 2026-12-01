@@ -102,7 +102,14 @@ def _today(cfg: dict, now: datetime = None) -> str:
 
 def packages_today(con, cfg: dict, now: datetime = None) -> int:
     day = _today(cfg, now)
-    return con.execute("SELECT COUNT(*) FROM state WHERE key LIKE 'naver_pkg_%' AND value = ?", (day,)).fetchone()[0]
+    return con.execute(f"SELECT COUNT(*) FROM state WHERE {_like('pkg')} AND value = ?", (day,)).fetchone()[0]
+
+
+def _like(kind: str) -> str:
+    """Điều kiện SQL "khoá bắt đầu bằng naver_<kind>_". Trong LIKE dấu "_" khớp MỌI ký tự (bản đầu: 'naver_pkg_%'
+    khớp cả khoá 'naver_pkgpost_…') -> so bằng substr."""
+    prefix = f"naver_{kind}_"
+    return f"substr(key, 1, {len(prefix)}) = '{prefix}'"
 
 
 def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool = False) -> bool:
@@ -147,6 +154,7 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
         tg.send_document(image, caption=(f"📦 Naver Clip — 게시물 클립 (bài ảnh) cho video #{video['id']}: 만들기 →"
                                          " 게시물 → chọn ảnh này → dán chữ ở tin dưới → bật 'AI 활용' → 등록."))
         tg.send_message(text, buttons=[[("✅ Đã đăng bài Naver", f"np:{video['id']}")]])
+        db.set_state(con, f"naver_sentpost_{video['id']}", _today(cfg, now))
         sent = True
     if sent:
         db.set_state(con, key, _today(cfg, now))
@@ -160,8 +168,8 @@ def _month(cfg: dict, now: datetime = None) -> str:
 def progress(con, cfg: dict, now: datetime = None) -> tuple:
     """(số video, số bài) Du đã đăng lên Naver Clip trong tháng này (theo ngày bấm ✅, giờ của Du)."""
     month = _month(cfg, now)
-    count = lambda kind: con.execute("SELECT COUNT(*) FROM state WHERE key LIKE ? AND value LIKE ?",
-                                     (f"naver_{kind}_%", f"{month}%")).fetchone()[0]
+    count = lambda kind: con.execute(f"SELECT COUNT(*) FROM state WHERE {_like(kind)} AND value LIKE ?",
+                                     (f"{month}%",)).fetchone()[0]
     return count("clip"), count("post")
 
 
@@ -192,10 +200,9 @@ def pending(con, cfg: dict, now: datetime = None) -> tuple:
     """(video, bài) đã gửi gói trong tháng mà Du chưa bấm "đã đăng" — id video."""
     month = _month(cfg, now)
     ids = [int(r[0].rsplit("_", 1)[1]) for r in con.execute(
-        "SELECT key FROM state WHERE key LIKE 'naver_pkg_%' AND value LIKE ?", (f"{month}%",))]
+        f"SELECT key FROM state WHERE {_like('pkg')} AND value LIKE ?", (f"{month}%",))]
     clip = [i for i in ids if not db.get_state(con, f"naver_clip_{i}")]
-    post = [i for i in ids if not db.get_state(con, f"naver_post_{i}")
-            and post_parts(db.get_video(con, i) or {})]
+    post = [i for i in ids if not db.get_state(con, f"naver_post_{i}") and db.get_state(con, f"naver_sentpost_{i}")]
     return clip, post
 
 
