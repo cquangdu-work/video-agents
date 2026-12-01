@@ -717,5 +717,159 @@ class PlatformTest(Case):
         self.assertEqual(own["tt_mot_phut"][0], "kênh mình: 1/3 video dài hơn 1 phút (dài nhất 62 giây)")
 
 
+# ------------------------------------------------------------------ kinh nghiệm thực chiến trên web (01/12/2026)
+class RawResp:
+    def __init__(self, data, status=200):
+        self.status_code, self.data = status, data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"{self.status_code} Client Error")
+
+    def json(self):
+        return self.data
+
+
+GROUNDED = {"candidates": [{"content": {"parts": [{"text": "tóm tắt"}]}, "groundingMetadata": {
+    "webSearchQueries": ["youtube shorts subs per 1000 views"],
+    "groundingChunks": [{"web": {"uri": "https://redir/1", "title": "reddit.com"}},
+                        {"web": {"uri": "https://redir/2", "title": "snsboost.kr"}},
+                        {"web": {"uri": "https://redir/3", "title": "posteverywhere.ai"}},
+                        {"web": {"uri": "https://redir/4", "title": "youtube.com"}},
+                        {"web": {"uri": "https://redir/1", "title": "reddit.com"}}]}}]}
+REAL = {"https://redir/1": "https://www.reddit.com/r/NewTubers/comments/kvbtgi/how_i_gained_20k_subs/?tl=vi",
+        "https://redir/2": "https://snsboost.kr/blog/10",
+        "https://redir/3": "https://posteverywhere.ai/blog/youtube-shorts-strategy?utm_source=x",
+        "https://redir/4": "https://www.youtube.com/watch?v=abcdefghij1"}
+WEB_CFG = {**CFG, "yt_craft": {"official_pages": [], "practice_channels": [], "practice_feeds": [],
+                               "practice_queries": [], "web_read_per_week": 4, "web_watch_per_week": 1,
+                               "web_queries": [{"platform": "youtube", "lang": "en", "q": "subs per 1000 views"}]}}
+
+
+class WebExperienceTest(Case):
+    def setUp(self):
+        super().setUp()
+        env = {"GEMINI_API_KEY_PAID": "PAIDKEY", "GEMINI_PAID_FILE": str(self.root / "paid.json"),
+               "GEMINI_API_KEY": "FREEKEY"}
+        p = mock.patch.dict(os.environ, env); p.start(); self.addCleanup(p.stop)
+        self.calls = []
+
+    def fake_get(self, url):
+        if "oembed" in url:
+            return json.dumps({"author_name": "Kênh Kinh Nghiệm"}).encode()
+        if "reddit.com" in url:
+            raise RuntimeError("403 Client Error: Blocked")
+        if "posteverywhere" in url:
+            return page("Post Everywhere says hooks matter for Shorts retention in the first second. " * 6, "Blog")
+        raise AssertionError(url)
+
+    def post(self, url, params=None, json=None, timeout=None):
+        tools = [list(t)[0] for t in json.get("tools") or []]
+        self.calls.append((params["key"], tools))
+        if "google_search" in tools:
+            return RawResp(GROUNDED)
+        if "url_context" in tools:
+            text = json["contents"][0]["parts"][-1]["text"]
+            ok = "reddit.com" in text
+            return RawResp({"candidates": [{
+                "content": {"parts": [{"text": "```json\n" + __import__("json").dumps({"lessons": [
+                    lesson("nguoi_xem", "Kênh nhỏ được khoảng một người đăng ký cho mỗi 100 lượt xem.",
+                           "About 1 sub per 100 views.", "kinh_nghiem")]}) + "\n```"}]},
+                "urlContextMetadata": {"urlMetadata": [{"retrievedUrl": "x", "urlRetrievalStatus":
+                                                        "URL_RETRIEVAL_STATUS_SUCCESS" if ok else
+                                                        "URL_RETRIEVAL_STATUS_ERROR"}]}}]})
+        if "BÀI HỌC:\n" in json["contents"][0]["parts"][-1]["text"]:
+            return Resp({"map": []})
+        return Resp({"lessons": [lesson("mo_dau", "Câu mở đầu quyết định người xem có ở lại không.",
+                                        "hooks matter for Shorts retention in the first second", "y_kien")]})
+
+    def test_source_names_and_clean_urls(self):
+        self.assertEqual(yt_craft.source_of(REAL["https://redir/1"]), "Reddit r/NewTubers #kvbtgi")
+        self.assertEqual(yt_craft.source_of("https://m.blog.naver.com/PostView.naver?blogId=abc&logNo=1"),
+                         "blog.naver.com/abc")
+        self.assertEqual(yt_craft.source_of("https://blog.naver.com/xyz/223"), "blog.naver.com/xyz")
+        self.assertEqual(yt_craft.source_of("https://medium.com/@kim/post-1"), "medium.com/@kim")
+        self.assertEqual(yt_craft.clean_url(REAL["https://redir/1"]),
+                         "https://www.reddit.com/r/NewTubers/comments/kvbtgi/how_i_gained_20k_subs/")
+        self.assertEqual(yt_craft.clean_url(REAL["https://redir/3"]), "https://posteverywhere.ai/blog/youtube-shorts-strategy")
+        # bài trên blog.naver.com không phải bài về Naver Clip
+        self.assertEqual(yt_craft.guess_platform("https://blog.naver.com/abc/1"), "youtube")
+
+    def test_discover_with_paid_key_skips_sellers(self):
+        items = yt_craft.web_discover(WEB_CFG["yt_craft"]["web_queries"][0], post=self.post,
+                                      resolve=REAL.get, get=self.fake_get)
+        self.assertEqual(self.calls, [("PAIDKEY", ["google_search"])])
+        by = {it["source"]: it for it in items}
+        self.assertEqual(set(by), {"Reddit r/NewTubers #kvbtgi", "posteverywhere.ai", "Kênh Kinh Nghiệm"})  # bán sub: bỏ
+        self.assertEqual(by["Reddit r/NewTubers #kvbtgi"]["layer"], "cong_dong")
+        self.assertEqual(by["posteverywhere.ai"]["layer"], "web")
+        self.assertEqual(by["Kênh Kinh Nghiệm"]["kind"], "video")
+        from src import gemini_paid
+        self.assertEqual(gemini_paid.used(), 1)
+
+    def test_no_paid_key_no_search(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY_PAID": ""}):
+            self.assertEqual(yt_craft.web_discover({"q": "x"}, post=self.post, resolve=REAL.get), [])
+        self.assertEqual(self.calls, [])
+
+    def test_blocked_page_is_read_by_google_with_free_key(self):
+        item = yt_craft.web_item(yt_craft.clean_url(REAL["https://redir/1"]), {"platform": "youtube"})
+        lessons = yt_craft.read_item(self.con, item, get=self.fake_get, post=self.post)
+        self.assertEqual(self.calls, [("FREEKEY", ["url_context"])])     # đọc URL: khoá MIỄN PHÍ
+        self.assertEqual(len(lessons), 1)
+        row = self.con.execute("SELECT layer, verified, source FROM craft_lessons").fetchone()
+        self.assertEqual(tuple(row), ("cong_dong", None, "Reddit r/NewTubers #kvbtgi"))   # không soát được -> như video
+        # Google cũng không đọc được -> thất bại, tuần sau thử lại
+        other = yt_craft.web_item("https://posteverywhere.ai/x", {"platform": "youtube"})
+        with mock.patch.object(yt_craft, "_get", side_effect=RuntimeError("403")):
+            self.assertIsNone(yt_craft.read_item(self.con, other, post=self.post))
+
+    def test_marketing_pages_weigh_half(self):
+        self.add_lesson("posteverywhere.ai", ["giay_dau"], evidence="so_lieu", verified=1)
+        self.con.execute("UPDATE craft_lessons SET layer = 'web'")
+        self.add_lesson("Reddit r/NewTubers #a", ["giay_dau"], evidence="so_lieu", verified=1, layer="cong_dong")
+        b = yt_craft.board(self.con, NOW)["giay_dau"]
+        self.assertEqual(b["support"], 1.0 + 2.0)
+
+    def test_deep_research_report_becomes_its_sources(self):
+        doc = "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit?usp=sharing"
+        text = ("Báo cáo...\nNguồn trích dẫn\n1. How I grew, https://www.reddit.com/r/NewTubers/comments/aa11/x/ (truy cập)"
+                "\n2. https://blog.naver.com/kimdata/2231 .\n3. https://docs.google.com/document/d/zzz\n"
+                "4. https://www.reddit.com/r/NewTubers/comments/aa11/x/").encode()
+        data = {"queue": [doc, "https://example.com/a"]}
+        msgs = yt_craft.expand_reports(data, get=lambda u: text if "export?format=txt" in u else b"")
+        self.assertEqual(data["queue"], ["https://www.reddit.com/r/NewTubers/comments/aa11/x/",
+                                         "https://blog.naver.com/kimdata/2231", "https://example.com/a"])
+        self.assertIn("lấy 2 nguồn", msgs[0])
+        data = {"queue": [doc]}
+        msgs = yt_craft.expand_reports(data, get=lambda u: (_ for _ in ()).throw(RuntimeError("401")))
+        self.assertEqual(data["queue"], [])
+        self.assertIn("Bất kỳ ai có đường liên kết", msgs[0])
+        self.assertIn("Deep Research", yt_craft.deep_research_prompts())
+
+    def test_sunday_run_reads_web_sources(self):
+        with mock.patch.object(rising, "market_facts", return_value={}):
+            lines = yt_craft.update(self.con, WEB_CFG, NOW, get=self.fake_get, post=self.post,
+                                    search=lambda c, now: [], resolve=REAL.get)
+        rows = {r["source"]: r["layer"] for r in self.con.execute("SELECT source, layer FROM craft_sources")}
+        self.assertEqual(rows.get("Reddit r/NewTubers #kvbtgi"), "cong_dong")
+        self.assertEqual(rows.get("posteverywhere.ai"), "web")
+        self.assertTrue(any("🔎 Tìm trên web" in x for x in lines), lines)
+        # tuần sau: chưa tới hạn tìm lại, nguồn đã đọc không đọc lại
+        self.calls = []
+        with mock.patch.object(rising, "market_facts", return_value={}):
+            yt_craft.update(self.con, WEB_CFG, NOW + timedelta(days=3), get=self.fake_get, post=self.post,
+                            search=lambda c, now: [], resolve=REAL.get)
+        self.assertNotIn(("PAIDKEY", ["google_search"]), self.calls)
+
+    def test_subs_rate_is_put_next_to_practitioners_numbers(self):
+        for k, (views, subs) in enumerate([(1200, 1), (1500, 0), (900, 0), (1300, 1)], 1):
+            self.con.execute("INSERT INTO scripts (id, idea_id, status) VALUES (?, 1, 'verified')", (k,))
+            self.con.execute("INSERT INTO videos (id, script_id, file, status) VALUES (?,?,'f','published')", (k, k))
+            db.save_video_stats(self.con, k, "analytics", {"views": views, "subs_gained": subs})
+        self.assertEqual(yt_craft.subs_rate(self.con), (0.41, 4))
+        self.assertIn("0,41 người đăng ký / 1.000 lượt xem", yt_craft.own_evidence(self.con)["chuyen_doi_sub"][0])
+
+
 if __name__ == "__main__":
     unittest.main()

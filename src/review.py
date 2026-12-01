@@ -1193,6 +1193,9 @@ def _handle_craft(con, text: str, background: bool = True) -> bool:
         return False
     words = text.split()
     rest = " ".join(words[1:] if t.split()[0] == "/hocnghe" else words[2:])     # bỏ "/hocnghe" hoặc "/hoc nghe"
+    if _fold(rest).split()[:1] in (["deepresearch"], ["dr"]):     # câu hỏi mẫu cho Deep Research (app Gemini, AI Pro)
+        tg.send_message(yt_craft.deep_research_prompts())
+        return True
     if _fold(rest).split()[:1] in (["them"], ["add"]):
         try:
             n = yt_craft.queue_link(rest.split(maxsplit=1)[1] if len(rest.split()) > 1 else "")

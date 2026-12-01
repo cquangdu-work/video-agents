@@ -357,6 +357,17 @@ yt_craft:
   practice_queries:        # video kinh nghiệm làm YouTube CÙNG THỊ TRƯỜNG (code lọc video reup / làm video AI hàng loạt)
     - {q: "kinh nghiệm làm youtube shorts", lang: vi, region: VN}
     - {q: "cách tăng view youtube shorts", lang: vi, region: VN}   # "thuật toán…" ra video toán học (29/11)
+  # KINH NGHIỆM THỰC CHIẾN TRÊN WEB (01/12/2026, gói Google AI Pro): Google qua Gemini (key TRẢ PHÍ — tín dụng AI Pro;
+  # Gemini 3: 5.000 lượt tìm/tháng miễn phí) tìm nơi người làm kênh kể số liệu của chính họ (Reddit, blog, diễn đàn,
+  # bản tin); trang VM không tải được (Reddit chặn IP) -> công cụ đọc URL của Gemini đọc giùm. Mỗi câu hỏi = 1 lượt tìm.
+  web_search_days: 7
+  web_read_per_week: 6     # bài đọc mỗi tuần (cộng đồng / blog cá nhân trước)
+  web_watch_per_week: 2    # video YouTube tìm được
+  web_queries:
+    - {platform: youtube, lang: vi, q: "Tìm bài viết, thảo luận, blog trong 12 tháng qua nơi người làm YouTube Shorts kể KINH NGHIỆM THỰC TẾ của chính họ (có số liệu: lượt xem, người đăng ký mỗi 1.000 lượt xem, thử nghiệm) về tăng người đăng ký cho kênh kiến thức / số liệu."}
+    - {platform: youtube, lang: en, q: "Find Reddit threads, forum posts and creator newsletters from the last 12 months where small YouTube Shorts creators share their OWN measured results (retention, swipe-away rate, subscribers per 1,000 views) for data / explainer / infographic channels."}
+    - {platform: youtube, lang: en, q: "Find creators' own case studies (with numbers) on turning YouTube Shorts viewers into subscribers or long-form viewers in 2025-2026."}
+    - {platform: facebook, lang: vi, q: "Tìm kinh nghiệm thực tế (có số liệu của chính người làm) về Facebook Reels và Trang Facebook ở Việt Nam 2025-2026: lượt xem, người theo dõi, nội dung nguyên bản."}
   # HỌC NGHỀ Ở NỀN TẢNG KHÁC (01/12/2026): kênh Việt đăng Reels + bài ảnh trên Trang Facebook. Cùng ba lớp nguồn; trang
   # `render: js` chỉ hiện chữ sau khi chạy JavaScript (đọc bằng Chromium trên VM). Kênh / bài viết dùng chung: nền
   # tảng đoán theo tiêu đề (bài không nói về nền tảng kênh dùng thì bỏ).

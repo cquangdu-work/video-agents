@@ -319,6 +319,15 @@ yt_craft:
   practice_queries:        # video kinh nghiệm làm YouTube ở Hàn (thử 29/11: có video "100일 동안 매일 쇼츠" kèm số thật)
     - {q: "유튜브 쇼츠 알고리즘", lang: ko, region: KR}
     - {q: "유튜브 쇼츠 조회수", lang: ko, region: KR}
+  # KINH NGHIỆM THỰC CHIẾN TRÊN WEB (01/12/2026, gói Google AI Pro) — xem chú thích cùng mục ở config/channel.yaml
+  web_search_days: 7
+  web_read_per_week: 6
+  web_watch_per_week: 2
+  web_queries:
+    - {platform: youtube, lang: ko, q: "최근 12개월 동안 유튜브 쇼츠 운영자가 직접 공유한 경험과 수치(조회수, 1,000회당 구독자 수, 초반 이탈, 실험 결과)를 담은 블로그 글이나 커뮤니티 글을 찾아 주세요. 정보·지식·통계 채널 중심."}
+    - {platform: naver, lang: ko, q: "네이버 클립 크리에이터가 직접 공유한 활동 후기와 수치(조회수, 미션 달성, 수익, 잘 되는 콘텐츠 유형)를 담은 최근 블로그 글이나 커뮤니티 글을 찾아 주세요."}
+    - {platform: instagram, lang: ko, q: "인스타그램 릴스로 정보·교육 콘텐츠를 운영하는 사람이 직접 공유한 경험과 수치(도달, 팔로워 전환, 공유, 저장)를 담은 최근 글을 찾아 주세요."}
+    - {platform: youtube, lang: en, q: "Find Reddit threads, forum posts and creator newsletters from the last 12 months where small YouTube Shorts creators share their OWN measured results (retention, swipe-away rate, subscribers per 1,000 views) for data / explainer / infographic channels."}
   # HỌC NGHỀ Ở NỀN TẢNG KHÁC (01/12/2026): kênh Hàn đăng Reels Facebook + Instagram (kèm bài ảnh) và TikTok. Xem chú
   # thích cùng mục ở config/channel.yaml.
   platforms:

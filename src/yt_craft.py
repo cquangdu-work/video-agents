@@ -53,13 +53,16 @@ from .analysis import learned as store
 
 log = logging.getLogger("yt_craft")
 
-PLATFORMS = {"youtube": "YouTube", "facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok"}
+PLATFORMS = {"youtube": "YouTube", "facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok",
+             "naver": "Naver Clip"}         # Naver Clip: kênh Hàn tham gia Clip Creator 01/12/2026
 ALL = tuple(PLATFORMS)                  # điều chung của video ngắn: nguồn của mọi nền tảng cùng góp
-OWNER = {"youtube": "YouTube", "facebook": "Meta (Facebook)", "instagram": "Meta (Instagram)", "tiktok": "TikTok"}
+OWNER = {"youtube": "YouTube", "facebook": "Meta (Facebook)", "instagram": "Meta (Instagram)", "tiktok": "TikTok",
+         "naver": "Naver"}
 # nguồn chung (bài viết ngành, kênh dạy làm mạng xã hội) nói về nền tảng nào: đoán theo tiêu đề
 PLATFORM_WORDS = {"facebook": re.compile(r"facebook|\bfb\b|페이스북|페북", re.I),
                   "instagram": re.compile(r"instagram|\binsta\b|\big\b|mosseri|\breels?\b|인스타|릴스", re.I),
-                  "tiktok": re.compile(r"tik ?tok|틱톡|\bfyp\b|for you (page|feed)", re.I)}
+                  "tiktok": re.compile(r"tik ?tok|틱톡|\bfyp\b|for you (page|feed)", re.I),
+                  "naver": re.compile(r"naver|네이버", re.I)}
 PLATFORM_CRAFT = re.compile(r"algorithm|\breach\b|recommend|ranking|distribut|creator|monetiz|original|\bviews?\b|"
                             r"engag|\bgrow|follower|\bhooks?\b|caption|hashtag|insight|analytic|eligib|reward|trial|"
                             r"retention|watch time|\btips?\b|strateg|\bai\b|label|for you|\bfyp\b|\bsearch|\bseo\b|"
@@ -163,6 +166,12 @@ CLAIMS = {
                         " tổng hợp."},
     "binh_luan": {"topic": "nguoi_xem", "shorts": False, "stages": ("strategy",), "platforms": ALL,
                   "text": "Trả lời bình luận và tương tác sớm với người xem giúp kênh lớn nhanh hơn."},
+    # 01/12/2026: số người làm kênh tự kể trên Reddit (đọc qua công cụ đọc URL: "About 1 sub per 100 views", "10k
+    # views/20 subs"…) — đặt cạnh số đo của chính kênh (own "subs_rate"), Du quyết có cần đổi hướng không
+    "chuyen_doi_sub": {"topic": "nguoi_xem", "shorts": True, "stages": ("strategy",), "own": "subs_rate",
+                       "platforms": ALL,
+                       "text": "Kênh nhỏ / vừa thường có vài người đăng ký cho mỗi 1.000 lượt xem video ngắn (khoảng"
+                               " 1-10); thấp hơn hẳn nghĩa là người xem chưa thấy lý do theo dõi kênh."},
     # 01/12/2026: đề xuất "series định kỳ kéo người đăng ký" — chưa có số đo nào của kênh -> để các nguồn độc lập kiểm
     # trước (kênh Hàn đã có series ở danh sách phát + dòng đầu mô tả; đồng thuận thì mới tính tới nhãn series trên hình)
     "series_dang_ky": {"topic": "nguoi_xem", "shorts": True, "stages": ("strategy",), "platforms": ALL,
@@ -251,11 +260,16 @@ def platforms_cfg(cfg: dict) -> dict:
 
 
 def guess_platform(text: str, default: str = "youtube") -> str:
-    """Link / bài Du gửi nói về nền tảng nào (nhắc YouTube thì là YouTube)."""
-    if re.search(r"youtube|youtu\.be|\bshorts\b|유튜브|쇼츠", str(text or ""), re.I):
+    """Link / bài Du gửi nói về nền tảng nào (nhắc YouTube thì là YouTube). Link: chỉ xét phần SAU tên miền — bài trên
+    blog.naver.com không phải là bài về Naver Clip."""
+    text = str(text or "")
+    if re.match(r"https?://", text):
+        is_yt = re.match(r"https?://(www\.|m\.)?(youtube\.com|youtu\.be)/", text)
+        text = ("youtube " if is_yt else "") + re.sub(r"^https?://[^/]+", "", text)
+    if re.search(r"youtube|youtu\.be|\bshorts\b|유튜브|쇼츠", text, re.I):
         return "youtube"
     for p, rx in PLATFORM_WORDS.items():
-        if rx.search(str(text or "")):
+        if rx.search(text):
             return p
     return default
 
@@ -442,6 +456,223 @@ def search_practice(c: dict, now: datetime, get_json=None) -> list:
 
 
 
+# ------------------------------------------------------------------ kinh nghiệm thực chiến trên WEB (01/12/2026)
+# Du: "tận dụng hệ sinh thái Google AI Pro, lấy kinh nghiệm thực tiễn cho agents". Nơi người làm kênh kể số liệu THẬT
+# của chính họ (Reddit, blog Naver, diễn đàn, bản tin) trước nay không với tới: Reddit chặn IP của VM (403 "Blocked",
+# đo lại 01/12), API tìm kiếm Naver cần tài khoản Naver Cloud. Cách làm (thử thật 01/12):
+#   1. TÌM: Gemini + công cụ Google Search (chỉ key TRẢ PHÍ — tín dụng AI Pro; model Gemini 3 được 5.000 lượt tìm/tháng
+#      miễn phí, sau đó $14/1.000) -> các trang nguồn (groundingChunks, link chuyển hướng -> giải ra địa chỉ thật).
+#      Thử 3 câu hỏi: 18 nguồn, 7 là thảo luận Reddit r/NewTubers / r/PartneredYoutube.
+#   2. ĐỌC: tải thường được thì như mọi bài viết (code tìm lại câu nguyên văn); bị chặn (Reddit) -> công cụ ĐỌC URL của
+#      Gemini (Google tải trang giùm, chạy cả bằng khoá MIỄN PHÍ): ra đúng số người làm kênh tự kể ("About 1 sub per 100
+#      views", "10k views/20 subs") nhưng code không có bản chữ để soát -> tính như video (verified None, ×0,8).
+# Trang bán công cụ / marketing hay chép nhau ("listicle") -> lớp "web", trọng số ×WEB_TRUST; cộng đồng / blog cá nhân
+# -> lớp "cong_dong" (bình thường). Mỗi chủ đề Reddit / mỗi blog là MỘT nguồn (tác giả khác nhau), không gộp theo tên miền.
+WEB_COMMUNITY = re.compile(r"(^|\.)(reddit\.com|quora\.com|blog\.naver\.com|cafe\.naver\.com|in\.naver\.com|tistory\.com|"
+                           r"brunch\.co\.kr|velog\.io|medium\.com|substack\.com|maily\.so|threads\.(net|com)|clien\.net|"
+                           r"ppomppu\.co\.kr|dcinside\.com|spiderum\.com|tinhte\.vn|voz\.vn|viblo\.asia|"
+                           r"indiehackers\.com|news\.ycombinator\.com|beehiiv\.com)$", re.I)
+WEB_SKIP = re.compile(r"smm|boost|followers|buy.?(views|subs|likes)|panel|sub4sub|viewbot|"
+                      r"(^|\.)(google\.com|gstatic\.com|googleusercontent\.com|vertexaisearch\.cloud\.google\.com)$", re.I)
+WEB_TRUST = 0.5
+WEB_PROMPT = """{q}
+
+Dựa trên kết quả tìm kiếm Google. Ưu tiên người làm kênh / tài khoản THẬT kể số liệu của chính họ (Reddit, diễn đàn, blog
+cá nhân, bản tin, video chia sẻ kinh nghiệm) trong 12 tháng gần đây; bỏ qua trang bán dịch vụ tăng lượt xem / người theo
+dõi. Tóm tắt rất ngắn từng nguồn."""
+
+
+def clean_url(url: str) -> str:
+    """Bỏ phần đuôi không đổi nội dung (utm_…, ?tl= bản dịch của Reddit, #…) để một trang chỉ là MỘT nguồn."""
+    from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+    u = urlparse(str(url or "").strip())
+    if not u.scheme.startswith("http"):
+        return ""
+    host = u.netloc.lower()
+    query = "" if host.endswith("reddit.com") else urlencode(
+        [(k, v) for k, v in parse_qsl(u.query) if not k.lower().startswith(("utm_", "tl", "fbclid", "gclid"))])
+    return urlunparse((u.scheme, u.netloc, u.path, "", query, ""))
+
+
+def source_of(url: str) -> str:
+    """Tên NGUỒN để đếm "nguồn độc lập": mỗi chủ đề Reddit, mỗi blog cá nhân (Naver / Medium / Brunch…) là một người."""
+    from urllib.parse import parse_qs, urlparse
+    u = urlparse(url)
+    host = re.sub(r"^(www|m|old)\.", "", u.netloc.lower())
+    parts = [p for p in u.path.split("/") if p]
+    if host.endswith("reddit.com") and len(parts) >= 4 and parts[0] == "r" and parts[2] == "comments":
+        return f"Reddit r/{parts[1]} #{parts[3]}"
+    if host == "blog.naver.com":
+        blog = (parse_qs(u.query).get("blogId") or [parts[0] if parts else ""])[0]
+        return f"blog.naver.com/{blog}" if blog else host
+    if host in ("medium.com", "brunch.co.kr", "velog.io") and parts and parts[0].startswith("@"):
+        return f"{host}/{parts[0]}"
+    return host
+
+
+def _resolve(uri: str) -> str:
+    """Link chuyển hướng của Google Search (vertexaisearch…/grounding-api-redirect/…) -> địa chỉ thật."""
+    import requests
+    try:
+        r = requests.get(uri, allow_redirects=False, timeout=20)
+        return r.headers.get("Location") or uri
+    except requests.RequestException:
+        return uri
+
+
+def _yt_author(url: str, get=None) -> str:
+    """Tên kênh của một video YouTube qua oEmbed (không cần khoá, không tốn quota)."""
+    try:
+        return json.loads((get or _get)(f"https://www.youtube.com/oembed?format=json&url={url}")).get("author_name", "")
+    except Exception:
+        return ""
+
+
+def web_item(url: str, q: dict, title: str = "", get=None):
+    """Một trang tìm được -> mục nguồn (video YouTube: Gemini xem như video kinh nghiệm), hoặc None (trang bỏ qua)."""
+    from urllib.parse import urlparse
+    host = urlparse(url).netloc.lower()
+    if not url or WEB_SKIP.search(host):
+        return None
+    plat = q.get("platform") or "youtube"
+    m = YT_ID.search(url)
+    if m and "youtu" in host:
+        vid = m.group(1)
+        return {"id": f"yt:{vid}", "video_id": vid, "layer": "thuc_chien", "kind": "video", "web": True,
+                "source": _yt_author(f"https://www.youtube.com/watch?v={vid}", get) or f"YouTube {vid}",
+                "title": title or vid, "link": f"https://www.youtube.com/watch?v={vid}", "published": "",
+                "views": 2, "platform": plat, "local": q.get("lang", "en") != "en"}
+    community = bool(WEB_COMMUNITY.search(re.sub(r"^(www|m|old)\.", "", host)))
+    return {"id": url, "layer": "cong_dong" if community else "web", "kind": "article", "web": True,
+            "source": source_of(url), "title": title or host, "link": url, "published": "",
+            "views": 2 if community else 1, "platform": plat}
+
+
+def web_discover(q: dict, post=None, resolve=None, get=None) -> list:
+    """Một câu hỏi tìm kiếm (`web_queries`): Gemini + Google Search bằng KEY TRẢ PHÍ (src/gemini_paid.py: trần lượt /
+    ngày / tháng, hết tiền thì thôi) -> các mục nguồn. Không có key / chạm trần -> []."""
+    from . import gemini_paid
+    if not gemini_paid.available():
+        log.info("Học nghề: chưa có / hết lượt key Gemini trả phí — bỏ qua tìm trên web")
+        return []
+    body = {"contents": [{"parts": [{"text": WEB_PROMPT.format(q=q["q"])}]}], "tools": [{"google_search": {}}],
+            "generationConfig": {"temperature": 0.2}}
+    data, err = _gemini_call(body, post, timeout=120, key=gemini_paid.key())
+    if data is None:
+        if gemini_paid.is_depleted(err):
+            gemini_paid.mark_depleted()
+        return []
+    gemini_paid.record("search")
+    meta = ((data.get("candidates") or [{}])[0]).get("groundingMetadata") or {}
+    out = []
+    for ch in meta.get("groundingChunks") or []:
+        web = ch.get("web") or {}
+        real = clean_url((resolve or _resolve)(web.get("uri", "")))
+        item = web_item(real, q, "", get) if real else None
+        if item and item["id"] not in {o["id"] for o in out}:
+            out.append(item)
+    log.info("Học nghề: tìm trên web “%s…” -> %d nguồn", q["q"][:40], len(out))
+    return out
+
+
+def gather_web(con, c: dict, data: dict, now: datetime, post=None, resolve=None, get=None) -> tuple:
+    """(mục cần đọc / xem tuần này, số nguồn mới tìm được). Tìm lại mỗi `web_search_days` ngày; nguồn chưa đọc để dành
+    tuần sau. Cộng đồng / blog cá nhân trước, mỗi nguồn một mục trước."""
+    queries = c.get("web_queries") or []
+    found = []
+    if queries and due(data.get("web_searched_at"), int(c.get("web_search_days", 7)), now):
+        for q in queries:
+            found += web_discover(q, post, resolve, get)
+        if found:
+            old = [x for x in data.get("web_queue") or [] if x["id"] not in {f["id"] for f in found}]
+            data["web_queue"] = (found + old)[:60]
+            data["web_searched_at"] = now.isoformat(timespec="seconds")
+    pool = list({it["id"]: dict(it) for it in data.get("web_queue") or []}.values())
+    seen = _seen(con, [it["id"] for it in pool])
+    pool = [it for it in pool if it["id"] not in seen]
+    arts = pick_items([it for it in pool if it["kind"] != "video"], int(c.get("web_read_per_week", 6)))
+    vids = pick_items([it for it in pool if it["kind"] == "video"], int(c.get("web_watch_per_week", 2)))
+    return arts + vids, len(found)
+
+
+def extract_url_context(item: dict, post=None):
+    """Đọc một trang VM không tải được (Reddit chặn IP) bằng công cụ đọc URL của Gemini — Google tải trang giùm. Không có
+    bản chữ để soát câu nguyên văn -> verified None (tính như video). Google không đọc được trang -> None."""
+    from .utils import extract_json
+    text = (lesson_prompt(f"{item['source']}: {item.get('title') or item['link']}", False,
+                          item.get("platform") or "youtube")
+            + f"\n\nNGUỒN: trang {item['link']} — đọc bằng công cụ đọc URL; \"quote\" chép NGUYÊN VĂN câu trên trang.")
+    body = {"contents": [{"parts": [{"text": text}]}], "tools": [{"url_context": {}}],
+            "generationConfig": {"temperature": 0.2}}
+
+    def parse(data):
+        cand = (data.get("candidates") or [{}])[0]
+        meta = (cand.get("urlContextMetadata") or {}).get("urlMetadata") or []
+        if not any(m.get("urlRetrievalStatus") == "URL_RETRIEVAL_STATUS_SUCCESS" for m in meta):
+            return None
+        return extract_json(_texts(data))
+    raw = _gemini_call(body, post, timeout=180, parse=parse)[0]
+    return None if raw is None else clean_lessons(raw, item)
+
+
+# ------------------------------------------------------------------ báo cáo Deep Research (app Gemini, gói AI Pro)
+# Deep Research trong app Gemini có sẵn trong gói AI Pro (không tốn tiền API). Du chạy, xuất sang Google Docs, bật chia
+# sẻ "Bất kỳ ai có đường liên kết", gửi /hocnghe them <link>. Báo cáo là bản TỔNG HỢP của một AI — tự nó không tính là
+# một nguồn (sẽ đếm trùng các nguồn nó trích); agent lấy các NGUỒN ĐƯỢC TRÍCH trong báo cáo rồi đọc từng nguồn gốc.
+DOCS_ID = re.compile(r"docs\.google\.com/document/d/([\w-]{20,})")
+GEMINI_SHARE = re.compile(r"(gemini\.google\.com/share/|g\.co/gemini/share/)[\w-]+")
+MAX_REPORT_LINKS = 12
+
+
+def is_report(link: str) -> bool:
+    return bool(DOCS_ID.search(str(link or "")) or GEMINI_SHARE.search(str(link or "")))
+
+
+def report_links(link: str, get=None, render=None) -> list:
+    """Các nguồn được trích trong một báo cáo Deep Research (Google Docs đã chia sẻ, hoặc link chia sẻ của Gemini)."""
+    from urllib.parse import urlparse
+    m = DOCS_ID.search(link)
+    if m:
+        text = (get or _get)(f"https://docs.google.com/document/d/{m.group(1)}/export?format=txt").decode("utf-8",
+                                                                                                         "replace")
+        urls = URL_RE.findall(text)
+    else:
+        from bs4 import BeautifulSoup
+        html = (render or _render)(link)
+        soup = BeautifulSoup(html, "html.parser")
+        urls = [a["href"] for a in soup.find_all("a", href=True)] + URL_RE.findall(soup.get_text(" "))
+    out = []
+    for u in urls:
+        u = clean_url(u.rstrip(").,;]>\"'"))
+        host = urlparse(u).netloc.lower()
+        if not u or WEB_SKIP.search(host) or host.endswith(("docs.google.com", "gemini.google.com", "g.co")):
+            continue
+        if u not in out:
+            out.append(u)
+    return out[:MAX_REPORT_LINKS]
+
+
+def deep_research_prompts() -> str:
+    """Câu hỏi mẫu để Du dán vào Deep Research của app Gemini (/hocnghe deepresearch)."""
+    qs = lang.pick(
+        vi=["Tổng hợp kinh nghiệm THỰC TẾ (có số liệu của chính người làm) về cách kênh YouTube Shorts giải thích số"
+            " liệu / kiến thức tăng người đăng ký và tỷ lệ xem qua vài giây đầu trong 2025-2026. Ưu tiên Reddit, blog,"
+            " bản tin của người làm kênh; ghi rõ link từng nguồn.",
+            "Kinh nghiệm thực tế của người làm Facebook Reels và Trang Facebook ở Việt Nam năm 2025-2026: điều gì làm"
+            " tăng lượt xem / người theo dõi, nội dung nguyên bản, kiếm tiền. Ghi link từng nguồn.",
+            "Những kênh dạng 'so sánh các nước bằng số liệu / bản đồ' (data visualization Shorts) đã lớn nhanh thế nào:"
+            " nhịp đăng, độ dài, câu mở đầu, chuyển người xem Shorts sang video dài. Ghi link từng nguồn."],
+        ko=["2025-2026년 유튜브 쇼츠 정보·통계 채널 운영자가 직접 공유한 경험과 수치(구독자 전환, 초반 이탈, 조회수)를"
+            " 정리해 주세요. 블로그, 커뮤니티, 뉴스레터 우선이며 출처 링크를 모두 적어 주세요.",
+            "네이버 클립 크리에이터(2025-2026) 실제 활동 후기: 조회수, 미션 달성, 수익, 잘 되는 콘텐츠 유형. 출처 링크 포함.",
+            "인스타그램 릴스 / 페이스북 릴스로 정보·데이터 콘텐츠를 키운 한국 계정의 실제 경험(도달, 팔로워 전환, 공유)."
+            " 출처 링크 포함."])
+    return ("🔬 Câu hỏi mẫu cho Deep Research (app Gemini — có trong gói AI Pro, không tốn tiền API):\n\n"
+            + "\n\n".join(f"{i}. {q}" for i, q in enumerate(qs, 1))
+            + "\n\nCách gửi cho đội agent: chạy Deep Research -> Export to Docs -> Chia sẻ: 'Bất kỳ ai có đường liên"
+              " kết' -> gửi /hocnghe them <link Google Docs>. Agent lấy các nguồn được trích và đọc từng nguồn gốc.")
+
+
 def _unescape(s: str) -> str:
     import html
     return html.unescape(str(s or "")).strip()
@@ -575,35 +806,53 @@ def map_lessons(con, post=None) -> int:
     return done
 
 
-def gemini(parts: list, video: bool = False, post=None, timeout: int = 300):
-    """Một lượt gọi Gemini API, trả JSON đã đọc (hoặc None). Video: độ phân giải thấp, 1 khung / 10 giây, tối đa 25
-    phút đầu — người dạy làm YouTube chủ yếu NÓI, tiếng là phần chính (đo 29/11: video 11 phút ~21.600 token, 11 giây)."""
+def _gemini_call(body: dict, post=None, timeout: int = 300, key: str = None, parse=None):
+    """Một yêu cầu generateContent -> (kết quả, lỗi). `parse(json phản hồi)` đọc kết quả; đọc lỗi (sai khuôn) hay mạng lỗi
+    thì thử lại một lần. Quá tải (503) hay gặp vào tối Chủ nhật giờ Hàn (29/11: 3-4 lần mỗi lượt) -> chờ 20 rồi 60
+    giây; hết hạn mức (429) thì thôi ngay, chờ cũng vô ích."""
     import requests
     post = post or requests.post
     model = os.getenv("MODEL", "gemini/gemini-3.5-flash-lite").split("/")[-1]
-    conf = {"responseMimeType": "application/json", "temperature": 0.2}
-    if video:
-        conf["mediaResolution"] = "MEDIA_RESOLUTION_LOW"
-    body = {"contents": [{"parts": parts}], "generationConfig": conf}
-    # quá tải (503) hay gặp vào tối Chủ nhật giờ Hàn (29/11: 3-4 lần mỗi lượt) -> chờ 20 rồi 60 giây; hết hạn mức (429)
-    # thì thôi ngay, chờ cũng vô ích
+    err = ""
     for attempt, wait in enumerate((20, 60, None)):
         try:
             r = post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                     params={"key": os.getenv("GEMINI_API_KEY")}, json=body, timeout=timeout)
+                     params={"key": key or os.getenv("GEMINI_API_KEY")}, json=body, timeout=timeout)
             if getattr(r, "status_code", 200) in (500, 503) and wait:
                 log.info("Học nghề: Gemini quá tải (%s) — chờ %s giây", r.status_code, wait)
                 time.sleep(wait)
                 continue
             r.raise_for_status()
-            texts = [p["text"] for p in r.json()["candidates"][0]["content"]["parts"] if p.get("text")]
-            return json.loads(texts[0])
+            data = r.json()
+            return (parse(data) if parse else data), ""
         except Exception as exc:
-            log.info("Học nghề: Gemini lỗi (%s)", scrub(exc))
-            if attempt == 0 and "429" not in str(exc):       # trả sai khuôn / lỗi mạng: thử lại một lần
+            err = scrub(exc)
+            log.info("Học nghề: Gemini lỗi (%s)", err)
+            if attempt == 0 and "429" not in str(exc) and "402" not in str(exc):   # sai khuôn / mạng: thử lại 1 lần
                 continue
-            return None
-    return None
+            return None, err
+    return None, err
+
+
+def _texts(data: dict) -> str:
+    return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
+
+
+def gemini(parts: list, video: bool = False, post=None, timeout: int = 300, tools: list = None):
+    """Một lượt gọi Gemini API, trả JSON đã đọc (hoặc None). Video: độ phân giải thấp, 1 khung / 10 giây, tối đa 25
+    phút đầu — người dạy làm YouTube chủ yếu NÓI, tiếng là phần chính (đo 29/11: video 11 phút ~21.600 token, 11 giây).
+    `tools` (vd đọc URL): không ép khuôn JSON (công cụ không đi cùng responseMimeType) -> móc JSON ra khỏi chữ."""
+    from .utils import extract_json
+    conf = {"temperature": 0.2}
+    if not tools:
+        conf["responseMimeType"] = "application/json"
+    if video:
+        conf["mediaResolution"] = "MEDIA_RESOLUTION_LOW"
+    body = {"contents": [{"parts": parts}], "generationConfig": conf}
+    if tools:
+        body["tools"] = tools
+    return _gemini_call(body, post, timeout,
+                        parse=lambda d: extract_json(_texts(d)) if tools else json.loads(_texts(d)))[0]
 
 
 def scrub(exc) -> str:
@@ -933,15 +1182,19 @@ def read_item(con, item: dict, get=None, post=None, dry_run: bool = False):
         except Exception as exc:
             log.info("Học nghề: không tải được %s: %s", item["link"], exc)
             title, text = "", ""
+        if item.get("from_du"):
+            item = dict(item, source=source_of(item["link"]),       # mỗi blog / chủ đề Reddit là một nguồn
+                        title=(title or item.get("title") or "")[:200],
+                        platform=guess_platform(title or item["link"], item.get("platform") or "youtube"))
         if len(text) < 300:
-            if not dry_run:
-                _mark_failed(con, item)
-            return None
-        if item.get("from_du") and title:
-            item = dict(item, title=title[:200], source=re.sub(r"^www\.", "", re.sub(r"^https?://([^/]+).*", r"\1",
-                                                                                     item["link"])),
-                        platform=guess_platform(title, item.get("platform") or "youtube"))
-        lessons = extract_text(item, text, post)
+            # VM không tải được (Reddit chặn IP — 403 "Blocked") -> Google đọc giùm bằng công cụ đọc URL của Gemini
+            lessons = extract_url_context(item, post)
+            if lessons is None:
+                if not dry_run:
+                    _mark_failed(con, item)
+                return None
+        else:
+            lessons = extract_text(item, text, post)
     if dry_run:
         return lessons
     if lessons is None:
@@ -954,13 +1207,15 @@ def read_item(con, item: dict, get=None, post=None, dry_run: bool = False):
 
 # ------------------------------------------------------------------ bảng đồng thuận (CODE tổng hợp)
 def lesson_weight(row, now: datetime = None) -> float:
-    """Trọng số một bài học: loại bằng chứng × (video: 0,8) × (nguồn cũ > 24 tháng: 0,5). Câu nguyên văn không tìm
-    thấy trong bài -> 0 (không tính)."""
+    """Trọng số một bài học: loại bằng chứng × (video / trang Google đọc giùm: 0,8) × (bài web marketing tìm qua Google:
+    0,5 — các trang này hay chép nhau) × (nguồn cũ > 24 tháng: 0,5). Câu nguyên văn không tìm thấy trong bài -> 0."""
     if row["verified"] == 0:
         return 0.0
     w = EVIDENCE.get(row["evidence"], EVIDENCE["y_kien"])[1]
     if row["verified"] is None:
         w *= VIDEO_TRUST
+    if row["layer"] == "web":
+        w *= WEB_TRUST
     pub = row["published"] or ""
     if pub and pub < ((now or datetime.now(timezone.utc)) - timedelta(days=30 * OLD_MONTHS)).isoformat():
         w *= 0.5
@@ -1027,6 +1282,19 @@ def _vn(x) -> str:
     return f"{x:,.0f}".replace(",", ".") if isinstance(x, (int, float)) and abs(x) >= 100 else f"{x:g}".replace(".", ",")
 
 
+def subs_rate(con):
+    """(người đăng ký mới / 1.000 lượt xem, số video) trên các Shorts đã có số đo Analytics, hoặc None."""
+    rows = con.execute(
+        "SELECT st.views, st.subs_gained FROM videos v JOIN video_stats st ON st.id = (SELECT MAX(id) FROM video_stats"
+        " WHERE video_id = v.id AND source = 'analytics') WHERE v.status = 'published' AND v.script_id IS NOT NULL"
+    ).fetchall()
+    rows = [(r[0], r[1]) for r in rows if r[0]]
+    views = sum(v for v, _ in rows)
+    if len(rows) < 3 or views < 1000:
+        return None
+    return round(1000 * sum(s or 0 for _, s in rows) / views, 2), len(rows)
+
+
 def own_evidence(con) -> dict:
     """{mã điều: (câu số đo kênh mình, "ung_ho" | "nguoc" | None)} — chỉ những gì kênh ĐÃ đo được."""
     from . import style, yt_insights
@@ -1066,6 +1334,9 @@ def own_evidence(con) -> dict:
         med = statistics.median(long_views)
         out["shorts_sang_dai"] = (f"kênh mình: video dài trung vị {_vn(med)} lượt xem ({len(long_views)} video)",
                                   "ung_ho" if med < 100 else None)
+    rate = subs_rate(con)
+    if rate:
+        out["chuyen_doi_sub"] = (f"kênh mình: {_vn(rate[0])} người đăng ký / 1.000 lượt xem ({rate[1]} Shorts)", None)
     secs = shorts_seconds(con)
     if secs:
         out["tt_mot_phut"] = (f"kênh mình: {sum(s > 60 for s in secs)}/{len(secs)} video dài hơn 1 phút (dài nhất"
@@ -1198,6 +1469,10 @@ def report_lines(con, data: dict, summary: dict = None, now: datetime = None) ->
     split = (" — " + ", ".join(f"{PLATFORMS[p]} {per.get(p, 0)}" for p in ["youtube"] + others)) if others else ""
     head = "YouTube" + (" + " + ", ".join(PLATFORMS[p] for p in others) if others else "")
     lines = ["", f"📚 Học nghề {head} ({ran}kho {total[0]} bài học từ {total[1]} nguồn{split}):"]
+    if s.get("web_found") or s.get("web_read"):
+        comm = con.execute("SELECT COUNT(DISTINCT source) FROM craft_lessons WHERE layer = 'cong_dong'").fetchone()[0]
+        lines.append(f"  🔎 Tìm trên web (Google qua Gemini): {s.get('web_found', 0)} nguồn mới, đọc {s.get('web_read', 0)}"
+                     f"; kho có {comm} nguồn cộng đồng (Reddit, blog cá nhân…)")
     for ch in s.get("changes") or []:
         lines.append(f"  {'❗' if ch.get('urgent') else '•'} {_tag(ch.get('platform'))}Trang chính thức đổi —"
                      f" {ch['name']}: {ch['summary']}" + (f" → {ch['action']}" if ch.get("action") else "")
@@ -1248,15 +1523,43 @@ def queue_link(link: str) -> int:
         raise ValueError("gửi kèm link video YouTube hoặc bài viết (https://…)")
     data = _data()
     q = [x for x in data.get("queue") or [] if x != m.group(0)] + [m.group(0)]
-    data["queue"] = q[-20:]
+    data["queue"] = q[-40:]
     _save(data)
     return len(data["queue"])
+
+
+def expand_reports(data: dict, get=None, render=None) -> list:
+    """Báo cáo Deep Research trong hàng chờ -> thay bằng các nguồn nó trích (báo cáo không tính là một nguồn). Trả các
+    câu báo Du; báo cáo không đọc được (chưa bật chia sẻ) bị bỏ khỏi hàng chờ kèm lời nhắc."""
+    queue, msgs, out = list(data.get("queue") or []), [], []
+    if not any(is_report(x) for x in queue):
+        return msgs
+    for link in queue:
+        if not is_report(link):
+            out.append(link)
+            continue
+        try:
+            links = report_links(link, get, render)
+        except Exception as exc:
+            log.info("Học nghề: không đọc được báo cáo %s: %s", link, exc)
+            links = []
+        if not links:
+            msgs.append(f"⚠️ Chưa đọc được báo cáo {link} — mở Google Docs -> Chia sẻ -> 'Bất kỳ ai có đường liên kết'"
+                        " (Người xem), rồi gửi lại.")
+            continue
+        msgs.append(f"🔬 Báo cáo Deep Research: lấy {len(links)} nguồn được trích — agent đọc từng NGUỒN GỐC (báo cáo"
+                    " tự nó không tính là một nguồn, kẻo đếm trùng).")
+        out += links
+    data["queue"] = list(dict.fromkeys(out))[-40:]
+    return msgs
 
 
 def process_queue(con, send=None, post=None, get=None) -> list:
     """Đọc ngay các link Du gửi; gửi Du bài học rút được. Link đọc xong (hoặc hỏng hẳn) rời hàng chờ."""
     data = _data()
-    done, msgs = [], []
+    done, msgs = [], expand_reports(data, get)
+    if msgs:
+        _save(data)
     for link in list(data.get("queue") or []):
         item = link_item(link)
         if _seen(con, [item["id"]]):
@@ -1283,17 +1586,19 @@ def process_queue(con, send=None, post=None, get=None) -> list:
 
 # ------------------------------------------------------------------ chạy mỗi tuần
 def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=None, send=None,
-           dry_run: bool = False) -> list:
+           dry_run: bool = False, resolve=None) -> list:
     """Agent Phân tích gọi mỗi Chủ nhật. Trả về các dòng báo cáo."""
     c = _cfg(cfg)
     pc = platforms_cfg(cfg)
     data = _data()
     sources = [c[k] for k in ("official_pages", "official_channels", "practice_channels", "practice_feeds",
                               "practice_queries")]
-    if c.get("enabled") is False or not (any(sources) or data.get("queue") or pc["enabled"]):
+    if c.get("enabled") is False or not (any(sources) or data.get("queue") or pc["enabled"] or c.get("web_queries")):
         return []
     now = now or datetime.now(timezone.utc)
-    summary = {"pages": 0, "watched": 0, "read": 0, "changes": [], "failed": [], "platforms": pc["enabled"]}
+    summary = {"pages": 0, "watched": 0, "read": 0, "changes": [], "failed": [], "platforms": pc["enabled"],
+               "web_found": 0, "web_read": 0}
+    expand_reports(data, get)                        # báo cáo Deep Research Du gửi mà bot chưa kịp mở
     pages = [dict(page, platform="youtube") for page in c["official_pages"]]
     pages += [dict(page, platform=p) for p in pc["enabled"] for page in (pc["official_pages"] or {}).get(p) or []]
     for page in pages:
@@ -1309,6 +1614,10 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
     videos, articles = gather(con, c, data, now, get, search)
     for p, (vids, arts) in gather_platforms(con, pc, data, now, get, search).items():
         videos, articles = videos + vids, articles + arts
+    # kinh nghiệm thực chiến trên web: Google qua Gemini (key trả phí) tìm, đọc như bài viết / Google đọc giùm
+    web, summary["web_found"] = gather_web(con, c, data, now, post, resolve, get)
+    articles += [it for it in web if it["kind"] != "video"]
+    videos += [it for it in web if it["kind"] == "video"]
     fails = 0
     # một bài có thể lọt cả phần YouTube lẫn phần nền tảng khác (cùng bản tin) -> chỉ đọc một lần
     once, picked = set(), []
@@ -1326,6 +1635,7 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
         if lessons is None:
             continue
         summary["watched" if it["kind"] == "video" else "read"] += 1
+        summary["web_read"] += 1 if it.get("web") else 0
         if it.get("from_du"):
             data["queue"] = [x for x in data.get("queue") or [] if link_item(x)["id"] != it["id"]]
         if dry_run:
