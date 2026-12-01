@@ -9,24 +9,46 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check public repository safety (no keys/tokens/secrets)
         run: python3 tools/check_public_safety.py
 
-      - name: Set up Python 3.13 & uv
-        uses: astral-sh/setup-uv@v5
+      # Cùng các gói hệ thống như VM (deploy/setup_vm.sh): pycairo / manimpango của Manim build từ mã nguồn trên Linux
+      # nên cần cairo + pango + pkg-config; ffmpeg cho các test âm thanh / dựng.
+      - name: Install system libraries (cairo, pango, ffmpeg)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends build-essential pkg-config \
+            libcairo2-dev libpango1.0-dev ffmpeg fonts-noto-core
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      # Lỗi được in thành annotation (::error::) để đọc được cả khi không đăng nhập GitHub (log đầy đủ thì cần đăng nhập)
       - name: Install locked Python dependencies
-        run: uv pip install --system -r requirements.lock
+        run: |
+          set -o pipefail
+          uv pip install --system -r requirements.lock 2>&1 | tee /tmp/install.log || {
+            echo "::error title=uv pip install::$(grep -iE 'error|failed|×' /tmp/install.log | tail -8 | tr '\n' ' ')"
+            exit 1
+          }
 
       - name: Run offline unit tests
-        run: python -m unittest discover -s tests -t .
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -t . 2>&1 | tee /tmp/tests.log || {
+            echo "::error title=unittest::$(grep -E '^(FAIL|ERROR):|Error:|Ran [0-9]+ tests|FAILED' /tmp/tests.log | tail -12 | tr '\n' ' ')"
+            exit 1
+          }
 
       - name: Set up Node 24 for Remotion typecheck
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: npm
