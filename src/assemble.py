@@ -96,10 +96,36 @@ MAX_TEMPO = 1.12         # đọc nhanh lên tối đa 12%: 3,2 -> 3,6 từ/giâ
                          # đọc tự nhiên 3,79 từ/giây — tai người nghe không thấy khác
 
 
-def run_seconds(voice_seconds: float, n_scenes: int, tempo: float = 1.0) -> float:
+def run_seconds(voice_seconds: float, n_scenes: int, tempo: float = 1.0, tail: float = VOICE_TAIL) -> float:
     """Thời lượng hình của một run (nhóm cảnh dùng chung một file giọng): dài đúng bằng giọng
     (đã đọc nhanh theo tempo) + khoảng lặng cuối câu, nhưng mỗi cảnh không ngắn hơn MIN_SCENE."""
-    return max(voice_seconds / tempo + VOICE_TAIL, MIN_SCENE * n_scenes)
+    return max(voice_seconds / tempo + tail, MIN_SCENE * n_scenes)
+
+
+# VÒNG LẶP LIỀN (01/12/2026): Shorts / Reels / TikTok tự phát lại khi hết. Đo 15 video thật: sau từ cuối còn 0,43-0,89
+# giây không lời (VOICE_TAIL 0,35 + khoảng lặng sẵn có cuối file giọng) -> lúc phát lại có một quãng hẫng trước câu mở
+# đầu. Câu CUỐI: cắt khoảng lặng cuối file giọng (giữ LOOP_KEEP) và chỉ đệm LOOP_TAIL -> hết câu kết là vào ngay câu
+# mở đầu (story.ending_problem đã buộc câu kết nhắc lại con số của câu mở đầu). Các câu giữa giữ VOICE_TAIL.
+LOOP_TAIL = 0.12
+LOOP_KEEP = 0.08
+
+
+def trim_tail(src: Path, dst: Path, keep: float = LOOP_KEEP) -> Path:
+    """Bản sao của file giọng đã cắt khoảng lặng cuối (giữ `keep` giây). File gốc trong bộ đệm giữ nguyên. Cắt hỏng /
+    cắt mất quá nhiều (> 1,2 giây — tức là cắt vào lời) thì dùng bản gốc."""
+    from .audio.tts import wav_duration
+    try:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-af",
+                        f"areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence={keep},areverse",
+                        str(dst)], check=True, capture_output=True)
+        cut = wav_duration(src) - wav_duration(dst)
+    except Exception as exc:
+        log.warning("Không cắt được khoảng lặng cuối %s: %s", src.name, exc)
+        return src
+    if not 0 <= cut <= 1.2:
+        log.warning("Cắt khoảng lặng cuối %s mất %.2fs — bỏ, dùng bản gốc", src.name, cut)
+        return src
+    return dst
 
 
 def fit_tempo(voice_seconds: list, scene_counts: list, fixed: float, target: float,
@@ -359,9 +385,15 @@ def main():
         for r in voiced:
             wavs[r[0]] = speed_up(wavs[r[0]], audio_dir / f"fit_{r[0]:02d}.wav", tempo)
 
+    # câu cuối của video: vào vòng lặp liền (LOOP_TAIL); tắt bằng render.seamless_loop: false
+    last = voiced[-1] if voiced and voiced[-1][-1] == len(spec) - 1 else None
+    if last and (cfg.get("render") or {}).get("seamless_loop", True):
+        wavs[last[0]] = trim_tail(wavs[last[0]], audio_dir / f"loop_{last[0]:02d}.wav")
+    else:
+        last = None
     for n, r in enumerate(voiced, 1):
         # KHÔNG cắt lời: run dài đúng bằng giọng (trước đây kẹp 9s -> câu dài bị cụt)
-        total = run_seconds(wav_duration(wavs[r[0]]), len(r))
+        total = run_seconds(wav_duration(wavs[r[0]]), len(r), tail=LOOP_TAIL if r is last else VOICE_TAIL)
         for i, secs in zip(r, share_seconds(total, scene_weights(spec, r))):
             spec[i]["seconds"] = round(secs, 3)
         if total / len(r) > LONG_SCENE:

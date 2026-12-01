@@ -312,6 +312,10 @@ yt_craft:
     - {name: Tubefilter, url: "https://www.tubefilter.com/feed/"}
     - {name: Search Engine Journal, url: "https://www.searchenginejournal.com/category/social-media/youtube/feed/"}
     - {name: TubeBuddy blog, url: "https://www.tubebuddy.com/blog/rss"}
+    - {name: Colin and Samir, url: "https://news.thepublishpress.com/feed"}     # bản tin The Publish Press (cùng người)
+    # bản tin tiếng Hàn về đọc số liệu kênh YouTube / Instagram (maily.so — Substack của Hàn; thử 01/12/2026: "유튜브
+    # 구독자, 1,000명까지만 챙기면 됩니다", "고정 시청자 0.2%")
+    - {name: desireanalyst (maily), url: "https://maily.so/desireanalyst/feed"}
   practice_queries:        # video kinh nghiệm làm YouTube ở Hàn (thử 29/11: có video "100일 동안 매일 쇼츠" kèm số thật)
     - {q: "유튜브 쇼츠 알고리즘", lang: ko, region: KR}
     - {q: "유튜브 쇼츠 조회수", lang: ko, region: KR}
@@ -364,6 +368,7 @@ yt_craft:
       - {name: Buffer, url: "https://buffer.com/resources/rss/"}
       - {name: Hootsuite, url: "https://blog.hootsuite.com/feed/"}
       - {name: Social Media Examiner, url: "https://www.socialmediaexaminer.com/feed/"}
+      - {name: desireanalyst (maily), url: "https://maily.so/desireanalyst/feed"}   # bài về Instagram (theo tiêu đề)
     practice_queries:      # tìm trên YouTube 28 ngày/lần (100 đơn vị mỗi từ khoá)
       - {q: "인스타 릴스 알고리즘", lang: ko, region: KR, platform: instagram}
       - {q: "틱톡 알고리즘 조회수", lang: ko, region: KR, platform: tiktok}

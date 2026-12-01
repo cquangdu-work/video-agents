@@ -93,6 +93,25 @@ class FitTempoTest(unittest.TestCase):
         # 3 cảnh hình cho 1 câu 3 giây: phải giữ 3 x MIN_SCENE dù đọc nhanh cỡ nào
         self.assertEqual(assemble.run_seconds(3.0, 3, 1.1), 3 * assemble.MIN_SCENE)
         self.assertAlmostEqual(assemble.run_seconds(8.8, 2, 1.1), 8.0 + assemble.VOICE_TAIL)
+        self.assertAlmostEqual(assemble.run_seconds(8.8, 2, 1.1, tail=assemble.LOOP_TAIL), 8.0 + assemble.LOOP_TAIL)
+
+    @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "cần ffmpeg")
+    def test_last_sentence_loses_only_its_trailing_silence(self):
+        """Vòng lặp liền (01/12/2026): 1 giây lời + 0,6 giây lặng -> còn ~1,08 giây; lời không bị cắt."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "v.wav", Path(d) / "loop.wav"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=1",
+                            "-af", "apad=pad_dur=0.6", "-ar", "24000", "-ac", "1", str(src)], check=True)
+            self.assertAlmostEqual(tts.wav_duration(src), 1.6, delta=0.02)
+            out = assemble.trim_tail(src, dst)
+            self.assertEqual(out, dst)
+            self.assertAlmostEqual(tts.wav_duration(dst), 1.0 + assemble.LOOP_KEEP, delta=0.03)
+            self.assertAlmostEqual(tts.wav_duration(src), 1.6, delta=0.02)      # bản gốc trong bộ đệm giữ nguyên
+            # file toàn lặng (hỏng): cắt mất > 1,2 giây -> dùng bản gốc
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+                            "-t", "2", str(src)], check=True)
+            self.assertEqual(assemble.trim_tail(src, dst), src)
 
 
 def resp(status, payload=None, text=""):

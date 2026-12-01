@@ -64,7 +64,7 @@ PLATFORM_CRAFT = re.compile(r"algorithm|\breach\b|recommend|ranking|distribut|cr
                             r"engag|\bgrow|follower|\bhooks?\b|caption|hashtag|insight|analytic|eligib|reward|trial|"
                             r"retention|watch time|\btips?\b|strateg|\bai\b|label|for you|\bfyp\b|\bsearch|\bseo\b|"
                             r"best time|viral|"
-                            r"알고리즘|조회수|팔로워|수익|노출|떡상|성장|"
+                            r"알고리즘|조회수|팔로워|수익|노출|떡상|성장|인사이트|도달|저장|공유|"
                             r"thuật toán|lượt xem|tiếp cận|tương tác|kiếm tiền|người theo dõi|phát triển", re.I)
 # kênh không chạy quảng cáo, không bán hàng, không dùng các mạng xã hội khác
 PLATFORM_SKIP = re.compile(r"\bads?\b|advertis|\bpaid\b|\bboost|shopp|affiliate|commerce|\bb2b\b|linkedin|pinterest|"
@@ -163,6 +163,11 @@ CLAIMS = {
                         " tổng hợp."},
     "binh_luan": {"topic": "nguoi_xem", "shorts": False, "stages": ("strategy",), "platforms": ALL,
                   "text": "Trả lời bình luận và tương tác sớm với người xem giúp kênh lớn nhanh hơn."},
+    # 01/12/2026: đề xuất "series định kỳ kéo người đăng ký" — chưa có số đo nào của kênh -> để các nguồn độc lập kiểm
+    # trước (kênh Hàn đã có series ở danh sách phát + dòng đầu mô tả; đồng thuận thì mới tính tới nhãn series trên hình)
+    "series_dang_ky": {"topic": "nguoi_xem", "shorts": True, "stages": ("strategy",), "platforms": ALL,
+                       "text": "Người xem video ngắn bấm theo dõi nhiều hơn khi nhận ra kênh có một loạt (series) nội"
+                               " dung lặp lại đều đặn, thay vì các video rời rạc."},
     # ---- riêng Facebook / Instagram / TikTok (01/12/2026)
     "fb_nguyen_ban": {"topic": "chinh_sach", "shorts": False, "stages": ("strategy",), "platforms": ("facebook",),
                       "text": "Facebook hạ phân phối và có thể ngừng kiếm tiền với Trang chủ yếu đăng lại nội dung của"
@@ -1305,7 +1310,13 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
     for p, (vids, arts) in gather_platforms(con, pc, data, now, get, search).items():
         videos, articles = videos + vids, articles + arts
     fails = 0
-    for it in videos + articles:
+    # một bài có thể lọt cả phần YouTube lẫn phần nền tảng khác (cùng bản tin) -> chỉ đọc một lần
+    once, picked = set(), []
+    for it in videos + articles:          # giữ lần xuất hiện ĐẦU (phần YouTube đứng trước)
+        if it["id"] not in once:
+            once.add(it["id"])
+            picked.append(it)
+    for it in picked:
         if fails >= 3:                     # 3 nguồn liền lỗi: Gemini đang hỏng / hết hạn mức -> để tuần sau, không đánh dấu
             log.warning("Học nghề: 3 nguồn liền không đọc được — dừng, tuần sau đọc tiếp")
             break

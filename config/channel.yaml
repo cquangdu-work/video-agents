@@ -351,6 +351,9 @@ yt_craft:
     - {name: Tubefilter, url: "https://www.tubefilter.com/feed/"}
     - {name: Search Engine Journal, url: "https://www.searchenginejournal.com/category/social-media/youtube/feed/"}
     - {name: TubeBuddy blog, url: "https://www.tubebuddy.com/blog/rss"}
+    # bản tin The Publish Press — của chính Colin and Samir nên CÙNG tên nguồn (đếm là một nguồn độc lập); RSS có toàn
+    # văn, thử 01/12/2026: "The Untold Story of YouTube's Best Video" (Substack / Medium khác: lạc đề hoặc quảng cáo)
+    - {name: Colin and Samir, url: "https://news.thepublishpress.com/feed"}
   practice_queries:        # video kinh nghiệm làm YouTube CÙNG THỊ TRƯỜNG (code lọc video reup / làm video AI hàng loạt)
     - {q: "kinh nghiệm làm youtube shorts", lang: vi, region: VN}
     - {q: "cách tăng view youtube shorts", lang: vi, region: VN}   # "thuật toán…" ra video toán học (29/11)
