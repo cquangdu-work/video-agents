@@ -12,7 +12,7 @@ Dự án dùng key đó (`.env` GEMINI_API_KEY_PAID) CHỈ khi model miễn phí
   - crew._run_single_task: mục "<model>@paid" trong chuỗi model chỉ được thử sau khi chính <model> miễn phí hết hạn
     mức ngày (Biên kịch không phải lùi về bản lite viết kém — 0/8 bản đạt, đo 19/11);
   - audio.tts.synth: mọi model TTS miễn phí cạn -> đọc bằng key trả phí, khỏi chờ lượt chạy bù buổi chiều.
-Hai lớp an toàn: trần số lượt gọi trả phí mỗi ngày (GEMINI_PAID_DAILY_MAX, mặc định 80, CHUNG hai kênh — một file đếm
+Hai lớp an toàn: trần số lượt gọi trả phí mỗi ngày + mỗi tháng (GEMINI_PAID_DAILY_MAX 40, GEMINI_PAID_MONTHLY_MAX 300, CHUNG hai kênh — một file đếm
 như hạn mức YouTube) và số dư trả trước. Gặp 402 / "prepayment" -> ngừng dùng key tới hết ngày, báo Du mỗi ngày một lần.
 Chưa có key -> mọi thứ chạy như trước.
 """
@@ -26,7 +26,11 @@ log = logging.getLogger(__name__)
 
 ENV = "GEMINI_API_KEY_PAID"
 SUFFIX = "@paid"
-DEFAULT_DAILY_MAX = 80
+# Du xin "đặt hạn mức để không phát sinh chi phí" (01/12/2026): ước một lượt Biên kịch ~1 xu, một lượt TTS ~1-3 xu
+# -> 300 lượt/tháng ≈ dưới $10 tín dụng hằng tháng. Trần THẬT là số dư trả trước + trần chi tiêu tháng trên AI Studio;
+# đây là lớp phía code để dây chuyền tự dừng dùng key trả phí trước khi chạm các trần đó.
+DEFAULT_DAILY_MAX = 40
+DEFAULT_MONTHLY_MAX = 300
 DEPLETED = ("402", "prepayment", "credits are depleted", "billing", "PAYMENT_REQUIRED")
 
 
@@ -79,18 +83,32 @@ def daily_max() -> int:
         return DEFAULT_DAILY_MAX
 
 
+def monthly_max() -> int:
+    try:
+        return int(os.getenv("GEMINI_PAID_MONTHLY_MAX") or DEFAULT_MONTHLY_MAX)
+    except ValueError:
+        return DEFAULT_MONTHLY_MAX
+
+
 def used(now: datetime = None) -> int:
     return int((_read().get("calls") or {}).get(_day(now), 0))
 
 
+def used_month(now: datetime = None, data: dict = None) -> int:
+    month = _day(now)[:7]
+    calls = ((_read() if data is None else data).get("calls") or {})
+    return sum(int(v) for d, v in calls.items() if d.startswith(month))
+
+
 def available(now: datetime = None) -> bool:
-    """Có key, hôm nay chưa báo hết tiền, chưa chạm trần lượt gọi."""
+    """Có key, hôm nay chưa báo hết tiền, chưa chạm trần lượt gọi ngày / tháng."""
     if not key():
         return False
     data = _read()
     if data.get("depleted") == _day(now):
         return False
-    return int((data.get("calls") or {}).get(_day(now), 0)) < daily_max()
+    return (int((data.get("calls") or {}).get(_day(now), 0)) < daily_max()
+            and used_month(now, data) < monthly_max())
 
 
 def record(kind: str, now: datetime = None) -> None:
@@ -155,7 +173,8 @@ def week_line(now: datetime = None) -> str:
                 kinds[k] = kinds.get(k, 0) + int(v)
     detail = ", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))
     return (f"💳 Gemini trả phí (tín dụng AI Pro, cả hai kênh): {total} lượt 7 ngày qua"
-            + (f" ({detail})" if detail else "") + f"; trần {daily_max()} lượt/ngày.")
+            + (f" ({detail})" if detail else "")
+            + f"; tháng này {used_month(now, data)}/{monthly_max()} lượt, trần {daily_max()} lượt/ngày.")
 
 
 def paid_variant(model: str) -> str:

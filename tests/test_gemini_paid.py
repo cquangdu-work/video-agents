@@ -40,7 +40,15 @@ class CounterTest(PaidCase):
         gemini_paid.mark_depleted(NOW)
         gemini_paid.mark_depleted(NOW)
         self.assertEqual(len(self.sent), 1)                              # báo Du mỗi ngày một lần
-        self.assertIn("3 lượt 7 ngày qua (writer 3)", gemini_paid.week_line(NOW))
+        self.assertIn("3 lượt 7 ngày qua (writer 3); tháng này 3/300 lượt", gemini_paid.week_line(NOW))
+
+    def test_monthly_cap(self):
+        with mock.patch.dict(os.environ, {"GEMINI_PAID_DAILY_MAX": "100", "GEMINI_PAID_MONTHLY_MAX": "5"}):
+            for day in (2, 3, 4):
+                for _ in range(2):
+                    gemini_paid.record("tts", datetime(2026, 12, day, 1, tzinfo=timezone.utc))
+            self.assertFalse(gemini_paid.available(datetime(2026, 12, 5, 1, tzinfo=timezone.utc)))   # 6 ≥ 5
+            self.assertTrue(gemini_paid.available(datetime(2027, 1, 1, 1, tzinfo=timezone.utc)))     # tháng mới
 
     def test_no_key_means_nothing_changes(self):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY_PAID": ""}):
