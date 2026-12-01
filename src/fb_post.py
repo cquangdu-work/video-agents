@@ -55,6 +55,7 @@ def problems(text: str, idea: dict, voices: list) -> list:
     out += claims.cause_claims(sentences, summary)
     out += claims.trend_problems(sentences, summary)
     out += claims.wording_problems(sentences, summary)
+    out += claims.scale_problems(sentences, f"{idea.get('title', '')} {summary or ''} {' '.join(voices)}")
     return out
 
 

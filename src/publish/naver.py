@@ -116,6 +116,14 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
         return False
     want_video = force or packages_today(con, cfg, now) < int(ncfg.get("videos_per_day", 1))
     post = post_parts(video, _source_of(con, video))
+    if post:                         # soát lại bằng cổng bậc đơn vị (thêm 01/12/2026 — bài #19 đã duyệt mà sai 10 lần)
+        from ..claims import scale_problems
+        row = con.execute("SELECT i.title, i.summary FROM scripts s JOIN ideas i ON i.id = s.idea_id WHERE s.id = ?",
+                          (video["script_id"],)).fetchone()
+        bad = scale_problems([post[0]], f"{row[0] or ''} {row[1] or ''}") if row else []
+        if bad:
+            tg.send_message(f"⚠️ Không gửi bài ảnh Naver của video #{video['id']}: " + "; ".join(bad))
+            post = None
     if not want_video and not post:
         return False
     sent = False

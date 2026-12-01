@@ -114,6 +114,17 @@ class PackageTest(NaverCase):
         self.assertTrue(naver.send_package(self.con, with_post, NAVER_CFG, NOW))    # bài ảnh vẫn gửi
         self.assertEqual([p.name for p in self.docs()], ["p.jpg"])
 
+    def test_post_with_wrong_scale_is_held_back(self):
+        """Ca thật 01/12/2026: bài ảnh đã duyệt của video #19 ghi 13억 (nguồn: 13 billion = 130억)."""
+        self.con.execute("UPDATE ideas SET summary = 'LAP1-B formed 13 billion years ago.' WHERE id = 1")
+        self.con.commit()
+        img = self.root / "i.jpg"; img.write_bytes(b"x")
+        db.update_video(self.con, self.vid, ig_post="13억 년 전 은하예요.\n\n출처: X", ig_post_image=str(img))
+        (self.root / "output" / "naver_6.mp4").write_bytes(b"voice only")
+        naver.send_package(self.con, self.video(), NAVER_CFG, NOW)
+        self.assertEqual([p.name for p in self.docs()], ["naver_6.mp4"])          # chỉ video, không bài sai
+        self.assertTrue(any("lệch bậc đơn vị" in t for t in self.texts()))
+
     def test_disabled_or_long_video_sends_nothing(self):
         off = json.loads(json.dumps(NAVER_CFG)); off["publish"]["naver"]["enabled"] = False
         self.assertFalse(naver.send_package(self.con, self.video(), off, NOW))

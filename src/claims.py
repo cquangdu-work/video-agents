@@ -367,6 +367,67 @@ def _overtake_timing(text: str, table: dict) -> list:
 WHY_HOOK = re.compile(r"^\W*(vì\s+sao|tại\s+sao|lý\s+do\s+(gì|nào))\b", re.I)
 
 
+# ------------------------------------------------------------------ bậc đơn vị của số lớn (01/12/2026)
+# Ca thật: bài viết kèm video #19 kênh Hàn ghi "13억 년 전" (1,3 tỷ năm) trong khi nguồn ghi "13 billion years ago"
+# (= 130억) — sai 10 lần mà cổng chống bịa số vẫn cho qua: nó so CHUỖI CHỮ SỐ ("13" có trong nguồn), không so đơn vị
+# đi kèm. Ở đây code quy cả hai bên ra giá trị thật rồi so.
+SCALE_WORDS = [("nghìn tỷ", 1e12), ("ngàn tỷ", 1e12), ("trillion", 1e12), ("billion", 1e9), ("million", 1e6),
+               ("thousand", 1e3), ("tỷ", 1e9), ("triệu", 1e6), ("nghìn", 1e3), ("ngàn", 1e3),
+               ("조", 1e12), ("억", 1e8), ("만", 1e4), ("bn", 1e9), ("mn", 1e6)]
+_SCALED = re.compile(r"(\d[\d.,]*\d|\d)\s*(" + "|".join(re.escape(w) for w, _ in SCALE_WORDS) + r")(?![a-zà-ỹ])",
+                     re.I)
+
+
+def _scaled_values(text: str, own_style: bool = False) -> list:
+    """[(chữ gốc, {các giá trị có thể})] của mọi cặp "số + đơn vị lớn". Nguồn (tiếng Anh / Hàn / Việt lẫn lộn): thử
+    cả hai cách viết số. Câu của KÊNH (`own_style`): chỉ cách viết của ngôn ngữ kênh — Hàn 1.3 / Việt 1,3 — không thì
+    "1.3억" đọc thành "13억" và lọt."""
+    from .utils import number_values
+    scale = {w.lower(): v for w, v in SCALE_WORDS}
+
+    def nums(tok: str) -> set:
+        if not own_style:
+            return number_values(tok)
+        s = tok.replace(",", "") if lang.code() != "vi" else tok.replace(".", "").replace(",", ".")
+        try:
+            return {float(s)}
+        except ValueError:
+            return number_values(tok)
+    return [(m.group(0), {n * scale[m.group(2).lower()] for n in nums(m.group(1))})
+            for m in _SCALED.finditer(str(text or ""))]
+
+
+def scale_problems(texts, source: str) -> list:
+    """Số lớn có đơn vị (만/억/조, nghìn/triệu/tỷ, thousand/million/billion) mà nguồn có ĐÚNG các chữ số đó nhưng ở
+    bậc khác (gấp / bằng 1/10, 1/100… lần) -> lỗi quy đổi đơn vị. Số không liên quan tới số nào của nguồn: để cổng
+    chống bịa số lo."""
+    have = [v for _, vals in _scaled_values(source) for v in vals]
+    if not have:
+        return []
+    out = []
+    for raw, vals in _scaled_values(" ".join(texts) if isinstance(texts, (list, tuple)) else texts, own_style=True):
+        if any(abs(v - h) <= 0.01 * h for v in vals for h in have if h):
+            continue
+        # đúng các chữ số (sai lệch ≤ 0,1%) nhưng gấp / bằng 1/10 … 1/10.000 lần
+        off = next(((v, h) for v in vals for h in have if h and v and 1 <= abs(round(_log10(v / h))) <= 4
+                    and abs(round(_log10(v / h)) - _log10(v / h)) < 0.0005), None)
+        if off:
+            k = round(_log10(off[0] / off[1]))
+            out.append(f"“{raw}” lệch bậc đơn vị so với nguồn: nguồn là {_human(off[1])}, câu này thành"
+                       f" {_human(off[0])} ({'lớn' if k > 0 else 'nhỏ'} hơn nguồn {_human(10 ** abs(k))} lần) —"
+                       " quy đổi lại (억 = 100 triệu, billion = tỷ = 10억)")
+    return list(dict.fromkeys(out))
+
+
+def _log10(x: float) -> float:
+    import math
+    return math.log10(x)
+
+
+def _human(v: float) -> str:
+    return f"{v:,.0f}".replace(",", ".")
+
+
 def why_hook_problem(script: dict, summary: str) -> str:
     if lang.code() == "ko":
         from . import claims_ko

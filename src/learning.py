@@ -81,6 +81,8 @@ KINDS = [
     ("spec_canh_ngan", r"^cảnh nhiều chi tiết quá ngắn", "bản đồ/cuộc đua quá ngắn",
      "cảnh map/bar_race gánh trọn 1-2 câu, ≥ 5 giây"),
     ("spec_json", r"^không đọc được danh sách cảnh", "trả lời sai khuôn JSON", "trả về đúng một JSON array"),
+    ("don_vi", r"lệch bậc đơn vị", "quy đổi sai bậc đơn vị của số lớn (억/만 với billion/million)",
+     "chép đúng đơn vị của nguồn: billion = tỷ = 10억, million = triệu = 100만"),
     ("bia_so", r"không có trong bài nguồn|BỊA SỐ", "con số không có trong nguồn (thường do tự tính)",
      "chỉ dùng số có sẵn — tóm tắt đã tính sẵn tỷ số, số năm"),
     ("hook_do", r"đố người xem", "câu mở đầu đố người xem mà không trả lời ngay",

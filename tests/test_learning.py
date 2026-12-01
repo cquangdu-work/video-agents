@@ -45,6 +45,10 @@ class KindTest(unittest.TestCase):
             self.assertEqual(kinds(got), {kind}, got)
         why = crew.content_problems({"scenes": [{"voice": "Vì sao phụ nữ Việt Nam đi làm nhiều hơn?"}]}, WOMEN)
         self.assertEqual(kinds(why), {"hook_vi_sao"})
+        # ca thật 01/12/2026: "13억 년 전" trong khi nguồn ghi "13 billion years ago" (= 130억)
+        scale = crew.content_problems({"scenes": [{"voice": "13억 년 전 은하의 산소량은 태양의 240분의 1이에요."}]},
+                                      "LAP1-B formed 13 billion years ago, oxygen 1/240 of the Sun.")
+        self.assertEqual(kinds(scale), {"don_vi"}, scale)
         guess = story.opening_problems({"scenes": [{"voice": "Trong 189 nước, Việt Nam đứng thứ mấy?"},
                                                    {"voice": "Câu trả lời khá bất ngờ."},
                                                    {"voice": "Phụ nữ đi làm 68,6%."}]})[0]
