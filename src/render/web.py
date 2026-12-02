@@ -514,6 +514,61 @@ def _axis_bounds(vals: list) -> tuple:
     return round(lo_b, 6), round(hi + 0.14 * span, 6)
 
 
+SCATTER_BOX = (155, 475, 985, 1215)       # trái, trên, phải, dưới — cùng BOX của render-web/src/scenes/Scatter.tsx
+
+
+def _text_px(text: str, size: float) -> float:
+    """Ước bề ngang chữ đậm: chữ Hàn / Hán rộng gần 1 em, chữ Latin có dấu ~0,6 em."""
+    return sum(size * (0.98 if ord(ch) >= 0x1100 else 0.6) for ch in str(text))
+
+
+def _place_scatter_labels(pts: list) -> None:
+    """Đặt nhãn tên từng chấm sao cho không đè nhãn khác / chấm khác / mép khung (thử 8 vị trí quanh chấm).
+
+    Vì sao (chạy thử 02/12/2026): cách cũ xen kẽ trên/dưới theo tung độ làm "Việt Nam" đè "Trung Quốc", "Mỹ" đè
+    "Vương quốc Anh" — các nước hay tụm một góc. Nước tâm điểm (strong) đặt trước và LUÔN có nhãn; nước còn lại hết
+    chỗ thì chỉ hiện chấm (hideLabel) — chấm không tên còn hơn hai tên chồng lên nhau không đọc được.
+    Ghi vào mỗi điểm: lx (mốc ngang), ly (mép trên), ax ("start" = nhãn bên phải mốc, "end" = bên trái, "middle")."""
+    left, top, right, bottom = SCATTER_BOX
+    dots = [(p["_px"], p["_py"], 20 if p["strong"] else 13) for p in pts]
+    placed = []
+
+    def box(ax, x, y, w, h):
+        x0 = x if ax == "start" else (x - w if ax == "end" else x - w / 2)
+        return x0, y, x0 + w, y + h
+
+    def inside(b):
+        return b[0] >= left + 4 and b[2] <= 1064 and b[1] >= top + 4 and b[3] <= bottom - 4
+
+    def clash(b, own):
+        if any(b[0] < q[2] + 8 and q[0] < b[2] + 8 and b[1] < q[3] + 4 and q[1] < b[3] + 4 for q in placed):
+            return True
+        return any(k != own and b[0] - r < cx < b[2] + r and b[1] - r < cy < b[3] + r
+                   for k, (cx, cy, r) in enumerate(dots))
+
+    for k in sorted(range(len(pts)), key=lambda k: (not pts[k]["strong"], k)):
+        p = pts[k]
+        size = 32 if p["strong"] else 25
+        w = _text_px(p["label"], size) + (((38 if p["strong"] else 30) + 8) if p.get("flag") else 0)
+        if p["strong"]:
+            w = max(w, _text_px(f"{p['xShown']} · {p['yShown']}", 23))
+        h = 68 if p["strong"] else 32           # lineHeight 1.2 (Scatter.tsx): tên + dòng giá trị | chỉ tên
+        cx, cy, r = dots[k]
+        cands = [("start", cx + r + 8, cy - h / 2), ("end", cx - r - 8, cy - h / 2),
+                 ("start", cx + 4, cy - r - 4 - h), ("start", cx + 4, cy + r + 4),
+                 ("end", cx - 4, cy - r - 4 - h), ("end", cx - 4, cy + r + 4),
+                 ("middle", cx, cy - r - 6 - h), ("middle", cx, cy + r + 6)]
+        fits = [c for c in cands if inside(box(*c, w, h))]
+        pick = next((c for c in fits if not clash(box(*c, w, h), k)), None)
+        if pick is None:
+            if not p["strong"]:
+                p["hideLabel"] = True
+                continue
+            pick = (fits or cands)[0]
+        placed.append(box(*pick, w, h))
+        p.update(ax=pick[0], lx=round(pick[1], 1), ly=round(pick[2], 1))
+
+
 def scatter_props(p: dict, colors: dict) -> dict:
     """Tham số biểu đồ tương quan 2 chiều `scatter`: tính khung trục, trung vị chia 4 góc phần tư, cờ và vị trí đặt nhãn."""
     import statistics
@@ -534,8 +589,9 @@ def scatter_props(p: dict, colors: dict) -> dict:
         xv, yv = float(it["x"]), float(it["y"])
         key = country_color_key(_clean_label(lbl)[0])
         col = colors.get(key, colors["accent"]) if key else colors["text"]
-        px = 155 + (xv - x_min) / max(x_max - x_min, 1e-9) * 830
-        py = 1215 - (yv - y_min) / max(y_max - y_min, 1e-9) * 745
+        bl, bt, br, bb = SCATTER_BOX         # bản cũ dùng chiều cao 745 trong khi khung Remotion cao 740
+        px = bl + (xv - x_min) / max(x_max - x_min, 1e-9) * (br - bl)
+        py = bb - (yv - y_min) / max(y_max - y_min, 1e-9) * (bb - bt)
         pts.append({
             "label": lbl, "x": xv, "y": yv,
             "xShown": fmt_num(xv, label_decimals(xv, x_dec)),
@@ -543,11 +599,8 @@ def scatter_props(p: dict, colors: dict) -> dict:
             "color": col, "strong": bool(key), "flag": flag_of(lbl),
             "_px": px, "_py": py,
         })
-    # Tránh hai nhãn đè nhau: xếp theo tung độ rồi xen kẽ đặt nhãn phía trên / phía dưới điểm
-    for rank_y, idx in enumerate(sorted(range(len(pts)), key=lambda k: pts[k]["_py"])):
-        pt = pts[idx]
-        pt["leftSide"] = pt["_px"] > 740
-        pt["above"] = (rank_y % 2 == 0) if 520 <= pt["_py"] <= 1165 else (pt["_py"] > 840)
+    _place_scatter_labels(pts)
+    for pt in pts:
         pt.pop("_px", None)
         pt.pop("_py", None)
     year = int(p["year"]) if p.get("year") else None

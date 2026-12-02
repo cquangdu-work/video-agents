@@ -347,7 +347,18 @@ class ReviewFlowTest(DbCase):
                              title="Bản đồ Việt Nam: mật độ dân số — cao nhất Hà Nội",
                              summary="Cao nhất: Hà Nội 2.636 người/km²;\nSố liệu từng tỉnh năm 2025: Hà Nội 2636.")
         self.assertIn("Tỉnh, thành phố nơi bạn sống", vn_txt)
-        self.assertIn("Hà Nội", vn_txt)
+        self.assertIn("Vị trí dẫn đầu của Hà Nội có giống bạn đoán không? 👇", vn_txt)    # câu hỏi phải có dấu "?"
+        from src.sources import datatable
+        world_txt = fc.text_for({"id": 1, "script_id": 5}, "World Bank", title="Bản đồ thế giới: GDP",
+                                summary=f"...\n{datatable.WORLD_TABLE} 2024 (...): Việt Nam 4.700; Thái Lan 7.300.")
+        self.assertIn("chỉ số nào? 👇", world_txt)
+        scatter_txt = fc.text_for({"id": 1, "script_id": 5}, "Our World in Data", title="Calo và béo phì",
+                                  summary=f"...\n{datatable.SCATTER_TABLE} 2023 (...): Việt Nam 2.950 / 2,1.")
+        self.assertIn("biểu đồ hai chiều", scatter_txt)
+        # bảng thế giới KHÔNG có Việt Nam -> không hỏi "thứ hạng của Việt Nam", về mẫu xoay vòng
+        no_vn = fc.text_for({"id": 1, "script_id": 5}, "World Bank", title="Bản đồ thế giới",
+                            summary=f"{datatable.WORLD_TABLE} 2024 (...): Thái Lan 7.300; Lào 2.000.")
+        self.assertNotIn("Thứ hạng của Việt Nam", no_vn)
         race_txt = fc.text_for({"id": 1, "script_id": 5}, "Our World in Data",
                                title="Cuộc đua sản lượng cà phê: Việt Nam hạng 2", summary="...")
         self.assertIn("cuộc đua xếp hạng", race_txt)

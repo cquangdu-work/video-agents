@@ -94,18 +94,22 @@ export const Scatter: React.FC<{ s: ScatterScene; brand: Brand; tl: number; dur:
         const delay = (kOrder / Math.max(s.items.length, 1)) * span;
         const k = pop(tl, hook ? 0.05 + delay * 0.5 : 0.15 + delay, 0.35);
         if (k <= 0) return null;
+        if (it.hideLabel) return null;   // hết chỗ đặt tên không đè ai (web._place_scatter_labels): chỉ hiện chấm
         const px = X(it.x), py = Y(it.y);
-        const top = it.above ? py - (it.strong ? 76 : 48) : py + (it.strong ? 20 : 16);
+        // vị trí nhãn do Python tính sẵn (lx/ly/ax), tránh đè nhãn/chấm khác; props cũ không có thì đặt bên phải chấm
+        const ax = it.ax ?? "start";
+        const lx = it.lx ?? px + 20, ly = it.ly ?? py - (it.strong ? 34 : 16);
+        const sc = Math.min(k, 1.08);
         return (
           <div key={`l${idx}`} style={{
-            position: "absolute", top,
-            left: it.leftSide ? undefined : px + 14,
-            right: it.leftSide ? 1080 - px + 14 : undefined,
-            transform: `scale(${Math.min(k, 1.08)})`,
-            transformOrigin: it.leftSide ? "right center" : "left center",
-            opacity: Math.min(k, 1),
+            position: "absolute", top: ly,
+            left: ax === "end" ? undefined : lx,
+            right: ax === "end" ? 1080 - lx : undefined,
+            transform: ax === "middle" ? `translateX(-50%) scale(${sc})` : `scale(${sc})`,
+            transformOrigin: ax === "end" ? "right center" : ax === "middle" ? "center center" : "left center",
+            opacity: Math.min(k, 1), lineHeight: 1.2,
             display: "flex", flexDirection: "column",
-            alignItems: it.leftSide ? "flex-end" : "flex-start",
+            alignItems: ax === "end" ? "flex-end" : ax === "middle" ? "center" : "flex-start",
             textShadow: "0 2px 12px rgba(0,0,0,0.92)", whiteSpace: "nowrap",
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8,

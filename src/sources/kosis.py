@@ -232,6 +232,7 @@ MIN_PROVINCES = 16
 MIN_SGG = 200               # bản đồ 시군구: năm có số cho ít nhất chừng này vùng (bản đồ có 228 vùng)
 SGG_LIST = 10               # tóm tắt chỉ liệt kê 10 nơi cao nhất + 10 nơi thấp nhất (cả bảng nằm ở dòng bảng cuối)
 SEOUL = "KR-11"
+CAPITAL_AREA = (SEOUL, "KR-41", "KR-28")      # 수도권 = 서울 + 경기 + 인천 (thiếu 인천 thì "수도권이 아닌 인천이 1위" — sai)
 
 
 def _province_series(raw: dict) -> tuple:
@@ -347,7 +348,7 @@ def build_province_map(t: dict, today: date = None):
                      or ratio_phrase("전국", nat, "서울", table[SEOUL], 1.2))
     beats.append(f"{level} 중앙값: {val(statistics.median(table.values()))}")
     if not sgg:
-        beats += province_anomaly_beats(table, nm, rank, unit, "kr", (SEOUL, "KR-41"))
+        beats += province_anomaly_beats(table, nm, rank, unit, "kr", CAPITAL_AREA)
     if sgg:          # nơi cao / thấp tập trung ở tỉnh nào (đếm bằng code — model hay tự khái quát "주로 지방")
         units = load_map("kr_sgg")["countries"]
         short = {c: p["name"] for c, p in load_map("kr")["countries"].items()}

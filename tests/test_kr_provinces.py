@@ -80,13 +80,32 @@ class ProvinceSourceTest(unittest.TestCase):
         self.assertIn("1. 세종 — 1.03명", s)
         self.assertIn("17. 서울 — 0.58명", s)
         self.assertIn("세종은 서울의 1.78배", s)
-        self.assertIn("수도권(서울·경기)이 아닌 세종이 1위", s)
+        # sinh suất: 서울 đứng CHÓT, 경기 hạng 10 -> "수도권이 아닌 세종이 1위" là so sánh rỗng, không viết
+        self.assertNotIn("이 아닌 세종이 1위", s)
         self.assertIn("KR-41", geo.neighbors("kr")["KR-11"])        # 서울 giáp 경기
         with lang.using("ko"):
             world = datatable.parse_world_table(s)
             self.assertEqual(world["year"], 2024)
             self.assertEqual(len(world["items"]), 18)          # 17 시도 + 전국
             self.assertNotIn("시도별 수치", datatable.before_world_table(s))
+
+    def test_capital_area_anomaly_includes_incheon(self):
+        codes = [c for c in geo.load_map("kr")["countries"]]
+        with lang.using("ko"):
+            nm = {c: geo.display_name(c) for c in codes}
+            # 1인당 GRDP kiểu: 울산 1위, 서울 2위 -> đô thị lớn ở nhóm đầu thật, ngoại lệ đáng kể
+            table = {c: 30.0 for c in codes}
+            table.update({"KR-31": 70.0, "KR-11": 60.0, "KR-28": 35.0, "KR-41": 40.0})
+            beats = datatable.province_anomaly_beats(table, nm, datatable.ranks_desc(table), "백만원", "kr",
+                                                     kosis.CAPITAL_AREA)
+            self.assertIn("수도권(서울·경기·인천)이 아닌 울산이 1위", " | ".join(beats))
+            # 인천 1위: 인천 LÀ 수도권 -> không được viết "수도권이 아닌 인천"
+            table = {c: 30.0 for c in codes}
+            table.update({"KR-28": 80.0, "KR-11": 70.0, "KR-47": 60.0})
+            joined = " | ".join(datatable.province_anomaly_beats(table, nm, datatable.ranks_desc(table), "백만원",
+                                                                 "kr", kosis.CAPITAL_AREA))
+            self.assertNotIn("아닌 인천", joined)
+            self.assertIn("경북은 3위", joined)
 
     def test_renamed_province_merged(self):
         with lang.using("ko"):

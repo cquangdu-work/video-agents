@@ -127,7 +127,9 @@ export type HeroLineScene = Span & {
 
 export type ScatterItem = {
   label: string; x: number; y: number; xShown: string; yShown: string;
-  color: string; strong: boolean; flag?: string | null; leftSide?: boolean; above?: boolean;
+  color: string; strong: boolean; flag?: string | null;
+  // vị trí nhãn (web._place_scatter_labels): lx mốc ngang, ly mép trên, ax phía của nhãn so với mốc; hideLabel = chỉ chấm
+  lx?: number; ly?: number; ax?: "start" | "end" | "middle"; hideLabel?: boolean;
 };
 export type ScatterScene = Span & {
   kind: "scatter"; title: string;

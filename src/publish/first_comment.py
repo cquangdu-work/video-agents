@@ -15,7 +15,8 @@ import logging
 import re
 
 from .. import db, lang
-from ..sources.datatable import REGION_TABLE_KO, REGION_TABLE_VI, SGG_TABLE_KO, WORLD_TABLE, WORLD_TABLE_KO
+from ..sources.datatable import (REGION_TABLE_KO, REGION_TABLE_VI, SCATTER_TABLE, SCATTER_TABLE_KO, SGG_TABLE_KO,
+                                 WORLD_TABLE, WORLD_TABLE_KO)
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ def _contextual_text(code: str, source: str, title: str, summary: str) -> str:
     if code == "vi" and REGION_TABLE_VI in s:
         m = _TOP_VI.search(s) or _TITLE_TOP_VI.search(t)
         top = m.group(1).strip() if m else ""
-        extra = f" Vị trí dẫn đầu của {top} có giống bạn đoán không" if top else ""
+        extra = f" Vị trí dẫn đầu của {top} có giống bạn đoán không?" if top else ""
         return f"Tỉnh, thành phố nơi bạn sống đang đứng thứ mấy trên bản đồ này?{extra} 👇{src}"
     if code == "ko" and (REGION_TABLE_KO in s or SGG_TABLE_KO in s):
         where = "우리 동네" if SGG_TABLE_KO in s else "여러분 지역"
@@ -64,10 +65,18 @@ def _contextual_text(code: str, source: str, title: str, summary: str) -> str:
         top = m.group(1).strip() if m else ""
         extra = f" 1위 {top}, 체감과 비슷한지 댓글로 알려 주세요" if top else " 댓글로 알려 주세요"
         return f"{lang.josa(where, '은/는')} 이 지도에서 몇 위인가요?{extra} 👇{src}"
-    if WORLD_TABLE in s or WORLD_TABLE_KO in s:
+    # nước của người xem: câu hỏi "thứ hạng của Việt Nam / 한국" chỉ hỏi khi bảng số có nước đó
+    home = "Việt Nam" if code == "vi" else "한국"
+    if (SCATTER_TABLE in s or SCATTER_TABLE_KO in s) and home in s:
+        return (
+            f"Vị trí của Việt Nam trên biểu đồ hai chiều này có làm bạn bất ngờ không?"
+            f" Bạn muốn kênh ghép tiếp hai chỉ số nào? 👇{src}" if code == "vi"
+            else f"이 산점도에서 한국의 위치, 예상과 비슷하셨나요? 다음에 함께 비교해 보고 싶은 두 지표를 댓글로 남겨 주세요 👇{src}"
+        )
+    if (WORLD_TABLE in s or WORLD_TABLE_KO in s) and home in s:
         return (
             f"Thứ hạng của Việt Nam trên bản đồ thế giới này có giống bạn hình dung không?"
-            f" Bạn muốn xem tiếp bản đồ về chỉ số nào 👇{src}" if code == "vi"
+            f" Bạn muốn xem tiếp bản đồ về chỉ số nào? 👇{src}" if code == "vi"
             else f"세계 지도에서 본 한국의 순위, 예상과 비슷하셨나요? 다음으로 보고 싶은 세계 통계를 댓글로 남겨 주세요 👇{src}"
         )
     if "cuộc đua" in t.lower() or "순위 경쟁" in t or "순위 경쟁" in s:

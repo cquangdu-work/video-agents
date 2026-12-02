@@ -11,6 +11,9 @@ import { HookContext, SceneTitle } from "./Generic";
 
 type P<S> = { s: S; brand: Brand; tl: number; dur: number };
 const exitOf = (tl: number, dur: number) => 1 - ramp(tl, dur - 0.15, dur);
+/** Ước bề ngang chữ đậm (px): chữ Hàn ~1 em, chữ Latin có dấu ~0,6 em — cùng cách tính với web._text_px. */
+const textW = (text: string, size: number) =>
+  Array.from(text).reduce((acc, ch) => acc + size * ((ch.codePointAt(0) ?? 0) >= 0x1100 ? 0.98 : 0.6), 0);
 
 /** Mép trái nhãn số (bản đồ châu Á): đặt quanh điểm Python chọn ở vùng biển trống, không tràn mép phải. */
 const tagLeft = (c: { label: string; value: string; x: number }) => {
@@ -212,7 +215,10 @@ export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
       <SceneTitle text={s.title} brand={brand} tl={tl} />
       {s.items.map((it, i) => {
         const y = lerp(a[i].y, b[i].y, f), w = lerp(a[i].w, b[i].w, f);
-        const curRank = Math.round(lerp(a[i].r, b[i].r, f)) + 1;
+        // hạng đổi ĐÚNG MỘT lần ở giữa chặng (Math.round(lerp) từng làm hai thanh đang đổi chỗ cùng hiện một số hạng)
+        const curRank = (f < 0.5 ? a[i].r : b[i].r) + 1;
+        // tên dài ("Vương quốc Anh", "Cộng hòa Séc"...) nhỏ chữ lại để không đè lên huy hiệu hạng (x 34–86)
+        const labelSize = (it.strong ? 32 : 28) - (it.label.length > 12 ? 6 : 0);
         return (
           <div key={i} style={{ position: "absolute", top: y, left: 0, width: 1080, height: rowH, opacity: appear }}>
             <div style={{ position: "absolute", left: 34, width: 52, top: (rowH - 40) / 2, height: 40, borderRadius: 10,
@@ -221,10 +227,11 @@ export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
               {curRank}
             </div>
             <div style={{ position: "absolute", right: 1080 - BAR_X + 14, top: (rowH - 40) / 2, display: "flex",
-              alignItems: "center", gap: 10, fontSize: it.strong ? 32 : 28, fontWeight: it.strong ? 800 : 600,
-              color: it.ink, whiteSpace: "nowrap" }}>
-              {it.flag && <Img src={staticFile(`flags/${it.flag}.svg`)} style={{ width: 40, height: 30, borderRadius: 4 }} />}
-              {it.label}
+              alignItems: "center", gap: 10, fontSize: labelSize, fontWeight: it.strong ? 800 : 600,
+              color: it.ink, whiteSpace: "nowrap", maxWidth: BAR_X - 14 - 96 }}>
+              {it.flag && <Img src={staticFile(`flags/${it.flag}.svg`)}
+                style={{ width: 40, height: 30, borderRadius: 4, flexShrink: 0 }} />}
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{it.label}</span>
             </div>
             <div style={{ position: "absolute", left: BAR_X, top: (rowH - barH) / 2, width: w, height: barH, borderRadius: 8,
               background: it.strong ? `linear-gradient(90deg, ${it.fill}aa, ${it.fill})` : it.fill,
@@ -233,11 +240,21 @@ export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
               color: it.ink }}>{it.shown[shownIdx]}</div>
             {ev && ev.item === i && (() => {
               const eStart = legT(ev.leg), k2 = Math.min(ramp(tl, eStart, eStart + 0.25), 1 - ramp(tl, eStart + 1.15, eStart + 1.4));
+              const text = LANG === "ko" ? `↑ ${ev.passed.join("·")} 추월` : `↑ vượt ${ev.passed.join(", ")}`;
+              // Đặt SAU con số của thanh nếu đủ chỗ; không thì nép vào khe PHÍA TRÊN thanh, chữ nhỏ hơn — nước ta đang vượt
+              // lên nên khe dưới là chỗ hai thanh đổi chỗ cắt nhau, khe trên đứng yên. (Bản cũ kẹp left <= 700: thanh dài thì
+              // nhãn đè mất con số của chính nước đang vượt — chạy thử 02/12/2026.)
+              const after = BAR_X + w + 12 + textW(it.shown[shownIdx], 30) + 16;
+              const fitsAfter = after + textW(text, 30) + 28 <= 1066;
+              const pos = fitsAfter
+                ? { left: after, top: (rowH - 46) / 2, fontSize: 30, padding: "4px 14px" }
+                : { left: BAR_X + 8, top: (rowH - barH) / 2 - 29, fontSize: 21, padding: "1px 10px" };
               return (
-                <div style={{ position: "absolute", left: Math.min(BAR_X + w + 130, 700), top: (rowH - 46) / 2, opacity: k2,
-                  transform: `translateY(${(1 - k2) * 10}px)`, fontSize: 30, fontWeight: 800, color: brand.background,
-                  background: brand.good, borderRadius: 12, padding: "4px 14px", whiteSpace: "nowrap" }}>
-                  {LANG === "ko" ? `↑ ${ev.passed.join("·")} 추월` : `↑ vượt ${ev.passed.join(", ")}`}
+                <div style={{ position: "absolute", left: pos.left, top: pos.top, opacity: k2, maxWidth: 1066 - pos.left,
+                  overflow: "hidden", textOverflow: "ellipsis", zIndex: 2,
+                  transform: `translateY(${(1 - k2) * 10}px)`, fontSize: pos.fontSize, fontWeight: 800, color: brand.background,
+                  background: brand.good, borderRadius: 12, padding: pos.padding, whiteSpace: "nowrap" }}>
+                  {text}
                 </div>
               );
             })()}

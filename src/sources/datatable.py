@@ -282,13 +282,15 @@ def scatter_table_line(year: int, x_name: str, x_unit: str, y_name: str, y_unit:
 
 def parse_scatter_table(summary: str):
     """Ngược lại scatter_table_line -> {"year", "xLabel", "xUnit", "yLabel", "yUnit", "items": [{"label", "x", "y"}]}."""
-    m = re.search(rf"^(?:{SCATTER_TABLE}|{SCATTER_TABLE_KO}) ((?:19|20)\d{{2}})\s*\(([^)]*)\):\s*(.+?)\.?\s*$",
+    # Tên chỉ số có thể chứa ngoặc ("Chỉ số phát triển con người (HDI)", "인간개발지수(HDI)") -> phần mô tả kết thúc ở
+    # "):" ĐẦU TIÊN, không phải ")" đầu tiên (bản đầu dùng [^)]* nên mọi cặp có HDI không đọc được, không có biểu đồ).
+    m = re.search(rf"^(?:{SCATTER_TABLE}|{SCATTER_TABLE_KO}) ((?:19|20)\d{{2}})\s*\((.*?)\):\s*(.+?)\.?\s*$",
                   str(summary or ""), re.M)
     if not m:
         return None
     meta = m.group(2)
-    xm = re.search(r"X=([^|;)]+)\|([^;)]*)", meta)
-    ym = re.search(r"Y=([^|;)]+)\|([^;)]*)", meta)
+    xm = re.search(r"X=([^|;]+)\|([^;]*)", meta)
+    ym = re.search(r"Y=([^|;]+)\|([^;]*)", meta)
     if not (xm and ym):
         return None
     num = (r"-?[\d,]*\d(?:\.\d+)?" if lang.code() == "ko" else r"-?[\d.]*\d(?:,\d+)?")
@@ -413,19 +415,25 @@ def relatable_line(pairs: list, unit: str, ind: dict) -> str:
 
 def province_anomaly_beats(table: dict, nm: dict, rank: dict, unit: str, region: str, hubs: tuple) -> list:
     """Điểm dị biệt địa phương tính sẵn cho bản đồ tỉnh ("vn" 34 tỉnh | "kr" 17 시도):
-    1. Ngoại lệ ngoài đô thị lớn (Hà Nội/TP.HCM hoặc 서울/경기) lọt nhóm 3 nơi dẫn đầu;
-    2. Hai tỉnh giáp ranh trên bản đồ nhưng trái ngược mạnh nhất (tỷ số >= 1,6 lần hoặc >= 5 điểm %)."""
+    1. Ngoại lệ ngoài đô thị lớn (`hubs`: Hà Nội/TP.HCM | 서울/경기/인천 = 수도권) lọt nhóm 3 nơi dẫn đầu;
+    2. Hai tỉnh giáp ranh trên bản đồ nhưng trái ngược mạnh nhất (tỷ số >= 1,6 lần hoặc >= 5 điểm %).
+
+    Câu "dẫn đầu không phải đô thị lớn mà là X" ngầm nói người xem chờ đô thị lớn đứng đầu -> chỉ viết khi có một đô thị
+    lớn thật sự ở nhóm đầu (hạng <= max(3, n/4)). Không thì là so sánh rỗng (sinh suất: 서울 đứng CHÓT, ai cũng biết)."""
     from ..render.geo import neighbors
     out = []
     pct = unit.startswith("%")
     order = sorted(table, key=lambda c: -table[c])
-    non_hub = next((c for c in order[:3] if c not in hubs), None)
+    hub_names = [nm[h] for h in hubs if h in nm]
+    best_hub = min((rank[h] for h in hubs if h in rank), default=None)
+    near_top = best_hub is not None and best_hub <= max(3, len(table) // 4)
+    non_hub = next((c for c in order[:3] if c not in hubs), None) if near_top else None
     if non_hub:
         val_s = _fmt(table[non_hub], unit)
         if rank[non_hub] == 1:
             out.append(lang.pick(
-                vi=f"dẫn đầu cả nước không phải Hà Nội hay TP.HCM mà là {nm[non_hub]} ({val_s})",
-                ko=f"수도권(서울·경기)이 아닌 {_k(nm[non_hub], '이/가')} 1위({val_s})"))
+                vi=f"dẫn đầu cả nước không phải {' hay '.join(hub_names)} mà là {nm[non_hub]} ({val_s})",
+                ko=f"수도권({'·'.join(hub_names)})이 아닌 {_k(nm[non_hub], '이/가')} 1위({val_s})"))
         else:
             beaten = [nm[h] for h in hubs if h in rank and rank[h] > rank[non_hub]]
             if beaten:
@@ -435,10 +443,10 @@ def province_anomaly_beats(table: dict, nm: dict, rank: dict, unit: str, region:
                     ko=f"{_k(nm[non_hub], '은/는')} {rank[non_hub]}위({val_s})로 {', '.join(beaten)}보다 높음"))
     adj = neighbors(region)
     best_pair = None
-    for a, ns in adj.items():
+    for a in sorted(adj):                 # duyệt theo thứ tự cố định: ngang điểm thì lần chạy nào cũng chọn cùng một cặp
         if a not in table:
             continue
-        for b in ns:
+        for b in sorted(adj[a]):
             if b not in table or table[a] <= table[b]:
                 continue
             if pct:

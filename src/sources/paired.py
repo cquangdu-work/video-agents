@@ -23,6 +23,7 @@ from .worldbank import todays_indicators
 log = logging.getLogger(__name__)
 
 MIN_PAIR_COUNTRIES = 25
+TREND_RHO = 0.42          # |tương quan hạng| từ mức này mới gọi là "xu hướng chung" (cùng / ngược chiều)
 SCATTER_LIMIT = 12
 DEFAULT_MAJOR = ("USA", "CHN", "JPN", "DEU", "GBR", "FRA", "IND", "BRA", "KOR", "VNM")
 
@@ -57,12 +58,13 @@ def find_outlier(common: set, rx: dict, ry: dict, rho: float, exclude: set, pref
     """Nước lệch mạnh nhất khỏi xu hướng chung giữa hai chỉ số (ưu tiên nhóm nước lớn quen tên nếu độ lệch đủ rõ)."""
     n = len(common)
     score = (lambda c: abs((n + 1 - rx[c]) - ry[c])) if (rho or 0) <= -0.25 else (lambda c: abs(rx[c] - ry[c]))
-    pref = [c for c in (preferred or set()) if c in common and c not in exclude]
+    # điểm là hiệu thứ hạng (số nguyên, hay hoà) -> duyệt theo thứ tự cố định, không theo thứ tự của set (đổi mỗi lần chạy)
+    pref = sorted(c for c in (preferred or set()) if c in common and c not in exclude)
     if pref:
         best_pref = max(pref, key=score)
         if score(best_pref) >= 0.32 * n:
             return best_pref
-    rest = [c for c in common if c not in exclude]
+    rest = sorted(c for c in common if c not in exclude)
     if not rest:
         return None
     best = max(rest, key=score)
@@ -71,18 +73,27 @@ def find_outlier(common: set, rx: dict, ry: dict, rho: float, exclude: set, pref
 
 def select_scatter_countries(common: set, xs: dict, ys: dict, focus: list, major: list,
                              outlier: str = None, limit: int = SCATTER_LIMIT) -> list:
-    """Chọn 10-12 nước đại diện để vẽ lên biểu đồ 2 chiều (khung dọc 9:16 thoáng, đọc rõ tên + cờ)."""
-    top_x = max(common, key=lambda c: xs[c])
-    top_y = max(common, key=lambda c: ys[c])
-    ordered = [*focus, *([outlier] if outlier else []), top_x, top_y, *major,
-               *sorted(common, key=lambda c: -xs[c])]
+    """Chọn 10-12 nước đại diện để vẽ lên biểu đồ 2 chiều (khung dọc 9:16 thoáng, đọc rõ tên + cờ).
+
+    Khung trục được tính từ chính các chấm được vẽ (web.scatter_props) -> phải có nước THẤP NHẤT lẫn CAO NHẤT của cả
+    hai trục, không thì 12 chấm chỉ là cụm nước lớn (Mỹ, Đức, Nhật... cùng một góc) và hình không cho thấy xu hướng
+    chung mà tóm tắt nói tới. Chỗ còn lại sau nhóm nước lớn: rải đều theo trục X."""
+    common = sorted(common)                # thứ tự cố định: ngang giá trị (vd nhiều nước 0% điện tái tạo) vẫn ra một kết quả
+    top_x, low_x = max(common, key=lambda c: xs[c]), min(common, key=lambda c: xs[c])
+    top_y, low_y = max(common, key=lambda c: ys[c]), min(common, key=lambda c: ys[c])
+    ordered = [*focus, *([outlier] if outlier else []), top_x, low_x, top_y, low_y, *major]
     out = []
     for c in ordered:
         if c in common and c not in out:
             out.append(c)
         if len(out) >= limit:
-            break
-    return out
+            return out
+    rest = sorted((c for c in common if c not in out), key=lambda c: (xs[c], c))
+    slots = limit - len(out)
+    if rest and slots > 0:
+        step = len(rest) / slots
+        out += list(dict.fromkeys(rest[min(int((k + 0.5) * step), len(rest) - 1)] for k in range(slots)))
+    return out[:limit]
 
 
 def build_pair_item(pair: dict, x_table: dict, y_table: dict, names: dict, groups: dict,
@@ -117,13 +128,13 @@ def build_pair_item(pair: dict, x_table: dict, y_table: dict, names: dict, group
 
     rho_s = vn_number(abs(round(rho, 2)))
     sign_rho = f"+{rho_s}" if rho >= 0 else f"-{rho_s}"
-    if rho >= 0.42:
+    if rho >= TREND_RHO:
         lines.append(lang.pick(
             vi=f"Xu hướng chung trên {n} nước năm {year} (tương quan hạng {sign_rho}): nước có {lower_first(x_name)}"
                f" cao hơn thường cũng có {lower_first(y_name)} cao hơn.",
             ko=f"{year}년 {n}개국 전체 경향(순위 상관계수 {sign_rho}): {lang.josa(x_name, '이/가')} 높은 나라일수록"
                f" 대체로 {y_name}도 높음."))
-    elif rho <= -0.42:
+    elif rho <= -TREND_RHO:
         lines.append(lang.pick(
             vi=f"Xu hướng chung trên {n} nước năm {year} (tương quan hạng {sign_rho}): hai chỉ số đi ngược chiều —"
                f" nước có {lower_first(x_name)} cao hơn thường có {lower_first(y_name)} thấp hơn.",
@@ -153,7 +164,10 @@ def build_pair_item(pair: dict, x_table: dict, y_table: dict, names: dict, group
            f" {y_name} 최고 {names[top_y]}({_fmt_val(ys[top_y], y_unit)})."))
 
     major = list((groups or {}).get("major") or DEFAULT_MAJOR)
-    outlier = find_outlier(set(common), rx, ry, rho, exclude=set(in_focus), preferred=set(major))
+    # "ngược xu hướng" chỉ có nghĩa khi CÓ xu hướng: hai chỉ số phân hoá (|rho| < TREND_RHO) thì không gán nước nào
+    # là ngoại lệ (lệch hạng lúc đó chỉ là nhiễu — câu "nghịch lý" sẽ là diễn giải không có căn cứ)
+    outlier = (find_outlier(set(common), rx, ry, rho, exclude=set(in_focus), preferred=set(major))
+               if abs(rho) >= TREND_RHO else None)
     beats = []
     if len(in_focus) >= 2:
         a, b = in_focus[0], in_focus[1]
