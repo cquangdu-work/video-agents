@@ -597,6 +597,7 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
                     add_sfx("rise", start + 0.35, 0.22)
                 else:
                     out.update(race_props(p, colors, flag_of))
+                    extra_shown = out.pop("ranksShown", [])
                     add_sfx("rise", start + 0.5, 0.22)
                     ends = out.get("legEnds") or []
                     span = max(0.75 * dur, 1.0) - 0.5

@@ -231,6 +231,8 @@ class TestBuildStory(unittest.TestCase):
                        {"label": "Thái Lan", "values": [2007.0, 5000.0, 7001.3]}]}}
         props = web.build_story([race_sc], _timed([race_sc]), "t_race")
         self.assertIn("pop", [x["name"] for x in props["sfx"]])
+        # Huy hiệu thứ hạng 1..N trên BarRace phải được ghi vào `shown` để Kiểm định không báo nhầm là số lạ
+        self.assertTrue({1, 2, 3} <= set(race_sc["shown"]))
 
     def test_ranking_scenes_alternate_layouts(self):
         bars = {"template": "bar_chart", "seconds": 3, "voice": "Xếp hạng.",

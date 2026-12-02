@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Easing, Img, staticFile } from "remotion";
 import { BarRaceScene, Brand, MapLabel, MapScene } from "../types";
-import { lerp, pop, ramp } from "../lib/anim";
+import { clamp01, lerp, pop, ramp } from "../lib/anim";
 import { LANG } from "../lib/locale";
 import { HookContext, SceneTitle } from "./Generic";
 
@@ -32,10 +32,10 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
   const fillStart = hook ? 0.1 : 0.35, fillSpan = hook ? 0.8 : Math.max(0.6, 0.4 * dur);
   const fillEnd = fillStart + fillSpan;
   const late = ramp(tl, fillEnd - 0.1, fillEnd + 0.4);
-  // Cảnh mở đầu / định vị: khung đầu zoom gần vào nước tâm điểm (focusOrigin) kèm vòng sóng sáng rồi thu mượt về 1.0x
-  // trước 60% cảnh (Kiểm định chụp ở 85% thấy trọn bản đồ + ô phóng to không lệch 1 pixel).
+  // Cảnh mở đầu / định vị: khung đầu zoom sâu vào nước/vùng tâm điểm (focusOrigin) kèm vòng sóng sáng để người xem
+  // trên điện thoại thấy rõ ngay từ khung 0, rồi thu mượt về 1.0x trước 60% cảnh (Kiểm định chụp ở 85% thấy trọn bản đồ).
   const pullSpan = Math.min(1.9, 0.58 * dur);
-  const startZoom = s.region === "world" || s.region === "kr_sgg" ? 1.2 : 1.13;
+  const startZoom = s.region === "world" || s.region === "kr_sgg" ? 1.95 : 1.5;
   const cam = hook && s.focusOrigin
     ? lerp(startZoom, 1.0, ramp(tl, 0.45, 0.45 + pullSpan, Easing.out(Easing.cubic)))
     : lerp(1.0, 1.035, ramp(tl, 0, dur, Easing.linear));
@@ -175,11 +175,18 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
 export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
   const n = s.items.length, legs = Math.max(s.years.length - 1, 1);
   const top = 400, rowH = Math.min(84, 800 / Math.max(n, 1)), barH = rowH * 0.62;
-  const BAR_X = 400, BAR_W = 500;
-  // chạy hết các mốc trong [0,5 giây .. 75% cảnh] rồi dừng ở năm cuối
-  const prog = ramp(tl, 0.5, Math.max(0.75 * dur, 1.0), Easing.linear) * legs;
-  const k = Math.min(Math.floor(prog), legs - 1);
-  const f = Easing.inOut(Easing.cubic)(Math.min(prog - k, 1));
+  const BAR_X = 416, BAR_W = 480;
+  // chạy hết các mốc trong [0,5 giây .. 75% cảnh] rồi dừng ở năm cuối; chặng có vượt hạng đi chậm hơn (s.legEnds)
+  const span = Math.max(0.75 * dur, 1.0) - 0.5;
+  const u = ramp(tl, 0.5, 0.5 + span, Easing.linear);
+  const ends = s.legEnds && s.legEnds.length === legs
+    ? s.legEnds : Array.from({ length: legs }, (_, idx) => (idx + 1) / legs);
+  let k = legs - 1;
+  for (let idx = 0; idx < legs - 1; idx++) {
+    if (u < ends[idx]) { k = idx; break; }
+  }
+  const e0 = k === 0 ? 0 : ends[k - 1], e1 = ends[k];
+  const f = Easing.inOut(Easing.cubic)(clamp01((u - e0) / Math.max(e1 - e0, 1e-6)));
   const started = tl >= 0.5;
   const shownIdx = started ? Math.min(k + 1, s.years.length - 1) : 0; // số + năm đổi NGAY đầu chặng
   const layout = (j: number) => {
@@ -188,21 +195,31 @@ export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
     const order = vals.map((_, i) => i).sort((a, b) => vals[b] - vals[a]);
     const rank: number[] = [];
     order.forEach((i, r) => { rank[i] = r; });
-    return s.items.map((_, i) => ({ y: top + rank[i] * rowH, w: Math.max((vals[i] / vmax) * BAR_W, 4) }));
+    return s.items.map((_, i) => ({ y: top + rank[i] * rowH, w: Math.max((vals[i] / vmax) * BAR_W, 4), r: rank[i] }));
   };
   const a = layout(started ? k : 0), b = layout(started ? Math.min(k + 1, s.years.length - 1) : 0);
   const appear = ramp(tl, 0, 0.4);
   // NHÃN VƯỢT (24/11/2026: chuyển động phải giúp hiểu số liệu): chặng nước "ta" vượt nước khác -> "↑ vượt …" bám
-  // theo thanh, giữ 1,4 giây (một chặng có khi chỉ 0,3 giây — quá nhanh để đọc); nhiều lần vượt sát nhau thì hiện lần mới nhất
-  const legT = (leg: number) => 0.5 + ((leg + 0.5) / legs) * (Math.max(0.75 * dur, 1.0) - 0.5);
+  // theo thanh, giữ 1,4 giây; nhiều lần vượt sát nhau thì hiện lần mới nhất
+  const legT = (leg: number) => {
+    const a0 = leg > 0 ? ends[Math.min(leg - 1, ends.length - 1)] : 0;
+    const a1 = ends[Math.min(leg, ends.length - 1)];
+    return 0.5 + 0.5 * (a0 + a1) * span;
+  };
   const ev = [...(s.overtakes ?? [])].reverse().find((e) => tl >= legT(e.leg) && tl <= legT(e.leg) + 1.4);
   return (
     <AbsoluteFill style={{ opacity: exitOf(tl, dur) }}>
       <SceneTitle text={s.title} brand={brand} tl={tl} />
       {s.items.map((it, i) => {
         const y = lerp(a[i].y, b[i].y, f), w = lerp(a[i].w, b[i].w, f);
+        const curRank = Math.round(lerp(a[i].r, b[i].r, f)) + 1;
         return (
           <div key={i} style={{ position: "absolute", top: y, left: 0, width: 1080, height: rowH, opacity: appear }}>
+            <div style={{ position: "absolute", left: 34, width: 52, top: (rowH - 40) / 2, height: 40, borderRadius: 10,
+              background: it.strong ? brand.accent : brand.surface, color: it.strong ? brand.background : brand.muted,
+              fontSize: 24, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              {curRank}
+            </div>
             <div style={{ position: "absolute", right: 1080 - BAR_X + 14, top: (rowH - 40) / 2, display: "flex",
               alignItems: "center", gap: 10, fontSize: it.strong ? 32 : 28, fontWeight: it.strong ? 800 : 600,
               color: it.ink, whiteSpace: "nowrap" }}>
@@ -215,7 +232,7 @@ export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
             <div style={{ position: "absolute", left: BAR_X + w + 12, top: (rowH - 38) / 2, fontSize: 30, fontWeight: 800,
               color: it.ink }}>{it.shown[shownIdx]}</div>
             {ev && ev.item === i && (() => {
-              const e0 = legT(ev.leg), k2 = Math.min(ramp(tl, e0, e0 + 0.25), 1 - ramp(tl, e0 + 1.15, e0 + 1.4));
+              const eStart = legT(ev.leg), k2 = Math.min(ramp(tl, eStart, eStart + 0.25), 1 - ramp(tl, eStart + 1.15, eStart + 1.4));
               return (
                 <div style={{ position: "absolute", left: Math.min(BAR_X + w + 130, 700), top: (rowH - 46) / 2, opacity: k2,
                   transform: `translateY(${(1 - k2) * 10}px)`, fontSize: 30, fontWeight: 800, color: brand.background,

@@ -97,6 +97,7 @@ export type BarRaceScene = Span & {
   kind: "bar_race"; title: string; years: number[]; unit: string;
   items: { label: string; values: number[]; shown: string[]; fill: string; ink: string; strong: boolean; flag?: string }[];
   overtakes?: { leg: number; item: number; passed: string[] }[]; // chặng nước "ta" vượt nước khác (web_map.overtakes)
+  legEnds?: number[]; // mốc kết thúc chuẩn hoá [0..1] từng chặng (chậm lại ở chặng vượt hạng — web_map.race_leg_ends)
 };
 
 // ---- cảnh riêng của bản demo #30 (tools/demo_web30.py) + mở cho bài báo (orbit)

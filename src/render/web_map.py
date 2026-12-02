@@ -43,6 +43,13 @@ def _label_width(text: str, size: float) -> float:
     return len(text) * size * 0.56              # ước lượng bề ngang chữ đậm (để không tràn mép)
 
 
+SAFE_Y_MIN, SAFE_Y_MAX = 310.0, 1320.0          # vùng an toàn dọc: dưới SceneTitle (196), trên Captions (1395)
+
+
+def _safe_y(y: float) -> float:
+    return round(min(max(float(y), SAFE_Y_MIN), SAFE_Y_MAX), 1)
+
+
 # ------------------------------------------------------------------------- bản đồ
 ASIA_BOX = dict(cx=540, cy=790, w=1000, h=780)          # bản đồ châu Á: y 400..1180
 WORLD_BOX = dict(cx=540, cy=720, w=1040, h=540)         # bản đồ thế giới: y ~466..974
@@ -139,7 +146,7 @@ def map_props(p: dict, colors: dict) -> dict:
             text = display_name(code)
             half = _label_width(text, size) / 2
             x = min(max(x, 40 + half), 1040 - half)              # tên không tràn mép khung
-            names.append({"text": text, "x": round(x, 1), "y": round(y - size * 0.9, 1), "anchor": "middle",
+            names.append({"text": text, "x": round(x, 1), "y": _safe_y(y - size * 0.9), "anchor": "middle",
                           "size": size, "color": colors["text"]})
         out["names"] = names
         out["locator"] = True
@@ -163,7 +170,7 @@ def map_props(p: dict, colors: dict) -> dict:
             tag = LABEL_AT.get(code, (b[2] + 3, (b[1] + b[3]) / 2))
             tx, ty = _px(to_xy(*tag))
             callouts.append({"label": data[code][0], "value": fmt(data[code][1]), "color": colors[key],
-                             "x": min(tx, 1040 - 110), "y": ty, "to": list(_px(to_xy(*lead)))})
+                             "x": min(tx, 1040 - 110), "y": _safe_y(ty), "to": list(_px(to_xy(*lead)))})
         out["callouts"] = callouts
         return out
 
@@ -360,7 +367,7 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
             x, y = _px(to_xy(*_centroid(rings)))
             text = display_name(code)
             half = _label_width(text, 34) / 2
-            names.append({"text": text, "x": round(min(max(x, 40 + half), 1040 - half), 1), "y": round(y - 30, 1),
+            names.append({"text": text, "x": round(min(max(x, 40 + half), 1040 - half), 1), "y": _safe_y(y - 30),
                           "anchor": "middle", "size": 34, "color": colors["text"]})
     for code, line, ink in picks:
         rings = units[code]["rings"]
@@ -369,8 +376,8 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
         marks.append({"d": _path(big, to_xy), "color": line})
         in_seoul = sgg and units[code].get("province") == "KR-11"
         x, y = _px((to_in if in_seoul else to_xy)(*_centroid(rings)))        # 구 của Seoul: tên ghi trong ô phóng to
-        names.append({"text": display_name(code), "x": x, "y": y, "anchor": "middle", "size": 26 if sgg else 30,
-                      "color": line})
+        names.append({"text": display_name(code), "x": x, "y": _safe_y(y), "anchor": "middle",
+                      "size": 26 if sgg else 30, "color": line})
         r = rank[code]
         pos = lang.pick(vi=f"hạng {r}/{n}", ko=f"{n}곳 중 {r}위") + (lang.pick(vi=" (thấp nhất)", ko="(최하위)")
                                                                      if code == order[0] else "")
@@ -447,7 +454,8 @@ def race_props(p: dict, colors: dict, flag_of) -> dict:
     ov = overtakes(items)
     return {"title": str(p.get("title", "")), "years": years,
             "items": items, "unit": str(p.get("unit") or ""), "overtakes": ov,
-            "legEnds": race_leg_ends(max(len(years) - 1, 1), ov)}
+            "legEnds": race_leg_ends(max(len(years) - 1, 1), ov),
+            "ranksShown": list(range(1, len(items) + 1))}
 
 
 def overtakes(items: list) -> list:

@@ -33,6 +33,7 @@ export const Captions: React.FC<{ words: Word[]; t: number; brand: Brand; size?:
       {cur.map((w, i) => {
         const next = cur![i + 1];
         const active = t >= w.s && t < (next ? next.s : w.e + 0.5);
+        const hasDigit = /\d/.test(w.w);
         // nảy: phóng lên trong 0,08 giây rồi lắng về 1,06 (từ đang đọc vẫn to hơn chút)
         const bump = clamp01((t - w.s) / 0.08) * (1 - clamp01((t - w.s - 0.08) / 0.15));
         const scale = active ? 1.06 + 0.1 * bump : 1;
@@ -40,6 +41,8 @@ export const Captions: React.FC<{ words: Word[]; t: number; brand: Brand; size?:
           <span key={i} style={{
             display: "inline-block", margin: "0 12px",
             color: active ? brand.accent : brand.text,
+            borderBottom: hasDigit ? `5px solid ${brand.accent}${active ? "ff" : "88"}` : undefined,
+            paddingBottom: hasDigit ? 2 : 0,
             textShadow: RING, transform: `scale(${scale})`,
           }}>{w.w}</span>
         );
