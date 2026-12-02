@@ -338,6 +338,19 @@ class ReviewFlowTest(DbCase):
         self.assertIn("Tuần sau", fc.text_for({"id": 2, "script_id": None}))
         with using("ko"):
             self.assertIn("출처", fc.text_for({"id": 2, "script_id": 5}, "Our World in Data"))
+            sgg_txt = fc.text_for({"id": 2, "script_id": 5}, "KOSIS",
+                                  title="한국 지도: 2024년 시군구별 1인 가구 비율 — 1위 서울 관악구",
+                                  summary="가장 높은 곳: 서울 관악구 61.4%;\n시군구별 수치 2024: 서울 관악구 61.4.")
+            self.assertIn("우리 동네는", sgg_txt)
+            self.assertIn("서울 관악구", sgg_txt)
+        vn_txt = fc.text_for({"id": 1, "script_id": 5}, "Cục Thống kê Việt Nam",
+                             title="Bản đồ Việt Nam: mật độ dân số — cao nhất Hà Nội",
+                             summary="Cao nhất: Hà Nội 2.636 người/km²;\nSố liệu từng tỉnh năm 2025: Hà Nội 2636.")
+        self.assertIn("Tỉnh, thành phố nơi bạn sống", vn_txt)
+        self.assertIn("Hà Nội", vn_txt)
+        race_txt = fc.text_for({"id": 1, "script_id": 5}, "Our World in Data",
+                               title="Cuộc đua sản lượng cà phê: Việt Nam hạng 2", summary="...")
+        self.assertIn("cuộc đua xếp hạng", race_txt)
 
     def test_scheduled_video_still_private_after_its_time_is_reported(self):
         res = {"id": "abcdefghijk", "url": "https://youtube.com/shorts/abcdefghijk", "privacy": "private",

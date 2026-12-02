@@ -12,8 +12,10 @@ Luật:
   - Tắt: `publish.youtube.first_comment: false` trong file cấu hình kênh.
 """
 import logging
+import re
 
 from .. import db, lang
+from ..sources.datatable import REGION_TABLE_KO, REGION_TABLE_VI, SGG_TABLE_KO, WORLD_TABLE, WORLD_TABLE_KO
 
 log = logging.getLogger(__name__)
 
@@ -38,11 +40,59 @@ LONG_TEMPLATES = {          # video dài hằng tuần (không có một nguồn
 }
 
 
-def text_for(video: dict, source: str = "") -> str:
-    """Câu bình luận cho một video. Mẫu có {source} mà không biết nguồn thì dùng mẫu đầu (không có {source})."""
+_TOP_VI = re.compile(r"^Cao nhất:\s*([^;\n]+?)\s+-?\d", re.M)
+_TOP_KO = re.compile(r"^가장 높은 곳:\s*([^;\n]+?)\s+-?\d", re.M)
+_TITLE_TOP_VI = re.compile(r"—\s*cao nhất\s+([^,;\n]+)")
+_TITLE_TOP_KO = re.compile(r"—\s*1위\s+([^,;\n]+)")
+
+
+def _contextual_text(code: str, source: str, title: str, summary: str) -> str:
+    """Câu hỏi mở lời gắn đúng loại dữ liệu của video (không gọi LLM, chỉ lấy nhãn tên đã kiểm trong tóm tắt)."""
+    t, s = str(title or "").strip(), str(summary or "").strip()
+    if not (t or s):
+        return ""
+    src_str = str(source or "").strip()
+    src = (f" (Số liệu: {src_str})" if code == "vi" else f" (출처: {src_str})") if src_str else ""
+    if code == "vi" and REGION_TABLE_VI in s:
+        m = _TOP_VI.search(s) or _TITLE_TOP_VI.search(t)
+        top = m.group(1).strip() if m else ""
+        extra = f" Vị trí dẫn đầu của {top} có giống bạn đoán không" if top else ""
+        return f"Tỉnh, thành phố nơi bạn sống đang đứng thứ mấy trên bản đồ này?{extra} 👇{src}"
+    if code == "ko" and (REGION_TABLE_KO in s or SGG_TABLE_KO in s):
+        where = "우리 동네" if SGG_TABLE_KO in s else "여러분 지역"
+        m = _TOP_KO.search(s) or _TITLE_TOP_KO.search(t)
+        top = m.group(1).strip() if m else ""
+        extra = f" 1위 {top}, 체감과 비슷한지 댓글로 알려 주세요" if top else " 댓글로 알려 주세요"
+        return f"{lang.josa(where, '은/는')} 이 지도에서 몇 위인가요?{extra} 👇{src}"
+    if WORLD_TABLE in s or WORLD_TABLE_KO in s:
+        return (
+            f"Thứ hạng của Việt Nam trên bản đồ thế giới này có giống bạn hình dung không?"
+            f" Bạn muốn xem tiếp bản đồ về chỉ số nào 👇{src}" if code == "vi"
+            else f"세계 지도에서 본 한국의 순위, 예상과 비슷하셨나요? 다음으로 보고 싶은 세계 통계를 댓글로 남겨 주세요 👇{src}"
+        )
+    if "cuộc đua" in t.lower() or "순위 경쟁" in t or "순위 경쟁" in s:
+        return (
+            f"Trong cuộc đua xếp hạng này, bước ngoặt của nước nào làm bạn bất ngờ nhất?"
+            f" Gợi ý thêm chỉ số để kênh dựng tiếp nhé 👇{src}" if code == "vi"
+            else f"이번 순위 경쟁에서 가장 의외였던 나라는 어디인가요? 다음으로 비교해 보고 싶은 지표를 댓글로 남겨 주세요 👇{src}"
+        )
+    if "Khoảng cách:" in s or "격차:" in s:
+        return (
+            f"Khoảng cách này theo bạn 10 năm tới sẽ thu hẹp nhanh hay chậm?"
+            f" Chia sẻ góc nhìn của bạn trong bình luận nhé 👇{src}" if code == "vi"
+            else f"이 격차는 앞으로 10년 뒤 어떻게 달라질까요? 여러분의 생각을 댓글로 들려주세요 👇{src}"
+        )
+    return ""
+
+
+def text_for(video: dict, source: str = "", title: str = "", summary: str = "") -> str:
+    """Câu bình luận cho một video. Có tóm tắt bảng số -> câu hỏi bám đúng loại bản đồ/cuộc đua; không thì xoay vòng mẫu."""
     code = lang.code()
     if not video.get("script_id"):
         return LONG_TEMPLATES[code]
+    ctx = _contextual_text(code, source, title, summary)
+    if ctx:
+        return ctx
     options = TEMPLATES[code]
     pick = options[int(video.get("id") or 0) % len(options)]
     if "{source}" in pick and not str(source or "").strip():
@@ -50,12 +100,16 @@ def text_for(video: dict, source: str = "") -> str:
     return pick.format(source=str(source or "").strip())
 
 
-def _source_of(con, video: dict) -> str:
+def _idea_of(con, video: dict) -> tuple:
     if not video.get("script_id"):
-        return ""
-    row = con.execute("SELECT i.source_name FROM scripts s JOIN ideas i ON i.id = s.idea_id WHERE s.id = ?",
-                      (video["script_id"],)).fetchone()
-    return (row[0] if row else "") or ""
+        return "", "", ""
+    row = con.execute("SELECT i.source_name, i.title, i.summary FROM scripts s JOIN ideas i ON i.id = s.idea_id"
+                      " WHERE s.id = ?", (video["script_id"],)).fetchone()
+    return tuple(x or "" for x in row) if row else ("", "", "")
+
+
+def _source_of(con, video: dict) -> str:
+    return _idea_of(con, video)[0]
 
 
 def post(con, video: dict, cfg: dict, poster=None) -> str:
@@ -72,7 +126,8 @@ def post(con, video: dict, cfg: dict, poster=None) -> str:
             log.info("Bỏ qua bình luận đầu tiên video #%s: token chưa có quyền bình luận", video["id"])
             return ""
         poster = lambda vid, text: youtube.post_comment(vid, text, youtube.access_token())
-    text = text_for(video, _source_of(con, video))
+    src_name, title, summary = _idea_of(con, video)
+    text = text_for(video, src_name, title=title, summary=summary)
     try:
         yt_quota.spend("insert")
         cid = poster(video["youtube_id"], text)
