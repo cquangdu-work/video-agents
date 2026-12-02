@@ -276,6 +276,22 @@ sources:
       - {slug: mean-years-of-schooling-long-run, kind: map, name: "Số năm đi học trung bình (15-64 tuổi)",
          unit: "năm", origin: "Lee & Lee, Barro & Lee"}
 
+  # Câu chuyện 2 chiều (src/sources/paired.py): ghép 2 bảng OWID cùng năm -> tương quan hạng, nghịch lý và biểu đồ scatter.
+  paired:
+    per_day: 1
+    focus: [VNM, KOR]
+    groups:
+      major: [USA, CHN, JPN, DEU, GBR, FRA, IND, BRA, KOR, VNM]
+    pairs:
+      - x: {slug: daily-per-capita-caloric-supply, name: "Lượng calo bình quân mỗi người một ngày", unit: "kcal", origin: "FAO"}
+        y: {slug: share-of-adults-defined-as-obese, name: "Tỷ lệ người trưởng thành béo phì", unit: "%", origin: "WHO"}
+      - x: {slug: annual-working-hours-per-worker, name: "Số giờ làm việc mỗi năm của một người lao động", unit: "giờ", origin: "Penn World Table"}
+        y: {slug: human-development-index, name: "Chỉ số phát triển con người (HDI)", unit: "điểm", origin: "UNDP"}
+      - x: {slug: per-capita-electricity-generation, name: "Sản lượng điện bình quân mỗi người", unit: "kWh", origin: "Ember, Energy Institute"}
+        y: {slug: share-electricity-renewables, name: "Tỷ lệ điện từ năng lượng tái tạo", unit: "%", origin: "Ember, Energy Institute"}
+      - x: {slug: co-emissions-per-capita, name: "Lượng CO2 thải ra bình quân mỗi người", unit: "tấn", origin: "Global Carbon Budget"}
+        y: {slug: human-development-index, name: "Chỉ số phát triển con người (HDI)", unit: "điểm", origin: "UNDP"}
+
   # Reddit chặn đường JSON công khai (403) với nhiều IP, nhất là IP đám mây của VM;
   # src/sources/reddit.py tự chuyển sang đường RSS. TẮT từ 19/11/2026: đo cả laptop lẫn VM, RSS
   # cũng trả 404/429 (old.reddit 403) — và bài Reddit vốn không đọc được nguồn nên luôn bị loại

@@ -681,6 +681,41 @@ class PercentRing(BrandScene):
         self.wait(self.seconds * 0.3)
 
 
+class ScatterPlot(BrandScene):
+    """Dự phòng Manim cho biểu đồ tương quan 2 chiều `scatter` (khi engine Remotion không chạy)."""
+
+    def construct(self):
+        p, c = self.params, self.b["colors"]
+        self.add_signature(p.get("source"))
+        self.add(self.title_text(p["title"]))
+        items = p.get("items") or []
+        xs = [float(it["x"]) for it in items]
+        ys = [float(it["y"]) for it in items]
+        x0, x1 = min(xs), max(xs)
+        y0, y1 = min(ys), max(ys)
+        if x0 == x1:
+            x1 = x0 + 1.0
+        if y0 == y1:
+            y1 = y0 + 1.0
+        pad_x, pad_y = 0.08 * (x1 - x0), 0.08 * (y1 - y0)
+        ax = Axes(x_range=[x0 - pad_x, x1 + pad_x, (x1 - x0) / 3],
+                  y_range=[y0 - pad_y, y1 + pad_y, (y1 - y0) / 3],
+                  x_length=7.0, y_length=6.4, tips=False,
+                  axis_config={"color": c["muted"], "stroke_width": 3}).move_to([0.2, -0.3, 0])
+        dots = VGroup()
+        for it in items:
+            key = country_color_key(it.get("label"))
+            col = c.get(key, c["accent"]) if key else c["muted"]
+            pt = ax.c2p(float(it["x"]), float(it["y"]))
+            dot = Dot(pt, radius=0.12 if key else 0.08, color=col)
+            lbl = Text(str(it.get("label", ""))[:14], font=pick_font(), font_size=22 if key else 18, color=col)
+            lbl.next_to(dot, UP, buff=0.08)
+            dots.add(VGroup(dot, lbl))
+        self.play(Create(ax), run_time=0.4)
+        self.play(FadeIn(dots), run_time=max(0.4, self.seconds * 0.45))
+        self.wait(max(self.seconds - 0.4 - max(0.4, self.seconds * 0.45), 0.1))
+
+
 TEMPLATES = {
     "statement": Statement,
     "intro": Intro,
@@ -691,5 +726,6 @@ TEMPLATES = {
     "percent": PercentRing,
     "bar_race": BarRace,
     "map": MapScene,
+    "scatter": ScatterPlot,
 }
 AsiaMap = MapScene          # tên cũ

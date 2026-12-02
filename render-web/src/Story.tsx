@@ -14,6 +14,7 @@ import { Intro } from "./scenes/Intro";
 import { Isotype } from "./scenes/Isotype";
 import { Network } from "./scenes/Network";
 import { Orbit } from "./scenes/Orbit";
+import { Scatter } from "./scenes/Scatter";
 import { Scene, StoryProps } from "./types";
 
 // Font của bộ nhận diện (Be Vietnam Pro, giấy phép OFL) — tải lúc render, đủ dấu tiếng Việt.
@@ -46,6 +47,7 @@ const SceneView: React.FC<{ scene: Scene; brand: StoryProps["brand"] }> = ({ sce
     case "line_solo": return <LineSolo s={scene} {...common} />;
     case "map": return <MapView s={scene} {...common} />;
     case "bar_race": return <BarRace s={scene} {...common} />;
+    case "scatter": return <Scatter s={scene} {...common} />;
     // cảnh riêng của bản demo #30
     case "isotype": return <Isotype s={scene} {...common} />;
     case "network": return <Network s={scene} {...common} />;

@@ -61,6 +61,7 @@ def anchored(idea: dict) -> bool:
 # giờ lấy chỉ số CHƯA dùng trước; chỉ số dùng lâu rồi mà chưa từng thành video thì được làm lại (db.insert_raw_ideas).
 REVIVE_DAYS = 30
 _WB_URL = re.compile(r"data\.worldbank\.org/indicator/([^?#]+)\?([^#]*)")
+_PAIRED_URL = re.compile(r"ourworldindata\.org/grapher/([^?#]+)#pair=([^&#]+)")
 _OWID_URL = re.compile(r"ourworldindata\.org/grapher/([^?#]+)")
 _KOSIS_URL = re.compile(r"kosis\.kr/.*[?&]tblId=([^&#]+)")
 _GSO_URL = re.compile(r"pxweb\.nso\.gov\.vn/.*#chiso=(.+)-(?:19|20)\d{2}$")
@@ -68,7 +69,7 @@ _GSO_URL = re.compile(r"pxweb\.nso\.gov\.vn/.*#chiso=(.+)-(?:19|20)\d{2}$")
 
 def url_key(url: str):
     """(nhóm, khoá) của một ý tưởng bảng số theo địa chỉ nguồn: ("wb", mã) hai nước | ("wb_race", mã) | ("wb_world", mã)
-    | ("owid", slug) | ("kosis", mã bảng). Không phải bảng số -> None."""
+    | ("owid", slug) | ("paired", "slugX+slugY") | ("kosis", mã bảng) | ("gso", khoá). Không phải bảng số -> None."""
     url = str(url or "")
     m = _WB_URL.search(url)
     if m:
@@ -76,6 +77,9 @@ def url_key(url: str):
         if query.get("view") == "map":
             return "wb_world", m.group(1)
         return ("wb" if query.get("locations", "").count("-") == 1 else "wb_race"), m.group(1)
+    m = _PAIRED_URL.search(url)
+    if m:
+        return "paired", f"{m.group(1)}+{m.group(2)}"
     m = _OWID_URL.search(url)
     if m:
         return "owid", m.group(1)
@@ -115,7 +119,7 @@ def with_used(cfg: dict, con) -> dict:
             if isinstance(wb.get(sub), dict):
                 wb[sub] = {**wb[sub], "used": used.get(group, {})}
         src["worldbank"] = wb
-    for name in ("owid", "kosis", "gso"):
+    for name in ("owid", "kosis", "gso", "paired"):
         if isinstance(src.get(name), dict):
             src[name] = {**src[name], "used": used.get(name, {})}
     return {**cfg, "sources": src}
@@ -204,13 +208,15 @@ REGION_TABLE_VI = "Số liệu từng tỉnh năm"   # bản đồ 34 tỉnh, th
 NATIONAL_VI = "Cả nước"
 SGG_TABLE_KO = "시군구별 수치"            # bản đồ ~229 quận/huyện (level: sgg)
 NATIONAL_KO = "전국"                     # dòng "cả nước" trong bảng 시도 — không phải một vùng trên bản đồ
+SCATTER_TABLE = "Cặp chỉ số từng nước năm"   # biểu đồ tương quan 2 chiều (src/sources/paired.py)
+SCATTER_TABLE_KO = "국가별 2차원 수치"
 FRESH_MARK = "신규 공표"                  # ý tưởng từ số VỪA công bố (kosis.build_monthly_map) -> ưu tiên dựng
 
 
 def is_fresh(idea: dict) -> bool:
     """Ý tưởng / kịch bản từ số liệu vừa công bố (dòng FRESH_MARK trong tóm tắt)."""
     return f"{FRESH_MARK}:" in str((idea or {}).get("summary") or "")
-_WORLD_MARK = rf"(?:{WORLD_TABLE}|{WORLD_TABLE_KO}|{REGION_TABLE_KO}|{SGG_TABLE_KO}|{REGION_TABLE_VI})"
+_WORLD_MARK = rf"(?:{WORLD_TABLE}|{WORLD_TABLE_KO}|{REGION_TABLE_KO}|{SGG_TABLE_KO}|{REGION_TABLE_VI}|{SCATTER_TABLE}|{SCATTER_TABLE_KO})"
 
 
 def world_table_line(year: int, named: dict) -> str:
@@ -261,6 +267,42 @@ def parse_world_table(summary: str):
     if tags.get("기간"):
         out["period"] = tags["기간"].strip()
     return out
+
+
+def scatter_table_line(year: int, x_name: str, x_unit: str, y_name: str, y_unit: str, points: list) -> str:
+    """[(tên nước, x, y), ...] -> dòng máy đọc lại để vẽ biểu đồ 2 chiều `scatter` (nằm sau _WORLD_MARK để Biên kịch
+    chỉ dùng những con số đã được nêu rõ ở phần kể chuyện phía trên)."""
+    body = "; ".join(f"{n} {vn_number(x)} / {vn_number(y)}" for n, x, y in points)
+    return lang.pick(
+        vi=f"{SCATTER_TABLE} {year} (máy dùng để vẽ biểu đồ 2 chiều; X={x_name}|{x_unit}; Y={y_name}|{y_unit};"
+           f" lời đọc chỉ dùng các số đã nêu ở trên): {body}.",
+        ko=f"{SCATTER_TABLE_KO} {year} (산점도용 — X={x_name}|{x_unit}; Y={y_name}|{y_unit};"
+           f" 내레이션에는 위에 나온 수치만 사용): {body}.")
+
+
+def parse_scatter_table(summary: str):
+    """Ngược lại scatter_table_line -> {"year", "xLabel", "xUnit", "yLabel", "yUnit", "items": [{"label", "x", "y"}]}."""
+    m = re.search(rf"^(?:{SCATTER_TABLE}|{SCATTER_TABLE_KO}) ((?:19|20)\d{{2}})\s*\(([^)]*)\):\s*(.+?)\.?\s*$",
+                  str(summary or ""), re.M)
+    if not m:
+        return None
+    meta = m.group(2)
+    xm = re.search(r"X=([^|;)]+)\|([^;)]*)", meta)
+    ym = re.search(r"Y=([^|;)]+)\|([^;)]*)", meta)
+    if not (xm and ym):
+        return None
+    num = (r"-?[\d,]*\d(?:\.\d+)?" if lang.code() == "ko" else r"-?[\d.]*\d(?:,\d+)?")
+    items = []
+    for part in m.group(3).split(";"):
+        pm = re.match(rf"\s*(.+?)\s+({num})\s*/\s*({num})\s*$", part)
+        if pm:
+            items.append({"label": pm.group(1).strip(),
+                          "x": parse_vn_number(pm.group(2)),
+                          "y": parse_vn_number(pm.group(3))})
+    if len(items) < 3:
+        return None
+    return {"year": int(m.group(1)), "xLabel": xm.group(1).strip(), "xUnit": xm.group(2).strip(),
+            "yLabel": ym.group(1).strip(), "yUnit": ym.group(2).strip(), "items": items}
 
 
 def lower_first(name: str) -> str:

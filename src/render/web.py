@@ -159,7 +159,7 @@ def is_year_number(value: float, title: str, suffix: str, voice: str = "") -> bo
 LOCATOR_MIN_SECONDS = 1.8    # cảnh định vị tô + hiện tên trong ~0,9 giây (MapView, s.locator)
 MAX_LOCATED = 3              # tối đa bấy nhiêu NƯỚC được định vị trong một video (mỗi nước một lần)
 # Cảnh có HÌNH (bản đồ, cuộc đua, biểu đồ, thanh so găng có cờ, vòng %) — cảnh chữ / số lớn trên nền trống không tính
-PICTURE_KINDS = {"map", "bar_race", "line_chart", "bar_chart", "versus", "percent"}
+PICTURE_KINDS = {"map", "bar_race", "line_chart", "bar_chart", "versus", "percent", "scatter"}
 
 
 def has_picture(spec: list) -> bool:
@@ -179,7 +179,7 @@ def has_picture(spec: list) -> bool:
                 return True
     return False
 WEB_KINDS = {"intro", "statement", "big_number", "versus", "bar_chart", "percent", "line_chart",
-             "map", "bar_race", "orbit"}
+             "map", "bar_race", "orbit", "scatter"}
 CLIPS = WEB / "public" / "clips"
 FLAGS = WEB / "public" / "flags"
 FLAG_SRC = WEB / "node_modules" / "flag-icons" / "flags" / "4x3"
@@ -505,6 +505,65 @@ def _nice_ticks(y_max: float) -> list:
     return sorted(out)
 
 
+def _axis_bounds(vals: list) -> tuple:
+    lo, hi = min(vals), max(vals)
+    if lo == hi:
+        return lo - 1.0, hi + 1.0
+    span = hi - lo
+    lo_b = 0.0 if 0.0 <= lo <= 0.35 * hi else lo - 0.12 * span
+    return round(lo_b, 6), round(hi + 0.14 * span, 6)
+
+
+def scatter_props(p: dict, colors: dict) -> dict:
+    """Tham số biểu đồ tương quan 2 chiều `scatter`: tính khung trục, trung vị chia 4 góc phần tư, cờ và vị trí đặt nhãn."""
+    import statistics
+    from .base import fmt_num
+    from .templates import country_color_key, label_decimals
+    raw = [it for it in (p.get("items") or []) if isinstance(it, dict) and "x" in it and "y" in it]
+    if len(raw) < 3:
+        raise ValueError("scatter cần ít nhất 3 điểm")
+    x_dec = int(p.get("xDecimals", p.get("decimals", 1)) or 0)
+    y_dec = int(p.get("yDecimals", p.get("decimals", 1)) or 0)
+    xs = [float(it["x"]) for it in raw]
+    ys = [float(it["y"]) for it in raw]
+    x_min, x_max = _axis_bounds(xs)
+    y_min, y_max = _axis_bounds(ys)
+    pts = []
+    for it in raw[:12]:
+        lbl = str(it.get("label") or "")
+        xv, yv = float(it["x"]), float(it["y"])
+        key = country_color_key(_clean_label(lbl)[0])
+        col = colors.get(key, colors["accent"]) if key else colors["text"]
+        px = 155 + (xv - x_min) / max(x_max - x_min, 1e-9) * 830
+        py = 1215 - (yv - y_min) / max(y_max - y_min, 1e-9) * 745
+        pts.append({
+            "label": lbl, "x": xv, "y": yv,
+            "xShown": fmt_num(xv, label_decimals(xv, x_dec)),
+            "yShown": fmt_num(yv, label_decimals(yv, y_dec)),
+            "color": col, "strong": bool(key), "flag": flag_of(lbl),
+            "_px": px, "_py": py,
+        })
+    # Tránh hai nhãn đè nhau: xếp theo tung độ rồi xen kẽ đặt nhãn phía trên / phía dưới điểm
+    for rank_y, idx in enumerate(sorted(range(len(pts)), key=lambda k: pts[k]["_py"])):
+        pt = pts[idx]
+        pt["leftSide"] = pt["_px"] > 740
+        pt["above"] = (rank_y % 2 == 0) if 520 <= pt["_py"] <= 1165 else (pt["_py"] > 840)
+        pt.pop("_px", None)
+        pt.pop("_py", None)
+    year = int(p["year"]) if p.get("year") else None
+    ticks = _nice_ticks(max(abs(x_max), 1.0)) + _nice_ticks(max(abs(y_max), 1.0)) + ([year] if year else [])
+    return {
+        "title": str(p.get("title") or ""),
+        "xLabel": str(p.get("xLabel") or ""), "xUnit": str(p.get("xUnit") or ""),
+        "yLabel": str(p.get("yLabel") or ""), "yUnit": str(p.get("yUnit") or ""),
+        "year": year,
+        "xMin": x_min, "xMax": x_max, "yMin": y_min, "yMax": y_max,
+        "medX": round(statistics.median(xs), 6), "medY": round(statistics.median(ys), 6),
+        "items": pts,
+        "ticksShown": ticks,
+    }
+
+
 def build_story(spec: list, timed_words: list, script_id, render_clip=None, caption_size=None, opening=None) -> dict:
     """Spec đã có thời lượng thật + từ có mốc thời gian -> props cho Remotion.
 
@@ -554,7 +613,7 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
 
     prev_family, bar_charts, orbits = None, 0, 0
     # video BÀI BÁO (không biểu đồ / bản đồ / cuộc đua nào): câu nhắc tên nước -> cảnh định vị (web_map.locator_props)
-    article = not world and not any(sc.get("template") in ("map", "bar_race", "line_chart") for sc in spec)
+    article = not world and not any(sc.get("template") in ("map", "bar_race", "line_chart", "scatter") for sc in spec)
     # video BẢN ĐỒ TỈNH (kênh Việt, 01/12/2026): câu nhắc tên 1-2 tỉnh, thành phố -> cảnh định vị tỉnh (cả video bài báo)
     province_video = any(sc.get("template") == "map" and (sc.get("params") or {}).get("region") == "vn" for sc in spec)
     located = set()
@@ -608,6 +667,14 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
                         add_sfx("pop", start + 0.5 + 0.5 * (a0 + a1) * span, 0.26)
             except Exception as exc:          # số liệu lạ: dựng cảnh đó bằng Manim như trước
                 log.warning("Cảnh %d (%s) không dựng được bằng Remotion (%s) — dùng Manim", i + 1, tpl, exc)
+                kind = out["kind"] = "clip"
+        if kind == "scatter":
+            try:
+                out.update(scatter_props(p, colors))
+                extra_shown = out.pop("ticksShown", [])
+                add_sfx("rise", start + 0.25, 0.24)
+            except Exception as exc:
+                log.warning("Cảnh %d (scatter) không dựng được bằng Remotion (%s) — dùng Manim", i + 1, exc)
                 kind = out["kind"] = "clip"
 
         if kind == "statement" and (article or province_video) and dur >= LOCATOR_MIN_SECONDS \

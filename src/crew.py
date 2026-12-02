@@ -679,11 +679,15 @@ TEMPLATE_GUIDE = """Các template có sẵn và tham số (CHỈ dùng đúng c�
    có nhãn số riêng. CHỈ dùng khi DỮ LIỆU NGUỒN có bảng số của từ 3 nước trở lên. KHÔNG chép
    số — máy tự điền "items"/"year" từ bảng. Hợp với câu nói về bức tranh cả khu vực/thế giới,
    hoặc Việt Nam đứng ở đâu so với thế giới.
+9. "scatter": {"title": str, "source": str} — BIỂU ĐỒ TƯƠNG QUAN 2 CHIỀU (trục X và trục Y, mỗi
+   nước một điểm kèm cờ và tên). CHỈ dùng khi DỮ LIỆU NGUỒN có dòng "Cặp chỉ số từng nước" /
+   "국가별 2차원 수치". KHÔNG chép số — máy tự điền tên hai trục và toạ độ các nước từ bảng. Cho
+   cảnh này gánh trọn 2 câu (≥ 5 giây lời) kể xu hướng chung hoặc trường hợp ngược xu hướng.
 """
 
-# Hệ số trần lời cho một hình: cuộc đua chạy suốt cảnh (x3); bản đồ tô dần và nhiều chi tiết
+# Hệ số trần lời cho một hình: cuộc đua chạy suốt cảnh (x3); bản đồ / tương quan 2 chiều nhiều chi tiết
 # để đọc (x1,5 — ca thật #7: bản đồ gánh 41 từ bị chê "đứng yên", chia ngắn lại bị chê "quá ngắn")
-WORDS_ALLOWANCE = {"bar_race": 3.0, "map": 1.5}
+WORDS_ALLOWANCE = {"bar_race": 3.0, "map": 1.5, "scatter": 1.8}
 
 
 def static_scenes(spec: list, max_words: int) -> list:
@@ -708,7 +712,7 @@ def static_scenes(spec: list, max_words: int) -> list:
 
 # Cảnh nhiều chi tiết cần đủ thời gian để mắt kịp đọc (ca thật kịch bản #7: bản đồ thế giới
 # chia câu mở đầu 4 giây với một cảnh chữ, chỉ còn 2,3 giây — chưa tô màu xong đã chuyển cảnh)
-RICH_MIN_SECONDS = {"map": 5.0, "bar_race": 5.0}
+RICH_MIN_SECONDS = {"map": 5.0, "bar_race": 5.0, "scatter": 5.0}
 # Hai bước TỰ SỬA bên dưới (gộp câu, đổi cuộc đua thành đường) tính có biên: giọng TTS mỗi hôm nhanh chậm khác nhau
 # và video còn được đọc nhanh tới x1,12; tiếng Hàn câu ÍT SỐ đọc nhanh hơn hẳn mức trung bình 1,1 cụm/giây — câu 7 cụm
 # ước 6,4 giây thật ra chỉ đọc mất 4,0 giây (chạy thử 24/11). Đổi nhầm một cuộc đua ~6 giây thành đường thì mất ít.
@@ -810,7 +814,7 @@ def short_race_to_line(spec: list, wps: float) -> list:
     return spec
 
 
-LEAD_VISUALS = ("map", "bar_race", "line_chart")
+LEAD_VISUALS = ("map", "bar_race", "line_chart", "scatter")
 
 
 def visual_first(spec: list) -> list:
@@ -893,23 +897,30 @@ def world_codes(world: dict) -> tuple:
     return pairs, region_for([c for _, c in pairs])
 
 
-def fill_series_from_data(spec: list, data_series: list, world: dict = None) -> int:
-    """Điền số liệu THẬT vào mọi cảnh line_chart / bar_race / map từ bảng gốc của ý tưởng.
+def fill_series_from_data(spec: list, data_series: list, world: dict = None, scatter: dict = None) -> int:
+    """Điền số liệu THẬT vào mọi cảnh line_chart / bar_race / map / scatter từ bảng gốc của ý tưởng.
 
     Model chỉ quyết định vẽ biểu đồ nào và cho nước nào (qua nhãn trong "series");
     số liệu do code chép từ bảng, nên không thể chép sai hay bịa. Nhãn không khớp nước nào
     (hoặc biểu đồ một đường không nhãn) thì vẽ đủ các nước có trong bảng. Cuộc đua luôn
     gồm mọi nước, trên những mốc năm nước nào cũng có số. `world` (datatable.parse_world_table):
-    bảng mọi nước trong một năm -> cảnh bản đồ thành bản đồ thế giới.
+    bảng mọi nước trong một năm -> cảnh bản đồ thành bản đồ thế giới. `scatter` (parse_scatter_table):
+    cặp chỉ số 2 chiều của các nước -> cảnh biểu đồ tương quan.
     Trả về số cảnh đã điền.
     """
-    if not data_series and not world:
+    if not data_series and not world and not scatter:
         return 0
     filled = 0
     for sc in spec:
         if not isinstance(sc.get("params"), dict):
             continue
         p = sc["params"]
+        if sc.get("template") == "scatter" and scatter:
+            p.update(year=scatter["year"], xLabel=scatter["xLabel"], xUnit=scatter["xUnit"],
+                     yLabel=scatter["yLabel"], yUnit=scatter["yUnit"],
+                     items=[dict(it) for it in scatter["items"]])
+            filled += 1
+            continue
         if sc.get("template") == "map" and world:
             fill_world_map(p, world)
             filled += 1
@@ -977,16 +988,23 @@ def design_scenes(idea: dict, scenes: list, cfg: dict, log_problems=None, lesson
 
     # Dữ liệu gốc của ý tưởng (bảng số World Bank, tóm tắt bài báo): agent được phép lấy số
     # ở đây để vẽ biểu đồ — một đường xu hướng cần 6-10 điểm, lời đọc không thể đọc hết.
-    from .sources.datatable import before_world_table, parse_world_table
+    from .sources.datatable import before_world_table, parse_scatter_table, parse_world_table
     from .sources.worldbank import parse_series
     full_summary = str(idea.get("summary") or "").strip()
-    # Bảng mọi nước (bản đồ thế giới) quá dài để đưa model — code đọc từ toàn văn, model chỉ
+    # Bảng mọi nước (bản đồ thế giới) / bảng 2 chiều quá dài để đưa model — code đọc từ toàn văn, model chỉ
     # thấy phần kể chuyện phía trên
     world = parse_world_table(full_summary)
+    scatter = parse_scatter_table(full_summary)
     source_data = before_world_table(full_summary).strip()[:3000]
     data_series = parse_series(source_data)
     data_block = (f"\nDỮ LIỆU NGUỒN (số thật, ĐƯỢC dùng cho biểu đồ kể cả khi lời đọc không nhắc"
                   f" hết):\n\"\"\"\n{source_data}\n\"\"\"\n" if source_data else "")
+    if scatter:
+        data_block += (
+            f"\nCÓ CẶP CHỈ SỐ 2 CHIỀU CỦA {len(scatter['items'])} NƯỚC NĂM {scatter['year']}"
+            f" (X = {scatter['xLabel']}, Y = {scatter['yLabel']}): NÊN có ĐÚNG MỘT cảnh \"scatter\""
+            " (chỉ ghi title và source, máy tự điền tên hai trục và toạ độ mọi nước) gánh TRỌN 2 câu"
+            " kể xu hướng chung hoặc trường hợp ngược xu hướng (≥ 5 giây lời).\n")
     _pairs, _region = world_codes(world) if world else ([], None)
     if world and _region in ("kr", "kr_sgg", "vn"):
         what = {"kr": "TỈNH/THÀNH HÀN QUỐC (시도)", "kr_sgg": "QUẬN/HUYỆN/THÀNH PHỐ HÀN QUỐC (시군구)",
@@ -1126,7 +1144,7 @@ Yêu cầu:
                 description=description, expected_output=expected)))
         except ValueError:
             spec = []
-        fill_series_from_data(spec, data_series, world)
+        fill_series_from_data(spec, data_series, world, scatter)
         # Đơn điệu chỉ tính trên các template SỐ LIỆU: kịch bản ít con số thì
         # nhiều statement là đúng đắn, không được ép vẽ biểu đồ (sẽ sinh bịa số).
         counts = collections.Counter(s.get("template") for s in spec)

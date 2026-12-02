@@ -77,9 +77,11 @@ def spec_values(params: dict) -> list:
         return []
     vals = [params.get("value")]
     vals += [i.get("value") for i in params.get("items") or [] if isinstance(i, dict)]
-    for i in params.get("items") or []:                      # bar_race: mỗi nước một chuỗi năm
+    for i in params.get("items") or []:                      # bar_race (chuỗi năm) | scatter (x, y)
         if isinstance(i, dict):
             vals += list(i.get("values") or [])
+            if "x" in i and "y" in i:
+                vals += [i.get("x"), i.get("y")]
     vals += [params[side].get("value") for side in ("left", "right")
              if isinstance(params.get(side), dict)]
     vals += list(params.get("ys") or [])

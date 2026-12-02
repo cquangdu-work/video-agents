@@ -197,6 +197,22 @@ sources:
       - {slug: mean-years-of-schooling-long-run, kind: map, name: "평균 교육 연수(15–64세)", unit: "년",
          origin: "Lee & Lee, Barro & Lee"}
 
+  # 2차원 지표 이야기 (src/sources/paired.py): 두 OWID 지표를 같은 연도로 결합 -> 상관관계·역설·산점도(scatter)
+  paired:
+    per_day: 1
+    focus: [KOR, JPN]
+    groups:
+      major: [USA, CHN, JPN, DEU, GBR, FRA, IND, BRA, KOR, VNM]
+    pairs:
+      - x: {slug: daily-per-capita-caloric-supply, name: "1인당 하루 칼로리 공급량", unit: "kcal", origin: "FAO"}
+        y: {slug: share-of-adults-defined-as-obese, name: "성인 비만율", unit: "%", origin: "WHO"}
+      - x: {slug: annual-working-hours-per-worker, name: "근로자 1인당 연간 근로시간", unit: "시간", origin: "Penn World Table"}
+        y: {slug: human-development-index, name: "인간개발지수(HDI)", unit: "점", origin: "유엔개발계획(UNDP)"}
+      - x: {slug: per-capita-electricity-generation, name: "1인당 발전량", unit: "kWh", origin: "Ember, Energy Institute"}
+        y: {slug: share-electricity-renewables, name: "재생에너지 발전 비율", unit: "%", origin: "Ember, Energy Institute"}
+      - x: {slug: co-emissions-per-capita, name: "1인당 이산화탄소 배출량", unit: "톤", origin: "Global Carbon Budget"}
+        y: {slug: human-development-index, name: "인간개발지수(HDI)", unit: "점", origin: "유엔개발계획(UNDP)"}
+
   reddit:
     subreddits: []
     listing: "top"

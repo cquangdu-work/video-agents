@@ -125,9 +125,20 @@ export type HeroLineScene = Span & {
   callout: { series: number; value: string; label: string };
 };
 
+export type ScatterItem = {
+  label: string; x: number; y: number; xShown: string; yShown: string;
+  color: string; strong: boolean; flag?: string | null; leftSide?: boolean; above?: boolean;
+};
+export type ScatterScene = Span & {
+  kind: "scatter"; title: string;
+  xLabel: string; xUnit: string; yLabel: string; yUnit: string; year?: number | null;
+  xMin: number; xMax: number; yMin: number; yMax: number; medX: number; medY: number;
+  items: ScatterItem[];
+};
+
 export type Scene =
   | IntroScene | StatementScene | BigNumberScene | VersusScene | BarChartScene | PercentScene
-  | LineChartScene | LineSoloScene | ClipScene | MapScene | BarRaceScene
+  | LineChartScene | LineSoloScene | ClipScene | MapScene | BarRaceScene | ScatterScene
   | IsotypeScene | NetworkScene | OrbitScene | HeroLineScene;
 
 export type Sfx = { name: string; at: number; volume: number };

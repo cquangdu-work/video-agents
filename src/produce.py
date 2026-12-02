@@ -35,6 +35,7 @@ REQUIRED = {
     "percent": ["title", "value"],
     "bar_race": ["title", "years", "items"],
     "map": ["title", "items"],
+    "scatter": ["title", "items"],
 }
 STATEMENT_STYLES = 3      # số kiểu bố cục của cảnh chữ (src/render/templates.py)
 
@@ -69,11 +70,25 @@ def _check_scene(i: int, sc: dict):
             tpl = sc["template"] = "big_number"
             params.setdefault("suffix", "%")
     rebase_units(tpl, params)           # trước khi tính số lẻ: 1.3 십억 -> 13억
-    if tpl in ("big_number", "percent", "versus", "line_chart", "bar_chart", "bar_race", "map"):
+    if tpl in ("big_number", "percent", "versus", "line_chart", "bar_chart", "bar_race", "map", "scatter"):
         values = spec_values(params)
         need = max((_decimals_for(v) for v in values), default=0)
         if need > int(params.get("decimals") or 0):
             params["decimals"] = need       # tỷ suất sinh 0,75 từng hiện thành "1"
+    if tpl == "scatter":
+        good = []
+        for it in params.get("items") or []:
+            try:
+                if isinstance(it, dict) and it.get("label") is not None:
+                    good.append({"label": str(it["label"]), "x": float(it["x"]), "y": float(it["y"])})
+            except (KeyError, TypeError, ValueError):
+                pass
+        if len(good) < 3:
+            log.warning("Cảnh %d: biểu đồ scatter cần >= 3 nước có đủ (x, y) — bỏ", i + 1)
+            return None
+        params["items"] = good[:12]
+        params["xDecimals"] = max((_decimals_for(it["x"]) for it in good), default=0)
+        params["yDecimals"] = max((_decimals_for(it["y"]) for it in good), default=0)
     if tpl == "map":
         from .render.geo import code_of, load_map, has_map, region_for
         known = set(load_map("asia")["countries"]) | (set(load_map("world")["countries"])

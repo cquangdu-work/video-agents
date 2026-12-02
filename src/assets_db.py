@@ -41,6 +41,7 @@ BUILTIN_TEMPLATES = [
     ("template", "percent",    "tỷ lệ,phần trăm,vòng tròn",  "own-code", "Vòng tròn tô dần tới X%"),
     ("template", "bar_race",   "cuộc đua,xếp hạng,nhiều nước", "own-code", "Cuộc đua số liệu: thanh ngang đổi chỗ qua các năm"),
     ("template", "map",        "bản đồ,châu Á,thế giới",     "own-code", "Bản đồ châu Á hoặc thế giới tô màu theo số liệu (choropleth)"),
+    ("template", "scatter",    "tương quan,2 chiều,biểu đồ",  "own-code", "Biểu đồ tương quan 2 chỉ số (trục X-Y, cờ quốc gia)"),
     ("map",      "asia_map",   "bản đồ,châu Á,ranh giới",    "public-domain (Natural Earth, naturalearthdata.com)",
      "assets/geo/asia.json — Natural Earth 1:50m, cắt bằng tools/build_asia_map.py"),
     ("map",      "world_map",  "bản đồ,thế giới,ranh giới",  "public-domain (Natural Earth, naturalearthdata.com)",
