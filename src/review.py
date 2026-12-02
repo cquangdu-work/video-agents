@@ -428,8 +428,9 @@ IG_RETRY_MINUTES = (15, 45)     # Instagram lỗi khi tải Reel: bot tự thử
 
 def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
     """Đăng các Reel Instagram đã tới giờ (gọi từ housekeeping của bot). Mỗi video một lần (chốt ig_<id>).
-    Lỗi tạm của Meta (30/11/2026: "ProcessingFailedError" ở bước tải file, 4 lần trong một ngày, lần sau lại được)
-    -> lùi giờ đăng và tự thử lại (IG_RETRY_MINUTES); hết lượt, hoặc lỗi quyền, mới báo Du kèm nút thử lại."""
+    "ProcessingFailedError" ở bước tải file (30/11, 02/12/2026) hoá ra là Meta HẾT GIỜ TRẢ LỜI chứ không phải lỗi:
+    instagram.upload_reel chờ hộp chứa như thường; chờ chưa xong -> InstagramPending, mã hộp chứa lưu ở ig_cid_<id> để
+    lần thử sau (IG_RETRY_MINUTES, hoặc Du bấm nút) đăng tiếp đúng hộp chứa đó. Hết lượt / lỗi quyền mới báo Du."""
     from .publish import facebook, instagram
     icfg = cfg["publish"].get("instagram") or {}
     if not icfg.get("enabled"):
@@ -446,13 +447,16 @@ def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
             continue
         db.set_state(con, key, "uploading")
         video = db.get_video(con, r["id"])
+        cid_key = f"ig_cid_{r['id']}"           # hộp chứa Meta còn đang xử lý từ lần trước (instagram.InstagramPending)
         try:
             res = instagram.upload_reel(music_rights.file_for(video, "instagram", cfg),
                                         music_rights.caption_for(instagram.caption(video, cfg), video, "instagram", cfg),
-                                        bool(icfg.get("ai_generated", True)))
+                                        bool(icfg.get("ai_generated", True)),
+                                        pending=db.get_state(con, cid_key) or None)
         except Exception as exc:
             log.exception("Đăng Instagram lỗi")
             db.set_state(con, key, "")
+            db.set_state(con, cid_key, getattr(exc, "cid", "") or "")
             auth = isinstance(exc, facebook.FacebookAuthError)
             tries = int(db.get_state(con, f"ig_try_{r['id']}") or 0)
             if not auth and tries < len(IG_RETRY_MINUTES):
@@ -470,6 +474,7 @@ def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
             db.update_video(con, r["id"], instagram_due=None)
             continue
         db.set_state(con, key, res["id"])
+        db.set_state(con, cid_key, "")
         db.update_video(con, r["id"], instagram_id=res["id"])
         tg.send_message(f"📸 Đã đăng video #{r['id']} lên Instagram: {res['url']}")
         done.append(r["id"])
