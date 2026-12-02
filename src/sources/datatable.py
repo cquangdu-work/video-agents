@@ -55,6 +55,40 @@ def anchored(idea: dict) -> bool:
     return any(name in text for name in ANCHOR_NAMES.get(lang.code(), ()))
 
 
+# THỨ HẠNG THẾ GIỚI của nước người xem trong tóm tắt (03/12/2026) — cho điểm "bất ngờ" (src/surprise.py) và câu hỏi
+# bình luận đầu tiên có con số (publish/first_comment). Đọc đúng các câu nguồn bảng số tự viết (worldbank.py /
+# owid.py): hạng tính từ CAO xuống thấp, giống tiêu đề "Việt Nam thứ 91/212".
+HOME = {"vi": "Việt Nam", "ko": "한국"}
+_HOME_RANK = {
+    "vi": (r"^{h}: [^\n]*?— cao thứ (?P<r>\d+) trên (?P<n>\d+)",
+           r"^{h}: [^\n]*?— thấp thứ \d+ trên (?P<n>\d+)[^\n]*?\(tức cao thứ (?P<r>\d+)\)",
+           r"Hạng thế giới thật năm \d+: {h} thứ (?P<r>\d+) trong (?P<n>\d+)"),
+    "ko": (r"^{h}: [^\n]*?— (?P<n>\d+)개 국가·지역 중 높은 순으로 (?P<r>\d+)위",
+           r"^{h}: [^\n]*?— (?P<n>\d+)개 국가·지역 중 낮은 순으로 \d+위 \(높은 순으로 (?P<r>\d+)위\)",
+           r"실제 세계 순위: {h}(?:은|는) 수치가 있는 (?P<n>\d+)개 국가·지역 중 (?P<r>\d+)위"),
+}
+
+
+def home_rank(summary) -> tuple:
+    """(hạng, số nước) của nước người xem trên bảng XẾP HẠNG THẾ GIỚI trong tóm tắt, hoặc None (bảng hai nước,
+    bản đồ tỉnh, cuộc đua không có dòng hạng thế giới, bài báo)."""
+    code = lang.code()
+    text = str(summary or "")
+    for pat in _HOME_RANK.get(code, ()):
+        m = re.search(pat.format(h=re.escape(HOME[code])), text, re.M)
+        if m:
+            r, n = int(m.group("r")), int(m.group("n"))
+            if 1 <= r <= n:
+                return r, n
+    return None
+
+
+def indicator_name(summary) -> str:
+    """Tên chỉ số ở dòng đầu tóm tắt bảng số ("Chỉ số: <tên> (<đơn vị>)." / "지표: <tên>(<단위>).") hoặc ""."""
+    m = re.search(r"^(?:Chỉ số|지표):\s*(.+?)\s*\([^()\n]*\)\s*[.。]", str(summary or ""), re.M)
+    return m.group(1).strip() if m else ""
+
+
 # CHỈ SỐ ĐÃ DÙNG (01/12/2026). Ca thật 27-30/11, cả hai kênh: `priority` của chủ đề tuần (src/themes.py) ghim CÙNG một bộ
 # chỉ số mỗi ngày (tỷ suất sinh, tuổi thọ, tuổi trung vị) — ý tưởng của chúng đã có trong kho nên bị bỏ trùng URL -> cả
 # tuần KHÔNG có ý tưởng số liệu mới, dây chuyền chỉ còn bài báo (hình toàn chữ, xem kém nhất kênh: 0-84 lượt). Xoay vòng

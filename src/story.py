@@ -367,6 +367,41 @@ def ending_problem(script: dict) -> str:
             " mới để người xem muốn xem lại từ đầu")
 
 
+# CÂU KẾT THEO KHUÔN (03/12/2026). Đo 20 kịch bản đã đăng của kênh Hàn: 15 câu kết cùng một khuôn "<số>, <danh từ>
+# 입니다." ("0.75명, 214위 한국의 숫자입니다", "15억 배 블랙홀, 우주의 비밀입니다") — cổng trên chỉ đòi nhắc số của hook
+# nên model đáp ứng tối thiểu. Vừa là "nội dung theo mẫu" (YouTube cắt kiếm tiền), vừa không cho người xem lý do bình
+# luận (bình luận người xem ≈ 0). So "đuôi" câu kết với các kịch bản gần đây như cách so câu mở đầu.
+ENDING_REPEAT = 2           # cùng đuôi với ≥ 2 trong 8 kịch bản gần nhất là khuôn (1 lần trùng vẫn là ngẫu nhiên)
+
+
+def ending_key(text: str) -> str:
+    """"Đuôi" của câu kết để so khuôn: tiếng Hàn — câu khẳng định danh từ "…입니다" cùng một đuôi, còn lại 2 cụm cuối;
+    tiếng Việt — 3 từ cuối. Chữ thường, bỏ dấu câu, chữ số thay bằng #."""
+    words = [re.sub(r"\d+([.,]\d+)?", "#", w.strip(".,!?:;\"'“”()…").lower()) for w in str(text or "").split()]
+    words = [w for w in words if w]
+    if not words:
+        return ""
+    q = "?" if str(text).rstrip(" \"'”)").endswith("?") else ""
+    if lang.code() == "ko":
+        if not q and words[-1].endswith("입니다"):
+            return "…입니다"
+        return " ".join(words[-2:]) + q
+    return " ".join(words[-3:]) + q
+
+
+def ending_repeat_problem(script: dict, recent_endings=()) -> str:
+    """Câu kết cùng đuôi với ≥ ENDING_REPEAT câu kết gần đây -> lời nhắc viết lại (lỗi nhắc, không chặn). "" nếu đạt."""
+    scenes = [s for s in script.get("scenes") or [] if isinstance(s, dict)]
+    if len(scenes) < 4:
+        return ""
+    last = str(scenes[-1].get("voice") or "")
+    key = ending_key(last)
+    if not key or sum(1 for e in recent_endings or () if ending_key(e) == key) < ENDING_REPEAT:
+        return ""
+    return (f"câu kết lặp khuôn của các video gần đây (“{last[:60]}”) — video theo mẫu; đổi cách kết, ví dụ một câu"
+            " hỏi ngắn người xem trả lời được, có con số của hook")
+
+
 def safe_patterns(items) -> list:
     """Bỏ khỏi "công thức đối thủ" những khuôn/luật câu view mà kênh không được dùng."""
     bad = re.compile(r"đừng|sai lầm|phủ định mạnh|cấm đoán|sốc|giật mình|chết lặng|khiến bạn|"

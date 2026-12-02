@@ -337,6 +337,20 @@ def recent_hooks(con, n: int = 8) -> list:
     return out
 
 
+def recent_endings(con, n: int = 8) -> list:
+    """Câu kết (lời cảnh cuối) của n kịch bản mới nhất — câu kết mới không được lặp khuôn (story.ending_repeat_problem)."""
+    import yaml
+    out = []
+    for r in con.execute("SELECT body FROM scripts ORDER BY id DESC LIMIT ?", (n,)):
+        try:
+            scenes = [s for s in yaml.safe_load(r["body"] or "") or [] if isinstance(s, dict)]
+        except yaml.YAMLError:
+            continue
+        if scenes and scenes[-1].get("voice"):
+            out.append(str(scenes[-1]["voice"]))
+    return out
+
+
 def get_script_with_idea(con, script_id: int):
     """Kịch bản + ý tưởng gốc của nó (tiêu đề, góc, nguồn) — agent Đăng bài cần cả hai."""
     row = con.execute(

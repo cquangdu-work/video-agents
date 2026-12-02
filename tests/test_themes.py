@@ -111,7 +111,7 @@ class LongformThemeTest(unittest.TestCase):
             title, desc, _ = longform.build_text(videos, [0, 30, 60], "11.22–11.28", {"publish": {}},
                                                  lead=1, theme="출산율 반등, 진짜일까?")
             intro = longform.intro_text(videos, "11.22–11.28", 1, "출산율 반등, 진짜일까?")
-        self.assertTrue(title.startswith("출산율 반등, 진짜일까? | "))
+        self.assertEqual(title, "출산율 반등, 진짜일까?")          # 03/12: không đuôi ngày tháng / số tập
         self.assertTrue(desc.startswith("출산율 반등, 진짜일까?"))
         self.assertIn("한 가지 주제로 숫자 이야기 3편", intro)
 

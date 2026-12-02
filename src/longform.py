@@ -109,16 +109,19 @@ def build_text(videos: list, starts: list, span: str, cfg: dict, lead: int = Non
     theme: tiêu đề CHỦ ĐỀ TUẦN (src/themes.py) — có thì tiêu đề video là chủ đề (từ khoá người ta tìm) + số chương."""
     from .publish import metadata
     n = len(videos)
-    tail = lang.pick(vi=f"{n} câu chuyện qua con số tuần {span}", ko=f"숫자로 본 이번 주 {n}편 ({span})")
+    # TIÊU ĐỀ KHÔNG CÒN NGÀY THÁNG / SỐ TẬP (03/12/2026, YouTube Studio góp ý): đuôi "| 숫자로 본 이번 주 3편 (11.25–11.27)"
+    # đọc như bản tin, không ai tìm, chiếm chỗ trên màn hình điện thoại (5 video dài: tổng 3 lượt xem, CTR 0,4%).
+    # Ngày của tuần vẫn trên hình thu nhỏ (và ở dòng đầu mô tả khi video không theo chủ đề tuần).
+    more = lang.pick(vi=f"và {n - 1} câu chuyện số liệu khác", ko=f"외 숫자 이야기 {n - 1}편")
     if theme:
-        title = metadata._truncate_words(f"{theme} | {tail}", metadata.TITLE_MAX)
+        title = metadata._truncate_words(theme, metadata.TITLE_MAX)
     elif lead is not None and 0 <= lead < len(videos):
         head = videos[lead]["title"]           # week_videos đã thêm đơn vị nếu tiêu đề Shorts bỏ mất (chapter_title)
-        title = metadata._truncate_words(f"{head} | {tail}", metadata.TITLE_MAX)
-    else:   # khuôn cũ (không biết chương nào nổi bật)
+        title = metadata._truncate_words(f"{head} | {more}" if n > 1 else head, metadata.TITLE_MAX)
+    else:   # không biết chương nào nổi bật
         title = metadata._truncate_words(lang.pick(
-            vi=f"{n} câu chuyện qua con số tuần {span} | Việt Nam, Hàn Quốc và thế giới",
-            ko=f"숫자로 본 이번 주 이야기 {n}편 ({span}) | 한국과 세계"), metadata.TITLE_MAX)
+            vi=f"{n} câu chuyện qua con số: Việt Nam, Hàn Quốc và thế giới",
+            ko=f"숫자로 본 한국과 세계 이야기 {n}편"), metadata.TITLE_MAX)
     lines = [lang.pick(vi=f"{n} câu chuyện dữ liệu Việt Nam – Hàn Quốc – thế giới trong tuần {span}, mỗi câu chuyện"
                           " một chương:",
                        ko=f"{span} 한 주 동안의 데이터 이야기 {n}편, 이야기마다 한 챕터:"), ""]

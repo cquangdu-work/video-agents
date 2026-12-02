@@ -47,7 +47,8 @@ class TextTest(unittest.TestCase):
         vids = [_video(1, "Thuê bao di động trên 100 dân", 14), _video(2, "FDI so với GDP gấp 5 lần", 15),
                 _video(3, "GDP đầu người", 16, src="KOSIS — https://k")]
         title, desc, tags = longform.build_text(vids, [0.0, 72.4, 3700.0], "14/11–16/11", CFG)
-        self.assertEqual(title, "3 câu chuyện qua con số tuần 14/11–16/11 | Việt Nam, Hàn Quốc và thế giới")
+        self.assertEqual(title, "3 câu chuyện qua con số: Việt Nam, Hàn Quốc và thế giới")
+        self.assertNotIn("14/11", title)                          # 03/12: tiêu đề không mang ngày tháng như bản tin
         self.assertNotIn("…", title)
         self.assertLessEqual(len(title), 100)
         # mốc chương: chương đầu 0:00 (YouTube cần), định dạng phút:giây / giờ:phút:giây
@@ -112,7 +113,7 @@ class LongformUpgradeTest(unittest.TestCase):
         from src import lang, longform
         with lang.using("vi"):
             title, desc, _ = longform.build_text(self.V, [0, 50, 100], "15/11–21/11", {"publish": {}}, lead=2, intro=11.0)
-        self.assertTrue(title.startswith("Lao động nông nghiệp gấp 4,91 lần | 3 câu chuyện"))
+        self.assertEqual(title, "Lao động nông nghiệp gấp 4,91 lần | và 2 câu chuyện số liệu khác")
         self.assertIn("0:00 Giới thiệu", desc)
         self.assertIn("0:11 Điện tái tạo", desc)
         self.assertIn("1:01 Xe điện", desc)

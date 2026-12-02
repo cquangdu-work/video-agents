@@ -452,15 +452,24 @@ _ADVICE_VI = re.compile(
 _ADVICE_KO = re.compile(
     r"(?<!보)(?:세요|십시오)(?=[.!?\s]|$)|(?:는|은) (?:게|것이) 좋(?:습니다|아요|겠)|(?:추천|권장)(?:합니다|해요|드립니다)"
     r"|(?:드시|피하시|줄이시|늘리시|투자하시|사시|챙기시)(?:고|는|길)")
+# KHUYÊN TRÁ HÌNH BẰNG CÂU HỎI (03/12/2026). Câu kết dạng câu hỏi (luật Du dạy 29/11, khuôn cảnh KẾT từ 03/12) ra những câu
+# như "Bạn có chi 315 USD để giảm 65% cholesterol mà không cần tiêm?" (#109), "Bạn chọn thức khuya hay muốn giảm 70% nguy
+# cơ nghỉ hưu?" (#111): hỏi người xem sẽ CHI TIÊU / chọn lối sống ra sao = khuyên sức khoẻ, tài chính bằng câu hỏi.
+# Chỉ xét câu hỏi; hỏi về trải nghiệm ("Bạn ăn bao nhiêu kg hải sản?") hay đoán số ("bạn có tin…") vẫn được.
+_ADVICE_Q_VI = re.compile(
+    r"\bbạn\s+(?:(?:có|sẽ|sẵn sàng|dám|muốn)\s+){0,2}(?:chi(?!\s+tiết)|trả|bỏ ra|đầu tư|vay|mua bảo hiểm)\b"
+    r"|\bbạn\s+(?:sẽ\s+)?chọn\s+(?:thức khuya|ngủ|ăn|uống|tập|hút|tiêm|dùng|mua|đầu tư|gửi|vay)\b", re.I)
+_ADVICE_Q_KO = re.compile(r"(?:쓰시|내시|사시|투자하시|드시|선택하시|바꾸시)겠(?:어요|습니까|나요)")
 
 
 def advice_problems(texts) -> list:
     """Câu lời đọc bảo người xem làm gì -> lời báo lỗi (lỗi chặn, crew.content_problems)."""
-    rx = _ADVICE_KO if lang.code() == "ko" else _ADVICE_VI
+    ko = lang.code() == "ko"
+    rx, rx_q = (_ADVICE_KO, _ADVICE_Q_KO) if ko else (_ADVICE_VI, _ADVICE_Q_VI)
     out = []
     for text in texts:
         text = " ".join(str(text or "").split())
-        m = rx.search(text)
+        m = rx.search(text) or (rx_q.search(text) if text.rstrip(" \"'”)").endswith("?") else None)
         if m:
             out.append(f"lời khuyên — câu “{_short(text)}” bảo người xem làm gì (“{m.group(0).strip()}”): kênh chỉ"
                        " giải thích số liệu, không khuyên (YouTube không cho kiếm tiền nội dung AI khuyên về sức khoẻ /"

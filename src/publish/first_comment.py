@@ -16,7 +16,7 @@ import re
 
 from .. import db, lang
 from ..sources.datatable import (REGION_TABLE_KO, REGION_TABLE_VI, SCATTER_TABLE, SCATTER_TABLE_KO, SGG_TABLE_KO,
-                                 WORLD_TABLE, WORLD_TABLE_KO)
+                                 WORLD_TABLE, WORLD_TABLE_KO, home_rank, indicator_name)
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +40,34 @@ LONG_TEMPLATES = {          # video dài hằng tuần (không có một nguồn
     "ko": "다음 주에는 어떤 주제를 다뤄 볼까요? 댓글로 알려 주세요 👇",
 }
 
+# CÂU HỎI CÓ CON SỐ, HAI LỰA CHỌN (03/12/2026). YouTube Studio chê câu hỏi chung chung ("Con số nào làm bạn bất ngờ
+# nhất?"); tới 03/12 bình luận của NGƯỜI XEM vẫn ≈ 0 ở cả hai kênh. Câu hỏi nêu đúng thứ hạng + hai lựa chọn (cao/thấp,
+# như dự đoán/bất ngờ) trả lời được bằng một chữ. Xoay vòng theo số video để không thành khuôn. {r}/{n}: hạng thế giới
+# của nước người xem (datatable.home_rank), {ind}: tên chỉ số.
+RANK_TEMPLATES = {
+    "vi": [
+        "Việt Nam thứ {r}/{n} về {ind}. Theo bạn, vị trí này cao hay thấp so với những gì bạn thấy hằng ngày? 👇",
+        "Trước khi xem, bạn đoán Việt Nam đứng trên hay dưới hạng {r}/{n} về {ind}? 👇",
+        "Hạng {r}/{n} về {ind}: đúng như bạn nghĩ, hay bất ngờ? Trả lời một chữ thôi 👇",
+    ],
+    "ko": [
+        "{ind}, 한국은 {n}개 국가·지역 중 {r}위입니다. 체감보다 높은가요, 낮은가요? 👇",
+        "영상 보기 전, 한국이 {r}위보다 높을 거라고 생각하셨나요, 낮을 거라고 생각하셨나요? ({ind}) 👇",
+        "{ind} 한국 {r}위({n}개 국가·지역 중) — 예상대로였나요, 의외였나요? 👇",
+    ],
+}
+
+
+def _rank_question(code: str, summary: str, vid: int, src: str) -> str:
+    """Câu hỏi hai lựa chọn kèm thứ hạng thế giới của nước người xem, hoặc "" nếu tóm tắt không có hạng / tên chỉ số."""
+    rk, ind = home_rank(summary), indicator_name(summary)
+    if not (rk and ind):
+        return ""
+    if code == "vi" and ind[1:2].islower():
+        ind = ind[0].lower() + ind[1:]          # giữa câu: "lượng CO2…", giữ nguyên "GDP…"
+    pick = RANK_TEMPLATES[code][int(vid or 0) % len(RANK_TEMPLATES[code])]
+    return pick.format(r=rk[0], n=rk[1], ind=ind) + src
+
 
 _TOP_VI = re.compile(r"^Cao nhất:\s*([^;\n]+?)\s+-?\d", re.M)
 _TOP_KO = re.compile(r"^가장 높은 곳:\s*([^;\n]+?)\s+-?\d", re.M)
@@ -47,7 +75,7 @@ _TITLE_TOP_VI = re.compile(r"—\s*cao nhất\s+([^,;\n]+)")
 _TITLE_TOP_KO = re.compile(r"—\s*1위\s+([^,;\n]+)")
 
 
-def _contextual_text(code: str, source: str, title: str, summary: str) -> str:
+def _contextual_text(code: str, source: str, title: str, summary: str, vid: int = 0) -> str:
     """Câu hỏi mở lời gắn đúng loại dữ liệu của video (không gọi LLM, chỉ lấy nhãn tên đã kiểm trong tóm tắt)."""
     t, s = str(title or "").strip(), str(summary or "").strip()
     if not (t or s):
@@ -74,6 +102,9 @@ def _contextual_text(code: str, source: str, title: str, summary: str) -> str:
             else f"이 산점도에서 한국의 위치, 예상과 비슷하셨나요? 다음에 함께 비교해 보고 싶은 두 지표를 댓글로 남겨 주세요 👇{src}"
         )
     if (WORLD_TABLE in s or WORLD_TABLE_KO in s) and home in s:
+        ranked = _rank_question(code, s, vid, src)
+        if ranked:
+            return ranked
         return (
             f"Thứ hạng của Việt Nam trên bản đồ thế giới này có giống bạn hình dung không?"
             f" Bạn muốn xem tiếp bản đồ về chỉ số nào? 👇{src}" if code == "vi"
@@ -99,7 +130,7 @@ def text_for(video: dict, source: str = "", title: str = "", summary: str = "") 
     code = lang.code()
     if not video.get("script_id"):
         return LONG_TEMPLATES[code]
-    ctx = _contextual_text(code, source, title, summary)
+    ctx = _contextual_text(code, source, title, summary, vid=video.get("id") or 0)
     if ctx:
         return ctx
     options = TEMPLATES[code]

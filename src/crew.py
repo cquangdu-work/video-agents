@@ -372,7 +372,8 @@ MAX_NUMBER_RUN = 5      # câu có số đứng liền nhau tối đa (#16 đọ
                         # 5 vẫn được: kể theo dòng thời gian như Voyager 1977-1990-2012 đọc tự nhiên)
 
 
-def script_problems(script: dict, cfg: dict, recent_openers=(), include_soft: bool = True) -> list:
+def script_problems(script: dict, cfg: dict, recent_openers=(), include_soft: bool = True,
+                    recent_endings=()) -> list:
     """Kịch bản hụt chuẩn ở đâu -> danh sách lý do (rỗng = đạt). Dùng chung cho vòng
     viết lại của Biên kịch và cho main (kịch bản còn lỗi thì KHÔNG được đem đi dựng).
     include_soft=False (cổng cuối của main): bỏ các lỗi chỉ để NHẮC khi viết lại (câu đệm, lùi về
@@ -422,6 +423,9 @@ def script_problems(script: dict, cfg: dict, recent_openers=(), include_soft: bo
         ending = story.ending_problem(script)
         if ending:
             problems.append(ending)
+        repeat = story.ending_repeat_problem(script, recent_endings)
+        if repeat:
+            problems.append(repeat)
     return problems
 
 
@@ -465,9 +469,13 @@ NGÔN NGỮ — KÊNH NÀY DÀNH CHO NGƯỜI HÀN (ưu tiên hơn mọi ví d�
 - Hiệu hai tỷ lệ % là "%p" (퍼센트포인트), không phải "%".
 - Tên nước đúng như trong tóm tắt (한국, 일본, 중국...). So sánh bằng con số, giọng trung tính — không khơi gợi đối
   đầu dân tộc (한일/한중 감정).
-- Ví dụ hook ĐÚNG KIỂU (không chép nguyên): a) "한국 출산율 0.75명, 일본보다 낮습니다." b) "2024년 한국은 1980년 일본
+- Ví dụ hook ĐÚNG KIỂU (không chép nguyên): a) "한국 기대수명 83.6세, 싱가포르를 앞질렀습니다." b) "2024년 한국은 1980년 일본
   수준" — CHỈ khi tóm tắt có dòng "같은 수준" ghi đúng hai năm đó. c) "129개국 중 73위, 한국 근로시간의 의외의 순위". f) đố: "209개국 중 한국 산림 비율은 몇 위일까요?" rồi câu 2
-  trả lời ngay "23위입니다." 
+  trả lời ngay "23위입니다."
+- Người Hàn đã nghe mãi về 저출산 / 고령화 / "OECD 꼴찌": video mở bằng đúng kết luận ai cũng biết bị lướt qua nhiều
+  gấp đôi (đo thật). Với chủ đề quen, mở bằng chi tiết ít người biết trong Điểm nhấn.
+- Câu kết: câu hỏi ngắn đuôi -요 có con số của hook, vd "214위, 이 순위는 앞으로 바뀔까요?" — KHÔNG kết bằng khuôn
+  "<숫자>, <명사>입니다." (đã lặp ở 15/20 video), không "댓글로 알려 주세요" / "구독" trong lời đọc.
 - CẤM: mở bằng "왜…?" với ý tưởng bảng số; "충격", "경악", "소름", "하지 마세요", "알고 계셨나요", "안녕하세요",
   "오늘은"; câu đệm "데이터에 따르면", "통계에 따르면", "수치를 보면", "즉", "다시 말해"; nêu nguyên nhân (때문,
   정책, 덕분...) mà tóm tắt không nói; "역대 최고/최저" (bảng chỉ có từ năm đầu); "예상/전망/것입니다" cho năm đã
@@ -507,6 +515,14 @@ def content_problems(script: dict, summary: str) -> list:
     return out + ([why] if why else [])
 
 
+def recent_endings_block(recent: list) -> str:
+    """Câu kết của các kịch bản gần đây — để Biên kịch kết khác đi (chống "theo mẫu")."""
+    if not recent:
+        return ""
+    return ("\nCÂU KẾT CÁC VIDEO GẦN ĐÂY (câu kết mới phải hỏi theo CÁCH KHÁC, không lặp đuôi câu):\n"
+            + "\n".join(f"- {e}" for e in recent[:8]) + "\n")
+
+
 def recent_hooks_block(recent: list) -> str:
     if not recent:
         return ""
@@ -516,7 +532,7 @@ def recent_hooks_block(recent: list) -> str:
 
 def write_script(idea: dict, cfg: dict, feedback: str = None, source_text: str = "",
                  recent_hooks: list = None, lessons: str = "", log_problems=None,
-                 hook_bonus=None) -> dict:
+                 hook_bonus=None, recent_endings: list = None) -> dict:
     """Viết kịch bản 60-90 giây + 3 phương án câu mở đầu; máy chọn câu mạnh nhất (src/story.py).
 
     Tự kiểm số cảnh/số từ/số con số; hụt chuẩn thì trả lại cho LLM viết lại, cuối cùng
@@ -525,6 +541,7 @@ def write_script(idea: dict, cfg: dict, feedback: str = None, source_text: str =
     source_text: toàn văn bài nguồn. Trước đây Biên kịch chỉ thấy đoạn tóm tắt RSS
     vài dòng nên không có số mà dùng — kịch bản ra 1-2 con số, toàn câu chữ.
     recent_hooks: câu mở đầu của các video gần đây — hook mới phải khác (chống "theo mẫu").
+    recent_endings: câu kết của các kịch bản gần đây — câu kết mới không được lặp khuôn (story.ending_repeat_problem).
     lessons: bài học hệ thống TỰ HỌC được (src/learning.py: lỗi hay mắc, luật Du dạy, sở thích người
     xem, kịch bản mẫu). log_problems(problems, stage): ghi lại lỗi mỗi lượt viết để lần sau học.
     hook_bonus(text): điểm cộng cho một câu mở đầu theo những gì người xem đã cho thấy.
@@ -536,6 +553,8 @@ def write_script(idea: dict, cfg: dict, feedback: str = None, source_text: str =
     recent = [h for h in (recent_hooks or []) if h]
     recent_block = recent_hooks_block(recent)
     recent_openers = [story.opener(h) for h in recent]
+    endings = [e for e in (recent_endings or []) if e]
+    ending_block = recent_endings_block(endings)
     from .sources.datatable import is_data_source
     data_story = DATA_STORY if is_data_source(idea.get("source_name")) else ""
     excerpt = (source_text or "").strip()[:5000]
@@ -573,8 +592,11 @@ Yêu cầu CỨNG về cấu trúc (video đổi cảnh mỗi 2-4 giây):
   8. NGÃ RẼ — điều ngược với điều người ta vẫn nghĩ (phải có trong nguồn), có con số.
   9. NGHĨA.
   10. SỐ — con số khép lại câu chuyện.
-  11. KẾT — nhắc lại ĐÚNG con số hoặc đối tượng của hook với góc nhìn mới, để người xem muốn xem lại
-      từ đầu (máy kiểm). Không kêu gọi like/đăng ký/bình luận.
+  11. KẾT — MỘT câu hỏi ngắn người xem trả lời được bằng một từ (cao hay thấp, nhanh hay chậm, đúng như
+      bạn nghĩ không…), chứa ĐÚNG con số hoặc đối tượng của hook để video lặp vòng (máy kiểm), KHÔNG thêm
+      con số mới. Ví dụ: "Hạng 91 trên 212 — bạn đã đoán trúng chưa?". Đổi cách hỏi mỗi video (máy so
+      với câu kết gần đây). Chủ đề sức khoẻ / tiền bạc: hỏi về CON SỐ, không hỏi người xem sẽ chi tiêu,
+      ăn uống, ngủ nghỉ thế nào (đó là khuyên — máy chặn). Không kêu gọi like / đăng ký / bình luận.
 - KHÔNG nêu nguyên nhân hay bối cảnh lịch sử (chính sách, cải cách, mở cửa, sự kiện…) mà nguồn
   không nói rõ — đó là bịa, máy sẽ chặn.
 - VĂN NÓI: câu ngắn, tự nhiên như kể cho bạn nghe — NHƯNG mọi con số vẫn viết bằng CHỮ SỐ
@@ -592,7 +614,7 @@ Yêu cầu CỨNG về cấu trúc (video đổi cảnh mỗi 2-4 giây):
 - KHÔNG TỰ TÍNH số mới (hiệu số "tăng thêm 168", tỷ số "gấp 86 lần", số năm "sau 35 năm"): tóm tắt
   đã tính sẵn nhiều dòng "gấp N lần", "Sau N năm" — chỉ dùng đúng những con số đã có.
 - Mọi con số trong lời đọc phải ghi rõ lấy từ nguồn nào.
-{HOOK_GUIDE}{recent_block}""" + data_story + (lessons or "") + language_block("writer")
+{HOOK_GUIDE}{recent_block}{ending_block}""" + data_story + (lessons or "") + language_block("writer")
     if feedback:
         base_description += f"""
 
@@ -624,7 +646,7 @@ AGENT KIỂM CHỨNG ĐÃ PHÁT HIỆN LỖI SỐ LIỆU Ở BẢN TRƯỚC — 
             and not claims.comparison_problems([text], summary)
             and not claims.why_hook_problem({"scenes": [{"voice": text}]}, summary),
             bonus=hook_bonus, subject=story.subject_words(summary) if data_story else set())
-        problems = script_problems(script, cfg, recent_openers)
+        problems = script_problems(script, cfg, recent_openers, recent_endings=endings)
         problems += content_problems(script, summary)
         if problems and log_problems:
             try:
@@ -643,7 +665,7 @@ BẢN NHÁP TRƯỚC BỊ TRẢ LẠI vì: {'; '.join(problems)}.
 Phải đạt {lo_scenes}-{hi_scenes} cảnh, {lo_words}-{hi_words} từ, ÍT NHẤT 5 con số cụ thể viết bằng
 CHỮ SỐ (lấy từ TRÍCH BÀI NGUỒN), nhắc tối đa {MAX_SPOKEN_YEARS} mốc năm khác nhau, không quá
 {MAX_NUMBER_RUN} câu có số đứng liền nhau, hook đúng LUẬT HOOK, 15 giây đầu không có câu định nghĩa
-hay hai câu liền nhau không có số, câu kết quay lại con số của hook.
+hay hai câu liền nhau không có số, câu kết là câu hỏi ngắn có con số của hook (không lặp khuôn câu kết gần đây).
 Tách mỗi ý thành một cảnh riêng, đừng gộp."""
     log.warning("Vẫn hụt chuẩn sau %d lần viết — giữ bản ít lỗi nhất (%s)", tries,
                 "; ".join(best_problems))

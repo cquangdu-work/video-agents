@@ -130,6 +130,12 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
     # --- Agent Biên tập: chấm điểm, lấy top
     scored = crew.score_ideas(survivors, cfg)
     scores_by_id = {s["id"]: s for s in scored}
+    # ĐỘ BẤT NGỜ (src/surprise.py, 03/12/2026): thứ hạng ngược cảm nhận của người xem giữ chân gấp đôi điều ai cũng
+    # biết (kênh Hàn) -> cộng/trừ điểm nhẹ, lưu cùng điểm để daily và bộ tự học dùng lại
+    from . import surprise
+    bat_ngo = surprise.estimate([i for i in survivors if i["id"] in scores_by_id])
+    for iid, entry in bat_ngo.items():
+        scores_by_id[iid]["surprise"] = entry
     selected = []
     for idea in survivors:
         s = scores_by_id.get(idea["id"])
@@ -150,7 +156,8 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
     boost = lambda i: growth.IDEA_BOOST_POINTS * growth.boost_for(
         topic_family(i.get("source_name")), learning.video_kind(i.get("title"), i.get("source_name")), grow) \
         + (FRESH_POINTS if is_fresh(i) else 0) \
-        + (THEME_POINTS if theme and themes.matches(theme, i.get("title"), i.get("summary")) else 0)
+        + (THEME_POINTS if theme and themes.matches(theme, i.get("title"), i.get("summary")) else 0) \
+        + surprise.points(bat_ngo.get(i["id"]))
     selected = balance_families(sorted(selected, key=lambda i: -(i["score"] + boost(i))), want)
     # Kịch bản hụt chuẩn (thiếu số, quá ngắn) không được tính -> thử thêm ý tưởng kế
     # tiếp theo điểm, nhưng có trần để không đốt quota LLM vô hạn.
@@ -161,6 +168,7 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
     from . import learning
     sent = good = 0
     recent = db.recent_hooks(con)          # câu mở đầu gần đây: kịch bản mới phải mở khác đi
+    recent_end = db.recent_endings(con)    # câu kết gần đây: không kết theo một khuôn (03/12/2026)
     for idea in selected:
         if good >= want:
             break
@@ -174,8 +182,11 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
         from . import style
         length = style.choose_length(cfg, idea["id"])
         cfg_i = style.with_length(cfg, length)
+        # độ vênh giữa thứ hạng thật và cảm nhận của người xem -> một dòng gợi góc cho Biên kịch (src/surprise.py)
+        idea_w = dict(idea, angle=str(idea.get("angle") or "") + surprise.hint(bat_ngo.get(idea["id"])))
         try:
-            script, fc, status = _script_one(crew, idea, source_text, cfg_i, recent, lessons, remember)
+            script, fc, status = _script_one(crew, idea_w, source_text, cfg_i, recent, lessons, remember,
+                                             recent_endings=recent_end)
         except Exception as exc:
             # Một ý tưởng hỏng (LLM trả sai khuôn, mọi model quá tải...) không được kéo
             # sập cả khâu: ghi lại rồi sang ý tưởng kế tiếp.
@@ -186,6 +197,7 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
         good += status == "verified"
         if script.get("scenes"):
             recent.insert(0, str(script["scenes"][0].get("voice") or ""))
+            recent_end.insert(0, str(script["scenes"][-1].get("voice") or ""))
         sid = db.save_script(con, idea["id"], script["hooks"],
                              yaml.safe_dump(script["scenes"], allow_unicode=True),
                              factcheck=fc, status=status)
@@ -250,12 +262,13 @@ def source_text_for(idea: dict, fetch) -> str:
 
 
 def _script_one(crew, idea: dict, source_text: str, cfg: dict, recent_hooks: list = None,
-                lessons: str = "", remember=None) -> tuple:
+                lessons: str = "", remember=None, recent_endings: list = None) -> tuple:
     """Biên kịch -> Kiểm chứng (sai số liệu thì viết lại 1 lần) -> cổng chuẩn.
     lessons: bài học tự học (src/learning.writer_lessons); remember(problems, stage): ghi lỗi vào bộ nhớ.
     Trả về (kịch bản, hồ sơ kiểm chứng, 'verified' | 'draft')."""
     from . import learning
-    learned = dict(lessons=lessons, log_problems=remember, hook_bonus=learning.hook_bonus)
+    learned = dict(lessons=lessons, log_problems=remember, hook_bonus=learning.hook_bonus,
+                   recent_endings=recent_endings)
     script = crew.write_script(idea, cfg, source_text=source_text, recent_hooks=recent_hooks, **learned)
     fc = crew.fact_check(script, idea, source_text, cfg)
     # Hai cổng CODE đứng sau agent Kiểm chứng (LLM): từng con số trong lời đọc phải có trong nguồn

@@ -96,6 +96,8 @@ KINDS = [
     ("cau_dem", r"câu đệm", "câu đệm chung chung", "mỗi câu phải có thông tin mới hoặc diễn giải con số"),
     ("lui_qua_khu", r"lùi về quá khứ", "lùi về năm đầu bảng ngay đầu video", "chứng minh hook trước"),
     ("cau_ket", r"câu kết không quay lại", "câu kết không quay lại hook", "nhắc lại đúng con số của hook"),
+    ("cau_ket_lap", r"câu kết lặp khuôn", "câu kết lặp khuôn của video gần đây",
+     "đổi cách kết — một câu hỏi ngắn người xem trả lời được, có con số của hook"),
     ("doc_bang", r"câu có số đứng liền nhau", "đọc bảng: nhiều câu nêu số MỚI liền nhau",
      "sau mỗi con số đắt là một câu nói nó nghĩa là gì, không thêm số mới"),
     ("moc_nam", r"mốc năm như đọc bảng", "nhắc quá nhiều mốc năm",
@@ -309,16 +311,29 @@ def video_kind(title: str, source_name: str) -> str:
     return "bieu-do"
 
 
-def features(hook: str, title: str, source_name: str) -> dict:
+def features(hook: str, title: str, source_name: str, ending: str = None, scores=None) -> dict:
     """Đặc điểm của một video để học người xem thích gì. "subject" (video bảng số): câu mở đầu có nói rõ
-    đang đo cái gì không — giả thuyết từ ca thật 19/11 (video #11), hệ thống tự kiểm chứng dần."""
-    from . import story
+    đang đo cái gì không — giả thuyết từ ca thật 19/11 (video #11), hệ thống tự kiểm chứng dần.
+    Hai giả thuyết 03/12/2026 (sau bản phân tích YouTube Studio): "ket" — câu kết là câu hỏi ("hoi") hay câu khẳng
+    định ("khang_dinh"); "bat_ngo" — thứ hạng của nước người xem có ngược cảm nhận không (src/surprise.py, Biên tập
+    lưu trong ideas.scores)."""
+    from . import story, surprise
     from .sources.datatable import is_data_source, topic_family
     out = {"hook": hook_type(hook), "family": topic_family(source_name), "kind": video_kind(title, source_name)}
     if is_data_source(source_name):
         words = story.subject_words(title)
         if words:
             out["subject"] = "co" if story.names_subject(hook, words) else "khong"
+    if ending and str(ending).strip():
+        out["ket"] = "hoi" if str(ending).rstrip(" \"'”)").endswith("?") else "khang_dinh"
+    if isinstance(scores, str):
+        try:
+            scores = json.loads(scores or "{}")
+        except ValueError:
+            scores = {}
+    level = surprise.of_scores(scores).get("level")
+    if level:
+        out["bat_ngo"] = level
     return out
 
 
@@ -330,6 +345,15 @@ def _hook_of(body: str) -> str:
         return ""
 
 
+def _ending_of(body: str) -> str:
+    try:
+        scenes = [s for s in yaml.safe_load(body or "") or [] if isinstance(s, dict)]
+        return str(scenes[-1].get("voice") or "") if scenes else ""
+    except Exception:
+        return ""
+
+
+FEATURE_TYPES = ("hook", "family", "kind", "subject", "ket", "bat_ngo")   # các đặc điểm bộ tự học so với nhau
 SHRINK = 3.0          # mỗi giá trị như thể có thêm 3 video "trung bình": ít video thì không kết luận mạnh
 EXPLORE = 0.5         # thưởng cho cái ít được thử (đơn vị độ lệch chuẩn)
 SUB_WEIGHT = 0.5      # kéo người đăng ký nặng bằng nửa giữ chân trong điểm tổng hợp (khi có số liệu sub)
@@ -349,13 +373,14 @@ def update_preferences(con, rows: list, now: datetime = None, key: str = "prefer
             continue
         if metric == "views":
             v = math.log10(1 + float(v))
-        row = con.execute("SELECT s.body, i.title, i.source_name FROM scripts s JOIN ideas i ON i.id = s.idea_id"
+        row = con.execute("SELECT s.body, i.title, i.source_name, i.scores FROM scripts s JOIN ideas i ON i.id = s.idea_id"
                           " WHERE s.id=?", (r.get("script_id"),)).fetchone()
         if row:
             # agent Tăng trưởng (src/growth.py): người đăng ký mới / 1.000 lượt xem — video kéo sub
             sub = (1000 * r["subs_gained"] / r["views"] if r.get("subs_gained") is not None
                    and (r.get("views") or 0) >= 100 else None)
-            samples.append((features(_hook_of(row["body"]), row["title"], row["source_name"]), float(v), sub))
+            samples.append((features(_hook_of(row["body"]), row["title"], row["source_name"],
+                                     ending=_ending_of(row["body"]), scores=row["scores"]), float(v), sub))
     if len(samples) < 3:
         return {}
     subs = [s for _, _, s in samples if s is not None]
@@ -372,7 +397,7 @@ def update_preferences(con, rows: list, now: datetime = None, key: str = "prefer
     sd = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5 or 1.0
     prefs = {"metric": metric, "based_on": len(samples), "mean": round(mean, 3), "sd": round(sd, 3),
              "updated_at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")}
-    for ftype in ("hook", "family", "kind", "subject"):
+    for ftype in FEATURE_TYPES:
         groups = {}
         for f, v in samples:
             if ftype in f:
@@ -405,6 +430,10 @@ def preference_bonus(feats: dict, prefs: dict = None, cap: float = 3.0) -> float
         n_all, mean, sd = prefs["based_on"], prefs["mean"], prefs.get("sd") or 1.0
         bonus = 0.0
         for ftype, value in feats.items():
+            if ftype not in prefs:
+                # loại đặc điểm CHƯA được học lần nào (vd "ket"/"bat_ngo" thêm 03/12 tới Chủ nhật đầu tiên): không
+                # thưởng thăm dò — mỗi loại mới cộng ~0,8 cho mọi ứng viên, đẩy điểm lên trần ±cap làm nhạt tín hiệu thật
+                continue
             st = (prefs.get(ftype) or {}).get(value) or {"n": 0, "score": mean}
             bonus += (st["score"] - mean) / sd + EXPLORE * math.sqrt(math.log(n_all + 1) / (st["n"] + 1))
         return round(max(-cap, min(cap, bonus)), 3)
@@ -523,6 +552,14 @@ def weekly_lines(con, now: datetime = None) -> list:
         if subj:      # giả thuyết 19/11 (video #11): câu mở đầu nói rõ đang đo gì thì giữ chân hơn
             lines.append("  Mở đầu nói rõ đang đo gì: " + " · ".join(
                 f"{'có' if k == 'co' else 'không'} {v['mean']} (n={v['n']})" for k, v in sorted(subj.items())))
+        # giả thuyết 03/12 (bản phân tích YouTube Studio): thứ hạng ngược cảm nhận / câu kết là câu hỏi
+        for ftype, title, names in (("bat_ngo", "Thứ hạng bất ngờ với người xem",
+                                     {"cao": "bất ngờ", "vua": "vừa", "thap": "đã biết"}),
+                                    ("ket", "Câu kết", {"hoi": "câu hỏi", "khang_dinh": "khẳng định"})):
+            got = prefs.get(ftype) or {}
+            if got:
+                lines.append(f"  {title}: " + " · ".join(f"{names.get(k, k)} {v['mean']} (n={v['n']})"
+                                                         for k, v in sorted(got.items())))
     return lines if len(lines) > 2 else []
 
 
