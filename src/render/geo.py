@@ -452,6 +452,78 @@ def country_box(code: str, name: str = "asia"):
             max(p[0] for p in pts), max(p[1] for p in pts))
 
 
+def _point_in_ring(x: float, y: float, ring: list) -> bool:
+    """Điểm (x, y) có nằm bên trong vòng đa giác `ring` không (ray-casting) — bắt các thành phố enclave nằm lọt lòng tỉnh
+    (서울 trong 경기, 광주 trong 전남, 대구 trong 경북: bản đồ xuất vòng ngoài nên tỉnh bao quanh không lặp lại lỗ thủng bên trong)."""
+    inside = False
+    n = len(ring)
+    for i in range(n):
+        x0, y0 = ring[i]
+        x1, y1 = ring[(i + 1) % n]
+        if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
+            inside = not inside
+    return inside
+
+
+@lru_cache(maxsize=4)
+def neighbors(name: str = "vn", tol: float = 0.025) -> dict:
+    """{mã vùng: {mã vùng giáp ranh, ...}} tính từ đường biên chung (khoảng cách <= `tol` độ ~ 2,5 km) + vùng nằm lọt lòng."""
+    if not has_map(name):
+        return {}
+    units = load_map(name)["countries"]
+    cell = max(tol, 0.005)
+    step = cell * 0.6
+    grid, pts_of, bboxes = {}, {}, {}
+    for code, u in units.items():
+        seen = {}
+        all_pts = [p for r in u.get("rings") or [] for p in r]
+        if all_pts:
+            bboxes[code] = (min(p[0] for p in all_pts), min(p[1] for p in all_pts),
+                            max(p[0] for p in all_pts), max(p[1] for p in all_pts))
+        for ring in u.get("rings") or []:
+            if not ring:
+                continue
+            for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+                n_seg = max(1, int(math.ceil(math.hypot(x1 - x0, y1 - y0) / step)))
+                for k in range(n_seg):
+                    lon = x0 + (x1 - x0) * k / n_seg
+                    lat = y0 + (y1 - y0) * k / n_seg
+                    gx, gy = int(math.floor(lon / cell)), int(math.floor(lat / cell))
+                    seen.setdefault((gx, gy), (lon, lat))
+        pts_of[code] = [(gx, gy, lon, lat) for (gx, gy), (lon, lat) in seen.items()]
+        for gx, gy, lon, lat in pts_of[code]:
+            grid.setdefault((gx, gy), []).append((code, lon, lat))
+    touches = {}
+    for code, pts in pts_of.items():
+        hit_cells = {}
+        for gx, gy, lon, lat in pts:
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for other, olon, olat in grid.get((gx + dx, gy + dy), ()):
+                        if other != code and math.hypot(lon - olon, lat - olat) <= tol:
+                            hit_cells.setdefault(other, set()).add((gx, gy))
+        touches[code] = {other for other, cells in hit_cells.items() if len(cells) >= 2}
+    # Thành phố trực thuộc nằm lọt lòng tỉnh bao quanh (서울 trong 경기, 광주 trong 전남, 대구 trong 경북)
+    for inner, u_in in units.items():
+        if not u_in.get("rings"):
+            continue
+        sample = u_in["rings"][0][0]
+        sx, sy = sample[0], sample[1]
+        for outer, u_out in units.items():
+            if outer == inner or outer not in bboxes:
+                continue
+            bx0, by0, bx1, by1 = bboxes[outer]
+            if not (bx0 <= sx <= bx1 and by0 <= sy <= by1):
+                continue
+            if any(len(r) >= 4 and _point_in_ring(sx, sy, r) for r in u_out.get("rings") or []):
+                touches[inner].add(outer)
+    out = {c: set(ns) for c, ns in touches.items()}
+    for c, ns in touches.items():
+        for o in ns:
+            out.setdefault(o, set()).add(c)
+    return out
+
+
 def clip_ring(ring: list, bbox: tuple) -> list:
     """Cắt một vòng đa giác theo hình chữ nhật (Sutherland–Hodgman). Dùng cho công cụ dựng
     bản đồ và cho ô phóng to (đa giác không được tràn ra ngoài khung ô)."""

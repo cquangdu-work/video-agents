@@ -275,8 +275,8 @@ def build_province_map(t: dict, today: date = None):
     import statistics
     from collections import Counter
     from ..render.geo import display_name, load_map
-    from .datatable import (SGG_TABLE_KO, beats_lines, ranks_desc, ratio_phrase, region_table_line, relatable_line,
-                            series_line, shown_value, story_beats)
+    from .datatable import (SGG_TABLE_KO, beats_lines, province_anomaly_beats, ranks_desc, ratio_phrase,
+                            region_table_line, relatable_line, series_line, shown_value, story_beats)
     if lang.code() != "ko":
         return None
     end = (today or date.today()).year
@@ -346,6 +346,8 @@ def build_province_map(t: dict, today: date = None):
         beats.append(ratio_phrase("서울", table[SEOUL], "전국", nat, 1.2)
                      or ratio_phrase("전국", nat, "서울", table[SEOUL], 1.2))
     beats.append(f"{level} 중앙값: {val(statistics.median(table.values()))}")
+    if not sgg:
+        beats += province_anomaly_beats(table, nm, rank, unit, "kr", (SEOUL, "KR-41"))
     if sgg:          # nơi cao / thấp tập trung ở tỉnh nào (đếm bằng code — model hay tự khái quát "주로 지방")
         units = load_map("kr_sgg")["countries"]
         short = {c: p["name"] for c, p in load_map("kr")["countries"].items()}

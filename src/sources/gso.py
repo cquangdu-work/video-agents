@@ -182,8 +182,8 @@ def build_province_map(t: dict, today: date = None, fetch=_request):
     """Một chỉ số theo 34 tỉnh, thành phố -> ý tưởng "bản đồ Việt Nam" (chỉ kênh Việt)."""
     import statistics
     from ..render.geo import display_name
-    from .datatable import (REGION_TABLE_VI, beats_lines, lower_first, ranks_desc, ratio_phrase, region_table_line,
-                            relatable_line, series_line)
+    from .datatable import (REGION_TABLE_VI, beats_lines, lower_first, province_anomaly_beats, ranks_desc,
+                            ratio_phrase, region_table_line, relatable_line, series_line)
     if lang.code() != "vi":
         return None
     by_year, prelim = indicator_years(t, fetch)
@@ -221,6 +221,12 @@ def build_province_map(t: dict, today: date = None, fetch=_request):
                      + (f" ({', '.join(above)})." if 0 < len(above) <= 8 else "."))
     beats = [ratio_phrase(nm[top], table[top], nm[bottom], table[bottom], 1.2),
              f"trung vị của 34 tỉnh, thành phố: {val(statistics.median(table.values()))}"]
+    for hub in FOCUS:
+        if hub in table and hub != top:
+            r_hub = ratio_phrase(nm[top], table[top], nm[hub], table[hub], 1.5)
+            if r_hub:
+                beats.append(r_hub)
+    beats += province_anomaly_beats(table, nm, rank, unit, "vn", FOCUS)
     # thứ hạng đổi nhiều nhất so với ≥ 5 năm trước (cùng cách cộng theo 34 tỉnh mới)
     first = next((y for y in years if y <= year - 5), None)
     if first:

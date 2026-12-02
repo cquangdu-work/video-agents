@@ -80,6 +80,8 @@ class ProvinceSourceTest(unittest.TestCase):
         self.assertIn("1. 세종 — 1.03명", s)
         self.assertIn("17. 서울 — 0.58명", s)
         self.assertIn("세종은 서울의 1.78배", s)
+        self.assertIn("수도권(서울·경기)이 아닌 세종이 1위", s)
+        self.assertIn("KR-41", geo.neighbors("kr")["KR-11"])        # 서울 giáp 경기
         with lang.using("ko"):
             world = datatable.parse_world_table(s)
             self.assertEqual(world["year"], 2024)

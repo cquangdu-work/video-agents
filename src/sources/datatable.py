@@ -333,9 +333,14 @@ def fraction_phrase(p: float, per: str) -> str:
 
 def relatable_line(pairs: list, unit: str, ind: dict) -> str:
     """Một dòng "cách nói dễ hình dung" cho các cặp (tên, giá trị). Theo cấu hình của chỉ số:
-    `per` (tỷ lệ % -> phân số "cứ 5 người thì 2") hoặc `period` (số mỗi năm -> mỗi ngày/tuần/tháng:
-    5.066 USD/năm -> khoảng 422 USD mỗi tháng). Không cấu hình -> ""."""
+    `per` (tỷ lệ % -> phân số "cứ 5 người thì 2"), `period` (số mỗi năm -> mỗi ngày/tuần/tháng:
+    5.066 USD/năm -> khoảng 422 USD mỗi tháng), hoặc đơn vị vật lý bình quân năm (tấn CO2 -> kg/ngày,
+    lít cồn nguyên chất -> lon bia 330ml 5% độ cồn mỗi tuần). Không cấu hình -> ""."""
     per, period = (ind or {}).get("per"), (ind or {}).get("period")
+    ind_name = str((ind or {}).get("name") or "").lower()
+    per_capita_ton = (unit in ("tấn", "톤")
+                      and any(w in ind_name for w in ("mỗi người", "đầu người", "1인당")))
+    pure_alcohol = unit in ("lít cồn nguyên chất", "순수 알코올 리터")
     bits = []
     for name, v in pairs:
         if v is None:
@@ -350,7 +355,72 @@ def relatable_line(pairs: list, unit: str, ind: dict) -> str:
                 vi=f"{name} {vn_number(v)} {unit} mỗi năm ≈ khoảng {per_period} {unit} mỗi {period}",
                 ko=f"{name} 연간 {lang.with_unit(vn_number(v), unit)} ≈ {PERIODS_KO[period]}에 약"
                    f" {lang.with_unit(per_period, unit)}"))
+        elif per_capita_ton and v > 0:
+            kg_day = vn_number(v * 1000.0 / 365.0)
+            bits.append(lang.pick(
+                vi=f"{name} {vn_number(v)} tấn mỗi năm ≈ khoảng {kg_day} kg mỗi ngày",
+                ko=f"{name} 연간 {vn_number(v)}톤 ≈ 하루 약 {kg_day}kg"))
+        elif pure_alcohol and v > 0:
+            # 1 lon bia 330ml (5% cồn) chứa 0,0165 lít cồn nguyên chất; 1 năm = 52,14 tuần
+            cans_week = vn_number(v / (0.0165 * 52.1429))
+            bits.append(lang.pick(
+                vi=f"{name} {vn_number(v)} lít cồn nguyên chất/năm ≈ khoảng {cans_week} lon bia 330ml (5% cồn) mỗi tuần",
+                ko=f"{name} 연간 {vn_number(v)}L ≈ 일주일에 맥주(330ml·5도) 약 {cans_week}캔"))
     return f"{relate_header()} " + "; ".join(bits) + "." if bits else ""
+
+
+def province_anomaly_beats(table: dict, nm: dict, rank: dict, unit: str, region: str, hubs: tuple) -> list:
+    """Điểm dị biệt địa phương tính sẵn cho bản đồ tỉnh ("vn" 34 tỉnh | "kr" 17 시도):
+    1. Ngoại lệ ngoài đô thị lớn (Hà Nội/TP.HCM hoặc 서울/경기) lọt nhóm 3 nơi dẫn đầu;
+    2. Hai tỉnh giáp ranh trên bản đồ nhưng trái ngược mạnh nhất (tỷ số >= 1,6 lần hoặc >= 5 điểm %)."""
+    from ..render.geo import neighbors
+    out = []
+    pct = unit.startswith("%")
+    order = sorted(table, key=lambda c: -table[c])
+    non_hub = next((c for c in order[:3] if c not in hubs), None)
+    if non_hub:
+        val_s = _fmt(table[non_hub], unit)
+        if rank[non_hub] == 1:
+            out.append(lang.pick(
+                vi=f"dẫn đầu cả nước không phải Hà Nội hay TP.HCM mà là {nm[non_hub]} ({val_s})",
+                ko=f"수도권(서울·경기)이 아닌 {_k(nm[non_hub], '이/가')} 1위({val_s})"))
+        else:
+            beaten = [nm[h] for h in hubs if h in rank and rank[h] > rank[non_hub]]
+            if beaten:
+                out.append(lang.pick(
+                    vi=f"ngoài hai đô thị lớn, {nm[non_hub]} đứng hạng {rank[non_hub]} ({val_s}),"
+                       f" cao hơn {' và '.join(beaten)}",
+                    ko=f"{_k(nm[non_hub], '은/는')} {rank[non_hub]}위({val_s})로 {', '.join(beaten)}보다 높음"))
+    adj = neighbors(region)
+    best_pair = None
+    for a, ns in adj.items():
+        if a not in table:
+            continue
+        for b in ns:
+            if b not in table or table[a] <= table[b]:
+                continue
+            if pct:
+                diff = round(shown_value(table[a]) - shown_value(table[b]), 6)
+                if diff >= 5.0 and (best_pair is None or diff > best_pair[0]):
+                    best_pair = (diff, a, b)
+            elif table[b] > 0:
+                ratio = table[a] / table[b]
+                if 1.6 <= ratio <= MAX_RATIO and (best_pair is None or ratio > best_pair[0]):
+                    best_pair = (ratio, a, b)
+    if best_pair:
+        metric, hi, lo = best_pair
+        hi_s, lo_s = _fmt(table[hi], unit), _fmt(table[lo], unit)
+        if pct:
+            out.append(lang.pick(
+                vi=f"hai nơi giáp ranh chênh mạnh nhất: {nm[hi]} ({hi_s}) hơn {nm[lo]} ({lo_s})"
+                   f" {vn_number(metric)} điểm phần trăm",
+                ko=f"맞닿은 지역 최대 격차: {nm[hi]}({hi_s}), 인접한 {nm[lo]}({lo_s})보다 {vn_number(metric)}%p 높음"))
+        else:
+            out.append(lang.pick(
+                vi=f"hai nơi giáp ranh chênh mạnh nhất: {nm[hi]} ({hi_s}) gấp {vn_number(metric)} lần"
+                   f" {nm[lo]} ({lo_s})",
+                ko=f"맞닿은 지역 최대 격차: {nm[hi]}({hi_s}), 인접한 {nm[lo]}({lo_s})의 {vn_number(metric)}배"))
+    return out
 
 
 def _milestones(lo: float, hi: float, pct: bool) -> list:

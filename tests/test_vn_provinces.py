@@ -171,6 +171,30 @@ class SourceTest(unittest.TestCase):
         self.assertEqual(gso.parse_year("2024"), (2024, False))
         self.assertEqual(gso.parse_year("Tổng số"), (None, False))
 
+    def test_province_neighbors_anomalies_and_everyday_equivalents(self):
+        adj = geo.neighbors("vn")
+        self.assertIn("VNP:Phú Thọ", adj["VNP:Hà Nội"])
+        self.assertIn("VNP:Hà Nội", adj["VNP:Phú Thọ"])
+        self.assertNotIn("VNP:Cà Mau", adj["VNP:Hà Nội"])
+        # Dữ liệu mẫu: Lâm Đồng dẫn đầu (không phải Hà Nội/TP.HCM), Hà Nội và một tỉnh giáp ranh chênh > 3 lần
+        table = {c: 100.0 for c in CODES}
+        table["VNP:Lâm Đồng"] = 900.0
+        table["VNP:Hà Nội"] = 500.0
+        table["VNP:Phú Thọ"] = 120.0
+        nm = {c: geo.display_name(c) for c in CODES}
+        rank = datatable.ranks_desc(table)
+        beats = datatable.province_anomaly_beats(table, nm, rank, "km²", "vn", gso.FOCUS)
+        joined = " | ".join(beats)
+        self.assertIn("không phải Hà Nội hay TP.HCM mà là Lâm Đồng", joined)
+        self.assertIn("hai nơi giáp ranh chênh mạnh nhất", joined)
+        # Quy đổi vật lý đời thường: tấn CO2/người/năm -> kg/ngày; lít cồn/năm -> lon bia 330ml/tuần
+        co2_rel = datatable.relatable_line([("Việt Nam", 3.65)], "tấn",
+                                           {"name": "Lượng CO2 thải ra bình quân mỗi người"})
+        self.assertIn("kg mỗi ngày", co2_rel)
+        alc_rel = datatable.relatable_line([("Việt Nam", 8.6)], "lít cồn nguyên chất",
+                                           {"name": "Lượng rượu bia bình quân mỗi người"})
+        self.assertIn("lon bia 330ml", alc_rel)
+
 
 class SceneTest(unittest.TestCase):
     def props(self):
