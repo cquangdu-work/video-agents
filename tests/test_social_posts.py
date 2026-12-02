@@ -14,7 +14,7 @@ from unittest import mock
 
 from src import db, fb_post, review
 from src import telegram_bot as tg
-from src.publish import facebook, instagram, music_rights
+from src.publish import facebook, instagram
 from tests.test_phase4 import CFG, DbCase, cb, text
 
 SUMMARY = ("지표: x. Tỷ lệ che phủ rừng (%). Năm 2024: Việt Nam 47,2%; Hàn Quốc 64,4%.\n"
@@ -232,14 +232,19 @@ class InstagramTest(DbCase):
         self.assertEqual(publish[1]["creation_id"], "C1")
 
     def _fake_meta(self, polls, upload_status=200):
-        """get/post giả của Meta: polls = chuỗi status_code lần lượt trả về; ghi lại mọi lệnh POST."""
+        """get/post giả của Meta: polls = chuỗi trạng thái hộp chứa lần lượt trả về — "FINISHED", "IN_PROGRESS" hoặc
+        "LOST" (= FINISHED nhưng video_status báo Meta không lưu được file, như ca thật 02/12/2026)."""
         posts, polls = [], iter(polls)
+        lost = {"uploading_phase": {"status": "error", "bytes_transferred": 0, "errors": [
+            {"code": 1363008, "message": "OIL Error[FILE_NOT_FOUND: 6]: File not found."}]},
+            "processing_phase": {"status": "error"}}
 
         def get(url, params=None, **kw):
             if url.endswith("/123"):
                 return resp({"instagram_business_account": {"id": "IG1", "username": "sujasegye"}})
             if "fields" in (params or {}) and params["fields"].startswith("status_code"):
-                return resp({"status_code": next(polls)})
+                st = next(polls)
+                return resp({"status_code": "FINISHED", "video_status": lost} if st == "LOST" else {"status_code": st})
             return resp({"permalink": "https://www.instagram.com/reel/abc/"})
 
         def post(url, data=None, headers=None, **kw):
@@ -254,52 +259,19 @@ class InstagramTest(DbCase):
             return resp({"id": "M1"})
         return get, post, posts
 
-    def test_slow_processing_error_is_waited_out(self):
-        """Ca thật 02/12/2026 (#21, 56,6 giây): rupload trả 400 ProcessingFailedError sau ~34 giây nhưng hộp chứa vẫn
-        được xử lý tiếp và thành FINISHED -> chờ rồi đăng, không coi là thất bại."""
+    def test_lost_file_fails_fast_and_is_never_published(self):
+        """Ca thật 02/12/2026 (#21): rupload trả 400 ProcessingFailedError, hộp chứa báo FINISHED nhưng video_status ghi
+        FILE_NOT_FOUND -> báo lỗi ngay (không chờ 10 phút), KHÔNG gọi media_publish lên một hộp chứa rỗng."""
+        video = self.root / "v.mp4"; video.write_bytes(b"\0" * 500)
+        get, post, posts = self._fake_meta(["LOST"], upload_status=400)
+        with self.assertRaisesRegex(instagram.InstagramError, "phía Meta"):
+            instagram.upload_reel(video, "x", get=get, post=post)
+        self.assertFalse(any("media_publish" in u for u in posts))
+
+    def test_late_answer_with_intact_container_is_waited_out(self):
         video = self.root / "v.mp4"; video.write_bytes(b"\0" * 500)
         get, post, posts = self._fake_meta(["IN_PROGRESS", "IN_PROGRESS", "FINISHED"], upload_status=400)
-        res = instagram.upload_reel(video, "Chú thích", get=get, post=post)
-        self.assertEqual(res["id"], "M1")
-        self.assertEqual(sum(u.endswith("/IG1/media") for u in posts), 1)        # không tạo hộp chứa thứ hai
-
-    def test_too_heavy_original_falls_back_to_light_copy(self):
-        """#21 (56,6 giây, 1080p): hộp chứa của bản gốc treo IN_PROGRESS mãi -> đăng bản nhẹ 720p ở hộp chứa mới."""
-        video = self.root / "v.mp4"; video.write_bytes(b"\0" * 500)
-        small = self.root / "ig720_v.mp4"; small.write_bytes(b"\0" * 300)
-        get, post, posts = self._fake_meta(["IN_PROGRESS", "FINISHED"], upload_status=400)
-        uploads = []
-
-        def post2(url, data=None, headers=None, **kw):
-            if "rupload" in url:
-                uploads.append(headers["file_size"])
-                if len(uploads) == 2:                      # bản nhẹ: Meta xử lý kịp
-                    posts.append(url)
-                    return resp({"success": True})
-            return post(url, data=data, headers=headers, **kw)
-        made = []
-        with mock.patch.object(instagram, "SLOW_WAIT", 0):
-            res = instagram.upload_reel(video, "x", get=get, post=post2, light=lambda p: made.append(p) or small)
-        self.assertEqual(res["id"], "M1")
-        self.assertEqual(made, [video])
-        self.assertEqual(uploads, ["500", "300"])                                 # bản gốc rồi bản nhẹ
-        self.assertEqual(sum(u.endswith("/IG1/media") for u in posts), 2)
-
-    @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "cần ffmpeg")
-    def test_light_copy_is_720p_and_cached(self):
-        import subprocess
-        src = self.root / "final_x.mp4"
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=navy:s=1080x1920:r=30:d=1",
-                        "-f", "lavfi", "-i", "sine=f=440:d=1", "-c:v", "libx264", "-c:a", "aac", "-shortest",
-                        str(src)], check=True)
-        out = instagram.light_copy(src)
-        self.assertEqual(out.name, "ig720_final_x.mp4")
-        dims = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
-                               "stream=width,height", "-of", "csv=p=0", str(out)], capture_output=True, text=True)
-        self.assertEqual(dims.stdout.strip(), "720,1280")
-        mtime = out.stat().st_mtime
-        self.assertEqual(instagram.light_copy(src), out)
-        self.assertEqual(out.stat().st_mtime, mtime)                              # lần sau dùng lại, không dựng lại
+        self.assertEqual(instagram.upload_reel(video, "x", get=get, post=post)["id"], "M1")
 
     def test_other_upload_errors_still_fail(self):
         video = self.root / "v.mp4"; video.write_bytes(b"\0" * 500)
@@ -312,28 +284,51 @@ class InstagramTest(DbCase):
         with self.assertRaises(facebook.FacebookUploadError):
             instagram.upload_reel(video, "x", get=get, post=bad_post)
 
-    def test_pending_container_is_reused_by_the_next_try(self):
+    def _ig_cfg(self):
         cfg = json.loads(json.dumps(CFG))
         cfg["publish"]["instagram"] = {"enabled": True, "publish_time_local": "19:00", "utc_offset_hours": 9}
         db.transition_video(self.con, self.vid, "pending_review", "approved")
         db.update_video(self.con, self.vid, instagram_due="2026-12-02T10:00:00Z")
-        now = datetime(2026, 12, 2, 10, 1, tzinfo=timezone.utc)
-        (self.root / "output" / "final_x.mp4").write_bytes(b"\0" * 500)
-        pend = instagram.InstagramPending("Instagram xử lý quá 600 giây", "C7")
-        with mock.patch.object(music_rights, "file_for", return_value=self.root / "output" / "final_x.mp4"), \
-                mock.patch.object(instagram, "upload_reel", side_effect=[pend, {"id": "M9", "url": "u"}]) as up:
-            self.assertEqual(review.publish_instagram_due(self.con, cfg, now), [])
-            self.assertEqual(db.get_state(self.con, f"ig_cid_{self.vid}"), "C7")
-            self.assertIsNone(up.call_args.kwargs["pending"])
-            later = now + timedelta(minutes=16)
-            self.assertEqual(review.publish_instagram_due(self.con, cfg, later), [self.vid])
-            self.assertEqual(up.call_args.kwargs["pending"], "C7")                # lần 2 dùng tiếp hộp chứa C7
+        return cfg
+
+    def test_reel_is_uploaded_ahead_and_only_published_at_due_time(self):
+        cfg = self._ig_cfg()
+        morning = datetime(2026, 12, 2, 0, 0, tzinfo=timezone.utc)          # 09:00 giờ Hàn, đăng lúc 19:00
+        with mock.patch.object(review, "_ig_file_and_caption", return_value=(self.root / "v.mp4", "x")), \
+                mock.patch.object(instagram, "prepare_reel", side_effect=[instagram.InstagramError("Meta"), "C5"]) as prep, \
+                mock.patch.object(instagram, "publish_container", return_value={"id": "M5", "url": "u"}) as pub, \
+                mock.patch.object(instagram, "upload_reel") as up:
+            self.assertEqual(review.prepare_instagram_due(self.con, cfg, morning), [])             # Meta lỗi
+            self.assertEqual(review.prepare_instagram_due(self.con, cfg, morning + timedelta(minutes=30)), [self.vid])
+            self.assertEqual(review.prepare_instagram_due(self.con, cfg, morning + timedelta(hours=1)), [])  # đã có
+            self.assertEqual(prep.call_count, 2)
+            self.assertEqual(review.publish_instagram_due(self.con, cfg, morning + timedelta(hours=9)), [])  # chưa tới giờ
+            pub.assert_not_called()
+            self.assertEqual(review.publish_instagram_due(self.con, cfg, morning + timedelta(hours=10, minutes=1)),
+                             [self.vid])
+        pub.assert_called_once_with("C5")
+        up.assert_not_called()                                                # tới giờ không phải tải gì
+        self.assertEqual(db.get_video(self.con, self.vid)["instagram_id"], "M5")
         self.assertEqual(db.get_state(self.con, f"ig_cid_{self.vid}"), "")
-        # upload_reel với pending: hộp chứa đã FINISHED -> đăng luôn, không tải lại
-        get, post, posts = self._fake_meta(["FINISHED", "FINISHED"])
-        res = instagram.upload_reel(self.root / "output" / "final_x.mp4", "x", get=get, post=post, pending="C7")
-        self.assertEqual(res["id"], "M1")
-        self.assertFalse(any(u.endswith("/IG1/media") or "rupload" in u for u in posts))
+
+    def test_broken_prepared_container_falls_back_to_fresh_upload(self):
+        cfg = self._ig_cfg()
+        at = datetime(2026, 12, 2, 1, 0, tzinfo=timezone.utc)
+        db.set_state(self.con, f"ig_cid_{self.vid}", f"C5|{at.isoformat()}")
+        with mock.patch.object(review, "_ig_file_and_caption", return_value=(self.root / "v.mp4", "x")), \
+                mock.patch.object(instagram, "publish_container", side_effect=instagram.InstagramError("hỏng")), \
+                mock.patch.object(instagram, "upload_reel", return_value={"id": "M6", "url": "u"}) as up:
+            self.assertEqual(review.publish_instagram_due(self.con, cfg, at + timedelta(hours=9, minutes=5)), [self.vid])
+        up.assert_called_once()
+        # hộp chứa quá 24 giờ thì không thử đăng, tải lại luôn
+        db.update_video(self.con, self.vid, instagram_id=None)
+        db.set_state(self.con, f"ig_{self.vid}", "")
+        db.set_state(self.con, f"ig_cid_{self.vid}", f"C7|{(at - timedelta(hours=30)).isoformat()}")
+        with mock.patch.object(review, "_ig_file_and_caption", return_value=(self.root / "v.mp4", "x")), \
+                mock.patch.object(instagram, "publish_container") as pub, \
+                mock.patch.object(instagram, "upload_reel", return_value={"id": "M7", "url": "u"}):
+            review.publish_instagram_due(self.con, cfg, at + timedelta(hours=9, minutes=5))
+        pub.assert_not_called()
 
     def test_not_linked_account(self):
         with self.assertRaisesRegex(instagram.InstagramError, "chưa liên kết"):
@@ -362,13 +357,19 @@ class InstagramTest(DbCase):
         t = datetime(2026, 11, 30, 10, 0, tzinfo=timezone.utc)
         db.update_video(self.con, self.vid, instagram_due="2026-11-30T10:00:00Z")
         err = facebook.FacebookUploadError("Facebook lỗi 400: ProcessingFailedError")
+        steps = [0]
+        for m in review.IG_RETRY_MINUTES:
+            steps.append(steps[-1] + m + 1)
         with mock.patch.object(instagram, "upload_reel", side_effect=err) as up:
-            for minutes in (0, 16, 16 + 46):
+            for minutes in steps:
                 review.publish_instagram_due(self.con, cfg, t + timedelta(minutes=minutes))
-            self.assertEqual(up.call_count, 3)
+                if minutes != steps[-1]:
+                    self.assertFalse([c for c in self.sent if "Instagram lỗi" in c[1][0]])   # chưa làm phiền Du
+            self.assertEqual(up.call_count, len(steps))
+        self.assertGreaterEqual(steps[-1], 6 * 60)             # tự thử trải ra hàng giờ (Meta lỗi theo đợt)
         alerts = [c for c in self.sent if "Instagram lỗi" in c[1][0]]
         self.assertEqual(len(alerts), 1)                       # chỉ báo Du sau lượt tự thử cuối
-        self.assertIn("đã tự thử 3 lần", alerts[0][1][0])
+        self.assertIn(f"đã tự thử {len(steps)} lần", alerts[0][1][0])
         self.assertIsNone(db.get_video(self.con, self.vid)["instagram_due"])
         self.assertEqual(db.get_state(self.con, f"ig_try_{self.vid}"), "0")   # Du bấm thử lại -> lại đủ lượt tự thử
 

@@ -35,24 +35,15 @@ class InstagramError(RuntimeError):
     pass
 
 
-class InstagramPending(InstagramError):
-    """Đã tải xong nhưng Meta chưa xử lý xong trong lúc chờ: lần thử sau đăng tiếp ĐÚNG hộp chứa này (`cid`)."""
-
-    def __init__(self, msg: str, cid: str):
-        super().__init__(msg)
-        self.cid = cid
-
-
-# Bước tải file (rupload) xử lý video NGAY trong yêu cầu, chỉ đợi ~34 giây rồi trả "ProcessingFailedError" (đo 02/12/2026
-# trên VM, video #21 dài 56,6 giây). Không phải do mạng: gửi theo đoạn thì 3 MB lên trong 1 giây, chỉ đoạn cuối (lúc Meta
-# bắt đầu xử lý) treo đúng 34 giây. Thời gian xử lý theo độ dài x độ phân giải: video 24-35 giây qua ngay; 39-53 giây lỗi
-# 1-3 lần rồi qua; 56,6 giây bản 1080p lỗi mọi lần và hộp chứa treo IN_PROGRESS mãi (50+ phút). Bản 1080p nén nhẹ (crf 28)
-# cũng lỗi ở bước tải nhưng vài phút sau thành FINISHED; bản 720p (crf 21) qua thẳng trong 31,5 giây.
-# -> Lỗi này chưa chắc là thất bại: chờ hộp chứa SLOW_WAIT giây; chưa xong thì đăng bản nhẹ 720p (light_copy).
+# Bước tải file (rupload) báo 400 "ProcessingFailedError: Request processing failed" sau ~32-38 giây và hộp chứa ghi
+# uploading_phase = error, "OIL Error[FILE_NOT_FOUND]", bytes_transferred 0: Meta KHÔNG lưu được file (lỗi kho lưu trữ phía
+# Meta — cùng lỗi trong diễn đàn nhà phát triển). Đo 02/12/2026 trên VM: 21-29/11 file 5-8,3 MB / tới 40 giây đều qua
+# ngay; từ 30/11 lỗi cả file 3,8 MB, không đổi theo dung lượng, độ phân giải, cách gửi theo đoạn, phiên bản API hay kiểu
+# xác thực. Các lần lỗi dồn vào giờ cao điểm 12:xx / 19:xx giờ Hàn — đúng giờ kênh hẹn đăng. Hộp chứa đã lỗi thì không
+# bao giờ tự lành (treo IN_PROGRESS hay báo FINISHED mà vẫn rỗng) -> phải đọc video_status, không tin status_code.
+# -> review.prepare_instagram_due tải TRƯỚC (từ lúc Du duyệt, thử lại mỗi vòng housekeeping), tới giờ chỉ việc đăng.
 SLOW_PROCESSING = "ProcessingFailedError"
-SLOW_WAIT = 180
-LIGHT_HEIGHT = 1280
-LIGHT_CRF = 21
+LIFETIME_HOURS = 24          # hộp chứa sống 24 giờ kể từ lúc tạo (tài liệu Meta)
 
 
 def ready() -> bool:
@@ -70,32 +61,29 @@ def account(get=None) -> dict:
     return {"id": str(acc["id"]), "username": acc.get("username", "")}
 
 
-def container_status(cid: str, token: str, get=None) -> str:
-    """Trạng thái một hộp chứa: IN_PROGRESS | FINISHED | PUBLISHED | ERROR | EXPIRED ("" nếu không đọc được)."""
+def container_state(cid: str, token: str, get=None, video: bool = True) -> str:
+    """READY (đăng được) | WORKING (Meta đang xử lý) | BROKEN (lỗi / hết hạn / file không lưu được) | PUBLISHED | ""
+    (không đọc được). status_code một mình không đủ: hộp chứa mất file vẫn có lúc báo FINISHED (đo 02/12/2026).
+    video=False: hộp chứa ẢNH — không hỏi video_status (trường chỉ có ở video)."""
     try:
         body = facebook._check((get or requests.get)(f"{facebook.GRAPH}/{cid}", timeout=30, params={
-            "fields": "status_code,status", "access_token": token}))
+            "fields": "status_code,video_status" if video else "status_code", "access_token": token}))
     except facebook.FacebookUploadError:
         return ""
-    return str(body.get("status_code") or "")
+    code = str(body.get("status_code") or "")
+    phases = body.get("video_status") or {}
+    if any(str((phases.get(k) or {}).get("status") or "") == "error" for k in ("uploading_phase", "processing_phase")):
+        return "BROKEN"
+    if code in ("ERROR", "EXPIRED"):
+        return "BROKEN"
+    return {"FINISHED": "READY", "PUBLISHED": "PUBLISHED", "IN_PROGRESS": "WORKING"}.get(code, "")
 
 
-def light_copy(path: Path) -> Path:
-    """Bản nhẹ cho Instagram: 720x1280, cùng tiếng. Dựng một lần, lần sau dùng lại (cùng thư mục với bản gốc)."""
-    import subprocess
-    path = Path(path)
-    dst = path.with_name(f"ig720_{path.name}")
-    if dst.exists() and dst.stat().st_mtime >= path.stat().st_mtime and dst.stat().st_size > 0:
-        return dst
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-vf", f"scale=-2:{LIGHT_HEIGHT}:flags=lanczos",
-                    "-c:v", "libx264", "-preset", "medium", "-crf", str(LIGHT_CRF), "-pix_fmt", "yuv420p",
-                    "-movflags", "+faststart", "-c:a", "copy", str(dst)], check=True, timeout=900,
-                   stdin=subprocess.DEVNULL)
-    return dst
-
-
-def _upload(path: Path, caption: str, ai_generated: bool, ig: str, token: str, post) -> tuple:
-    """Tạo hộp chứa + tải file lên. -> (mã hộp chứa, slow): slow=True khi Meta hết giờ trả lời (SLOW_PROCESSING)."""
+def prepare_reel(path: Path, caption: str, ai_generated: bool = True, get=None, post=None) -> str:
+    """Tạo hộp chứa + tải file lên (CHƯA đăng). -> mã hộp chứa. Meta không lưu được file -> InstagramError."""
+    get, post = get or requests.get, post or requests.post
+    token = facebook._token()["page_token"]
+    ig = account(get)["id"]
     created = facebook._check(post(f"{facebook.GRAPH}/{ig}/media", timeout=60, data={
         "media_type": "REELS", "upload_type": "resumable", "caption": caption[:2200], "share_to_feed": "true",
         "is_ai_generated": "true" if ai_generated else "false", "access_token": token}))
@@ -108,68 +96,45 @@ def _upload(path: Path, caption: str, ai_generated: bool, ig: str, token: str, p
     except facebook.FacebookUploadError as exc:
         if SLOW_PROCESSING not in str(exc):
             raise
-        log.warning("Instagram: Meta xử lý %s quá lâu trong lúc tải (%s) — chờ hộp chứa %s",
-                    Path(path).name, SLOW_PROCESSING, cid)
-        return cid, True
+        # thường là Meta không lưu được file; hiếm khi chỉ là trả lời muộn -> hỏi lại trạng thái cho chắc
+        if container_state(cid, token, get) == "BROKEN":
+            raise InstagramError("Meta không lưu được video lên Instagram (ProcessingFailedError, FILE_NOT_FOUND) —"
+                                 " lỗi phía Meta, hay gặp giờ cao điểm; bot tự thử lại") from exc
+        up = {}
     if up.get("success") is False:
         raise InstagramError(f"Tải video lên Instagram không thành công: {up}")
-    return cid, False
+    return cid
 
 
-def upload_reel(path: Path, caption: str, ai_generated: bool = True, wait_seconds: int = 600,
-                get=None, post=None, pending: str = None, light=None) -> dict:
-    """Đăng một Reel. -> {"id", "url"}. Lỗi quyền -> facebook.FacebookAuthError; lỗi khác -> InstagramError.
-
-    1. Tải bản gốc (1080p). Meta hết giờ xử lý (SLOW_PROCESSING) -> chờ hộp chứa SLOW_WAIT giây; xong thì đăng.
-    2. Chưa xong -> đăng bản nhẹ 720p (`light`, mặc định light_copy) ở hộp chứa mới.
-    pending: hộp chứa của lần thử trước (InstagramPending.cid) — còn sống thì chờ / đăng tiếp chính nó, không tải lại.
-    Chưa xong trong `wait_seconds` -> InstagramPending mang mã hộp chứa để lần sau dùng tiếp."""
+def publish_container(cid: str, wait_seconds: int = 600, get=None, post=None) -> dict:
+    """Chờ hộp chứa đã tải sẵn xử lý xong rồi đăng. -> {"id", "url"}. Hộp chứa hỏng / hết hạn -> InstagramError."""
     get, post = get or requests.get, post or requests.post
-    tok = facebook._token()
-    token = tok["page_token"]
+    token = facebook._token()["page_token"]
     ig = account(get)["id"]
-    if pending:
-        st = container_status(pending, token, get)
-        if st == "PUBLISHED":
-            raise InstagramError(f"Hộp chứa {pending} đã được đăng trước đó — kiểm trang Instagram rồi ghi tay mã bài")
-        if st in ("FINISHED", "IN_PROGRESS"):
-            log.info("Instagram: dùng tiếp hộp chứa %s của lần trước (%s)", pending, st)
-            return _finish(ig, pending, token, get, post, wait_seconds, interval=20)
-        log.info("Instagram: hộp chứa %s của lần trước không dùng được (%s) — tải lại", pending, st or "?")
-    cid, slow = _upload(path, caption, ai_generated, ig, token, post)
-    if slow:
-        st = _wait(cid, token, get, SLOW_WAIT, interval=20)
-        if st == "FINISHED":
-            return _publish(ig, cid, token, get, post)
-        small = (light or light_copy)(Path(path))
-        log.warning("Instagram: hộp chứa %s vẫn %s sau %d giây — đăng bản nhẹ %s", cid, st, SLOW_WAIT, Path(small).name)
-        cid, _ = _upload(small, caption, ai_generated, ig, token, post)
     return _finish(ig, cid, token, get, post, wait_seconds, interval=20)
 
 
-def _wait(cid: str, token: str, get, wait_seconds: int, interval: int) -> str:
-    """Hỏi trạng thái hộp chứa tới khi xong / lỗi / hết giờ. -> trạng thái cuối cùng."""
-    deadline, status = time.time() + wait_seconds, "IN_PROGRESS"
+def upload_reel(path: Path, caption: str, ai_generated: bool = True, wait_seconds: int = 600,
+                get=None, post=None) -> dict:
+    """Tải lên rồi đăng ngay một Reel. -> {"id", "url"}. Lỗi quyền -> facebook.FacebookAuthError; lỗi khác ->
+    InstagramError."""
+    get, post = get or requests.get, post or requests.post
+    cid = prepare_reel(path, caption, ai_generated, get, post)
+    return publish_container(cid, wait_seconds, get, post)
+
+
+def _finish(ig: str, cid: str, token: str, get, post, wait_seconds: int, interval: int, video: bool = True) -> dict:
+    """Chờ "hộp chứa" xử lý xong (READY) rồi đăng (media_publish). -> {"id", "url"}."""
+    deadline, state = time.time() + wait_seconds, ""
     while True:
-        status = str(facebook._check(get(f"{facebook.GRAPH}/{cid}", timeout=30, params={
-            "fields": "status_code,status", "access_token": token})).get("status_code") or status)
-        if status in ("FINISHED", "PUBLISHED", "ERROR", "EXPIRED") or time.time() >= deadline:
-            return status
+        state = container_state(cid, token, get, video) or state
+        if state in ("READY", "PUBLISHED"):
+            break
+        if state == "BROKEN":
+            raise InstagramError("Instagram xử lý lỗi (hộp chứa hỏng hoặc hết hạn)")
+        if time.time() >= deadline:
+            raise InstagramError(f"Instagram xử lý quá {wait_seconds} giây (trạng thái {state or '?'})")
         time.sleep(interval)
-
-
-def _finish(ig: str, cid: str, token: str, get, post, wait_seconds: int, interval: int) -> dict:
-    """Chờ "hộp chứa" xử lý xong (FINISHED) rồi đăng (media_publish). -> {"id", "url"}.
-    Hết `wait_seconds` mà vẫn IN_PROGRESS -> InstagramPending (lần thử sau chờ tiếp đúng hộp chứa này)."""
-    status = _wait(cid, token, get, wait_seconds, interval)
-    if status in ("ERROR", "EXPIRED"):
-        raise InstagramError(f"Instagram xử lý lỗi: {status}")
-    if status not in ("FINISHED", "PUBLISHED"):
-        raise InstagramPending(f"Instagram xử lý quá {wait_seconds} giây (trạng thái {status})", cid)
-    return _publish(ig, cid, token, get, post)
-
-
-def _publish(ig: str, cid: str, token: str, get, post) -> dict:
     media = facebook._check(post(f"{facebook.GRAPH}/{ig}/media_publish", timeout=60,
                                  data={"creation_id": cid, "access_token": token}))
     mid = str(media["id"])
@@ -208,7 +173,7 @@ def post_image(path: Path, caption: str, wait_seconds: int = 120, get=None, post
     url = hosted_url(path, get, post)
     created = facebook._check(post(f"{facebook.GRAPH}/{ig}/media", timeout=60, data={
         "image_url": url, "caption": caption[:2200], "access_token": token}))
-    return _finish(ig, str(created["id"]), token, get, post, wait_seconds, interval=5)
+    return _finish(ig, str(created["id"]), token, get, post, wait_seconds, interval=5, video=False)
 
 
 def caption(video: dict, cfg: dict) -> str:

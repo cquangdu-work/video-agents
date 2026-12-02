@@ -423,14 +423,69 @@ def schedule_instagram(con, video: dict, cfg: dict) -> None:
                     " (bot tự đăng khi tới giờ).")
 
 
-IG_RETRY_MINUTES = (15, 45)     # Instagram lỗi khi tải Reel: bot tự thử lại sau 15 rồi 45 phút rồi mới hỏi Du
+# Meta lỗi lưu file Instagram theo đợt, dồn vào giờ cao điểm (30/11-02/12/2026, xem src/publish/instagram.py) -> tự thử lại
+# giãn dần ~7,8 giờ rồi mới hỏi Du (bản cũ (15, 45): Du phải tự bấm "Thử lại" nhiều lần trong một buổi tối)
+IG_RETRY_MINUTES = (15, 30, 60, 120, 240)
+IG_PREPARE_AHEAD_HOURS = 20     # tải trước khi còn chưa tới bấy nhiêu giờ là đến giờ đăng (hộp chứa sống 24 giờ)
+IG_PREPARE_MAX_TRIES = 12       # mỗi video tải trước tối đa bấy nhiêu lần (một lần mỗi vòng housekeeping 30 phút)
+
+
+def _ig_prepared(con, video_id: int) -> tuple:
+    """(mã hộp chứa đã tải sẵn, lúc tạo) của một video; chưa có -> ("", None)."""
+    cid, _, at = (db.get_state(con, f"ig_cid_{video_id}") or "").partition("|")
+    try:
+        return cid, (datetime.fromisoformat(at) if at else None)
+    except ValueError:
+        return "", None
+
+
+def _ig_file_and_caption(video: dict, cfg: dict) -> tuple:
+    from .publish import instagram
+    return (music_rights.file_for(video, "instagram", cfg),
+            music_rights.caption_for(instagram.caption(video, cfg), video, "instagram", cfg))
+
+
+def prepare_instagram_due(con, cfg: dict, now: datetime = None) -> list:
+    """Tải TRƯỚC Reel lên Instagram (chưa đăng) cho video sắp tới giờ — gọi từ housekeeping, mỗi vòng tối đa một video.
+
+    Vì sao (02/12/2026): bước tải file của Meta lỗi theo đợt, dồn vào 12:xx / 19:xx giờ Hàn — đúng giờ kênh hẹn đăng.
+    Tải từ lúc Du duyệt thì có nhiều giờ để thử lại lúc Meta rảnh; tới giờ chỉ còn bước đăng (nhẹ, không tải gì).
+    Video đã quá giờ đăng thì để publish_instagram_due lo (tránh hai lượt tải cùng lúc)."""
+    from .publish import instagram
+    icfg = cfg["publish"].get("instagram") or {}
+    if not icfg.get("enabled") or not instagram.ready():
+        return []
+    now = now or datetime.now(timezone.utc)
+    rows = con.execute("SELECT * FROM videos WHERE instagram_due IS NOT NULL AND instagram_id IS NULL"
+                       " AND status IN ('approved', 'publishing', 'published') ORDER BY instagram_due").fetchall()
+    for r in rows:
+        due = datetime.fromisoformat(r["instagram_due"].replace("Z", "+00:00"))
+        if due <= now or due - now > timedelta(hours=IG_PREPARE_AHEAD_HOURS) or db.get_state(con, f"ig_{r['id']}"):
+            continue
+        cid, at = _ig_prepared(con, r["id"])
+        if cid and at and now - at < timedelta(hours=instagram.LIFETIME_HOURS - 1):
+            continue                                   # đã có hộp chứa còn hạn
+        tries = int(db.get_state(con, f"ig_prep_{r['id']}") or 0)
+        if tries >= IG_PREPARE_MAX_TRIES:
+            continue
+        db.set_state(con, f"ig_prep_{r['id']}", str(tries + 1))
+        path, caption = _ig_file_and_caption(db.get_video(con, r["id"]), cfg)
+        try:
+            cid = instagram.prepare_reel(path, caption, bool(icfg.get("ai_generated", True)))
+        except Exception as exc:
+            log.warning("Tải trước Instagram video #%s chưa được (lần %d/%d): %s", r["id"], tries + 1,
+                        IG_PREPARE_MAX_TRIES, exc)
+            return []
+        db.set_state(con, f"ig_cid_{r['id']}", f"{cid}|{now.isoformat(timespec='seconds')}")
+        log.info("Đã tải trước video #%s lên Instagram (hộp chứa %s) — đăng lúc %s", r["id"], cid, r["instagram_due"])
+        return [r["id"]]
+    return []
 
 
 def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
     """Đăng các Reel Instagram đã tới giờ (gọi từ housekeeping của bot). Mỗi video một lần (chốt ig_<id>).
-    "ProcessingFailedError" ở bước tải file (30/11, 02/12/2026) hoá ra là Meta HẾT GIỜ TRẢ LỜI chứ không phải lỗi:
-    instagram.upload_reel chờ hộp chứa như thường; chờ chưa xong -> InstagramPending, mã hộp chứa lưu ở ig_cid_<id> để
-    lần thử sau (IG_RETRY_MINUTES, hoặc Du bấm nút) đăng tiếp đúng hộp chứa đó. Hết lượt / lỗi quyền mới báo Du."""
+    Có hộp chứa tải sẵn (prepare_instagram_due) thì chỉ việc đăng; hỏng / hết hạn thì tải lại ngay. Lỗi -> lùi giờ và tự
+    thử lại (IG_RETRY_MINUTES); hết lượt, hoặc lỗi quyền, mới báo Du kèm nút thử lại."""
     from .publish import facebook, instagram
     icfg = cfg["publish"].get("instagram") or {}
     if not icfg.get("enabled"):
@@ -447,16 +502,21 @@ def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
             continue
         db.set_state(con, key, "uploading")
         video = db.get_video(con, r["id"])
-        cid_key = f"ig_cid_{r['id']}"           # hộp chứa Meta còn đang xử lý từ lần trước (instagram.InstagramPending)
         try:
-            res = instagram.upload_reel(music_rights.file_for(video, "instagram", cfg),
-                                        music_rights.caption_for(instagram.caption(video, cfg), video, "instagram", cfg),
-                                        bool(icfg.get("ai_generated", True)),
-                                        pending=db.get_state(con, cid_key) or None)
+            res = None
+            cid, at = _ig_prepared(con, r["id"])
+            db.set_state(con, f"ig_cid_{r['id']}", "")        # hộp chứa chỉ dùng một lần, được hay hỏng cũng bỏ
+            if cid and at and now - at < timedelta(hours=instagram.LIFETIME_HOURS):
+                try:
+                    res = instagram.publish_container(cid)
+                except instagram.InstagramError as exc:
+                    log.warning("Hộp chứa tải sẵn %s (video #%s) không đăng được (%s) — tải lại", cid, r["id"], exc)
+            if res is None:
+                path, caption = _ig_file_and_caption(video, cfg)
+                res = instagram.upload_reel(path, caption, bool(icfg.get("ai_generated", True)))
         except Exception as exc:
             log.exception("Đăng Instagram lỗi")
             db.set_state(con, key, "")
-            db.set_state(con, cid_key, getattr(exc, "cid", "") or "")
             auth = isinstance(exc, facebook.FacebookAuthError)
             tries = int(db.get_state(con, f"ig_try_{r['id']}") or 0)
             if not auth and tries < len(IG_RETRY_MINUTES):
@@ -474,7 +534,6 @@ def publish_instagram_due(con, cfg: dict, now: datetime = None) -> list:
             db.update_video(con, r["id"], instagram_due=None)
             continue
         db.set_state(con, key, res["id"])
-        db.set_state(con, cid_key, "")
         db.update_video(con, r["id"], instagram_id=res["id"])
         tg.send_message(f"📸 Đã đăng video #{r['id']} lên Instagram: {res['url']}")
         done.append(r["id"])
@@ -1273,7 +1332,8 @@ def housekeeping(con, cfg: dict, now: datetime = None) -> None:
     yt = cfg["publish"]["youtube"]
     for job in (lambda: retry_quota_waits(con, cfg, now),
                 lambda: remind_token(con, yt, now), lambda: check_scheduled(con, now, cfg),
-                lambda: publish_instagram_due(con, cfg, now), lambda: publish_ig_posts_due(con, cfg, now),
+                lambda: publish_instagram_due(con, cfg, now), lambda: prepare_instagram_due(con, cfg, now),
+                lambda: publish_ig_posts_due(con, cfg, now),
                 lambda: remind_facebook_access(con, now), lambda: remind_tiktok_inbox(con, cfg, now),
                 lambda: naver.remind(con, cfg, now)):
         try:
