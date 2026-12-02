@@ -5,6 +5,7 @@ Chống "giọng máy đều đều" (luật chính sách): mỗi câu được 
 đọc, và model TTS thế hệ mới tự nhấn nhá theo nội dung.
 """
 import base64
+from contextlib import contextmanager
 import logging
 import os
 import time
@@ -23,26 +24,54 @@ STYLE = ""
 # CHỈ ĐẠO GIỌNG (01/12/2026, Du chọn mẫu C sau khi nghe A/B): tài liệu Gemini 3.8 TTS — chỉ dẫn phong cách KHÔNG đặt
 # trong text (sẽ bị đọc ra loa, như ghi chú trên) mà trong `speech_metadata.style` của Interactions API. Trước đó giọng
 # chưa từng được chỉ đạo ("giọng máy đều đều không chỉnh" là điều chính sách YouTube nhắc). Model khác (3.1, 2.5) vẫn đi
-# đường generateContent cũ. Đổi chỉ dẫn: TTS_STYLE trong .env.
+# đường generateContent cũ. Đổi chỉ dẫn cố định: TTS_STYLE trong .env; để trống thì tự chỉnh sắc thái theo tâm trạng
+# lời đọc (calm / bright / serious, cùng bộ từ khoá với nhạc nền src/audio/music.py).
 DEFAULT_DIRECTION = ("Clear, curious documentary narrator. Warm and lively, natural conversational pace, "
                      "light emphasis on the key numbers, never monotone.")
+MOOD_DIRECTIONS = {
+    "calm": DEFAULT_DIRECTION,
+    "bright": ("Clear, upbeat documentary narrator. Warm, energetic and engaging conversational pace, "
+               "crisp emphasis on breakthrough numbers and milestones, never monotone."),
+    "serious": ("Clear, measured documentary narrator. Calm, grounded and earnest tone, "
+                "deliberate pacing with thoughtful weight on key statistics, never sensational or monotone."),
+}
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+_forced_mood = None
+
+
+@contextmanager
+def using_mood(mood: str):
+    """Giữ sắc thái của cả kịch bản cho mọi lần gọi synth bên trong (kể cả câu lẻ đọc bù)."""
+    global _forced_mood
+    prev = _forced_mood
+    _forced_mood = mood
+    try:
+        yield
+    finally:
+        _forced_mood = prev
 
 
 def uses_interactions(model: str) -> bool:
     return str(model).startswith("gemini-3.8")
 
 
-def direction() -> str:
-    return os.getenv("TTS_STYLE", "").strip() or DEFAULT_DIRECTION
+def direction(text: str = "", mood: str = None) -> str:
+    custom = os.getenv("TTS_STYLE", "").strip()
+    if custom:
+        return custom
+    picked = mood or _forced_mood
+    if not picked and text:
+        from .music import pick_mood
+        picked = pick_mood(text)
+    return MOOD_DIRECTIONS.get(picked or "calm", DEFAULT_DIRECTION)
 
 
-def _post(model: str, key: str, text: str, voice: str, timeout: int):
+def _post(model: str, key: str, text: str, voice: str, timeout: int, mood: str = None):
     """Một lượt gọi TTS. Model 3.8: Interactions API + chỉ đạo giọng; model cũ: generateContent."""
     if uses_interactions(model):
         body = {"model": model,
                 "input": [{"type": "user_input", "content": [{"type": "text", "text": text, "annotations": [
-                    {"type": "speech_metadata", "style": direction()}]}]}],
+                    {"type": "speech_metadata", "style": direction(text, mood)}]}]}],
                 "response_format": {"type": "audio"},
                 "generation_config": {"speech_config": [{"voice": voice}]}}
         return requests.post(INTERACTIONS_URL, headers={"x-goog-api-key": key}, json=body, timeout=timeout)

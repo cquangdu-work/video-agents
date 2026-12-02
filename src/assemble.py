@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import shutil
 import subprocess
 import sys
@@ -105,9 +106,42 @@ def run_seconds(voice_seconds: float, n_scenes: int, tempo: float = 1.0, tail: f
 # VÒNG LẶP LIỀN (01/12/2026): Shorts / Reels / TikTok tự phát lại khi hết. Đo 15 video thật: sau từ cuối còn 0,43-0,89
 # giây không lời (VOICE_TAIL 0,35 + khoảng lặng sẵn có cuối file giọng) -> lúc phát lại có một quãng hẫng trước câu mở
 # đầu. Câu CUỐI: cắt khoảng lặng cuối file giọng (giữ LOOP_KEEP) và chỉ đệm LOOP_TAIL -> hết câu kết là vào ngay câu
-# mở đầu (story.ending_problem đã buộc câu kết nhắc lại con số của câu mở đầu). Các câu giữa giữ VOICE_TAIL.
+# mở đầu (story.ending_problem đã buộc câu kết nhắc lại con số của câu mở đầu).
+# NHỊP NGHỈ THEO VAI TRÒ CÂU: sau câu mở đầu (HOOK_TAIL) chỉ nghỉ ngắn để lao ngay vào câu chứng minh / đáp án ở giây 3;
+# ngay trước câu đảo chiều ("Nhưng…", "하지만…" — TURN_TAIL) nghỉ dài hơn nhẹ để người nghe kịp thấm vế đầu trước cú lật.
 LOOP_TAIL = 0.12
 LOOP_KEEP = 0.08
+HOOK_TAIL = 0.18
+TURN_TAIL = 0.45
+HOOK_MUSIC_DELAY = 0.85   # giây giữ im nhạc nền đầu video để câu mở đầu vang lên sắc nét trên loa điện thoại
+_TURN_START = re.compile(
+    r"^\W*(?:nhưng|tuy nhiên|ngược lại|trái lại|thế nhưng|dù vậy|하지만|그런데|반면|오히려|그러나)(?:\b|\s|,)",
+    re.I,
+)
+
+
+def is_turn_sentence(text: str) -> bool:
+    """Câu bắt đầu bằng liên từ chuyển hướng / đảo chiều (Việt & Hàn)."""
+    return bool(_TURN_START.search(str(text or "")))
+
+
+def run_tails(spec: list, voiced: list, seamless_loop: bool = True) -> list:
+    """Khoảng nghỉ sau TỪNG run có lời theo vai trò kể chuyện trong bài."""
+    n = len(voiced)
+    if not n:
+        return []
+    last_is_end = seamless_loop and voiced[-1][-1] == len(spec) - 1
+    out = []
+    for i in range(n):
+        if i == n - 1 and last_is_end:
+            out.append(LOOP_TAIL)
+        elif i == 0 and n >= 2:
+            out.append(HOOK_TAIL)
+        elif i + 1 < n and is_turn_sentence(_voice(spec[voiced[i + 1][0]])):
+            out.append(TURN_TAIL)
+        else:
+            out.append(VOICE_TAIL)
+    return out
 
 
 def trim_tail(src: Path, dst: Path, keep: float = LOOP_KEEP) -> Path:
@@ -129,14 +163,16 @@ def trim_tail(src: Path, dst: Path, keep: float = LOOP_KEEP) -> Path:
 
 
 def fit_tempo(voice_seconds: list, scene_counts: list, fixed: float, target: float,
-              max_tempo: float = MAX_TEMPO) -> float:
+              max_tempo: float = MAX_TEMPO, tails: list = None) -> float:
     """Hệ số đọc nhanh NHỎ NHẤT (>= 1) để cả video vừa `target` giây; không cần thì 1.0.
 
     Vì sao (ca thật 18/11/2026): tốc độ giọng TTS mỗi hôm một khác — 3,20 từ/giây ở #37 và #38,
     3,79 ở #45 — nên kịch bản đúng ngân sách từ vẫn ra video 95,3 giây, rớt Kiểm định (trần 95)
     SAU KHI đã tốn quota giọng đọc và 7 phút dựng. `fixed`: các cảnh không lời (intro).
     Cần nhanh hơn max_tempo mới vừa thì dừng ở max_tempo (để Kiểm định quyết)."""
-    total = lambda t: fixed + sum(run_seconds(d, n, t) for d, n in zip(voice_seconds, scene_counts))
+    ts = tails if tails is not None else [VOICE_TAIL] * len(voice_seconds)
+    total = lambda t: fixed + sum(run_seconds(d, n, t, tail=tl)
+                                  for d, n, tl in zip(voice_seconds, scene_counts, ts))
     if total(1.0) <= target:
         return 1.0
     if total(max_tempo) > target:
@@ -250,8 +286,10 @@ def mix_web(raw: Path, full_wav: Path, track, final: Path) -> Path:
     from .audio import music
     cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-i", str(full_wav)]
     if track:
+        dur = ffprobe_duration(raw)
+        delay = float(track.get("delay_in", HOOK_MUSIC_DELAY if dur >= 10.0 else 0.0))
         cmd += ["-stream_loop", "-1", "-i", str(track["path"]), "-filter_complex",
-                music.mix_filter(ffprobe_duration(raw), track["gain_db"], sfx=True)]
+                music.mix_filter(dur, track["gain_db"], sfx=True, delay_in=delay)]
     else:
         # cuối chuỗi phải ép lại định dạng (SAME_FMT): chỉ "aresample=48000" thì ffmpeg 4.4 của VM báo "Cannot
         # select channel layout" — nhánh không nhạc chưa từng chạy cho tới bản Naver Clip (01/12/2026)
@@ -307,8 +345,9 @@ def main():
         st = with_db(lambda c: style.assign(c, args.script_id, cfg, legacy_spec=True))
 
     from . import assets_db
+    from .audio import music
     from .audio.batch import batch_words, synth_batch, tokens
-    from .audio.tts import QuotaExhausted, synth, wav_duration
+    from .audio.tts import QuotaExhausted, synth, using_mood, wav_duration
     from .render.engine import concat, render_scene
 
     # ---- 1. TTS từng câu lời (nhóm cảnh), chỉnh thời lượng cảnh theo giọng
@@ -317,6 +356,8 @@ def main():
     if not todo:
         sys.exit(f"Spec {spec_path.name} không có trường 'voice' ở cảnh nào (spec đời cũ)."
                  f" Sinh lại: python -m src.produce {args.script_id} --spec-only")
+    narration = " ".join(_voice(spec[g[0]]) for g in todo)
+    script_mood = music.pick_mood(narration)
     audio_dir = RENDER / f"audio_{args.script_id}"
     audio_dir.mkdir(parents=True, exist_ok=True)   # cảnh không lời vẫn cần ghi file đệm
     wav_of = lambda g: audio_dir / f"v_{g[0]:02d}.wav"
@@ -339,49 +380,53 @@ def main():
 
     # Đọc CẢ BÀI bằng một lần gọi rồi cắt theo câu (src/audio/batch.py) — tiết kiệm
     # quota gấp ~10 lần. Câu nào cắt không chắc ăn thì vòng lặp bên dưới đọc lẻ.
-    missing = [g for g in todo if not covered(g)]
-    if len(missing) >= 2 and batch_words() > 0:
-        # hai câu chỉ được chung một đoạn giọng nếu cảnh của chúng nằm sát nhau
-        adjacent = [a[-1] + 1 == b[0] for a, b in zip(missing, missing[1:])]
-        try:
-            owner = synth_batch([_voice(spec[g[0]]) for g in missing],
-                                [wav_of(g) for g in missing], audio_dir, adjacent)
-        except QuotaExhausted as exc:
-            pause_for_quota(exc, len(todo) - len(missing))
-        for i, o in enumerate(owner):
-            if o is not None and o != i:
-                joined[missing[i][0]] = missing[o][0]
-        joined_path.write_text(json.dumps(joined), encoding="utf-8")
-        log.info("Đọc gộp: có giọng cho %d/%d câu còn thiếu",
-                 sum(o is not None for o in owner), len(missing))
-
-    runs = audio_runs(groups, joined)              # mỗi run = các cảnh dùng chung MỘT file giọng
-    voiced = [r for r in runs if _voice(spec[r[0]])]
-    wavs = {}                                      # cảnh đầu run -> file giọng của cả run
-    for n, r in enumerate(voiced, 1):
-        voice = _voice(spec[r[0]])
-        wav = wav_of(r)
-        if not wav.exists():                      # chạy lại không tốn TTS lần nữa
-            log.info("TTS câu %d/%d (cảnh %d-%d): %s...", n, len(voiced), r[0] + 1, r[-1] + 1,
-                     voice[:40])
+    with using_mood(script_mood):
+        missing = [g for g in todo if not covered(g)]
+        if len(missing) >= 2 and batch_words() > 0:
+            # hai câu chỉ được chung một đoạn giọng nếu cảnh của chúng nằm sát nhau
+            adjacent = [a[-1] + 1 == b[0] for a, b in zip(missing, missing[1:])]
             try:
-                synth(voice, wav)
+                owner = synth_batch([_voice(spec[g[0]]) for g in missing],
+                                    [wav_of(g) for g in missing], audio_dir, adjacent)
             except QuotaExhausted as exc:
-                pause_for_quota(exc, sum(1 for g in todo if covered(g)))
-            if n < len(voiced):
-                time.sleep(30)                    # free tier TTS giới hạn số lần/phút
-        wavs[r[0]] = wav
+                pause_for_quota(exc, len(todo) - len(missing))
+            for i, o in enumerate(owner):
+                if o is not None and o != i:
+                    joined[missing[i][0]] = missing[o][0]
+            joined_path.write_text(json.dumps(joined), encoding="utf-8")
+            log.info("Đọc gộp: có giọng cho %d/%d câu còn thiếu",
+                     sum(o is not None for o in owner), len(missing))
+
+        runs = audio_runs(groups, joined)              # mỗi run = các cảnh dùng chung MỘT file giọng
+        voiced = [r for r in runs if _voice(spec[r[0]])]
+        wavs = {}                                      # cảnh đầu run -> file giọng của cả run
+        for n, r in enumerate(voiced, 1):
+            voice = _voice(spec[r[0]])
+            wav = wav_of(r)
+            if not wav.exists():                      # chạy lại không tốn TTS lần nữa
+                log.info("TTS câu %d/%d (cảnh %d-%d): %s...", n, len(voiced), r[0] + 1, r[-1] + 1,
+                         voice[:40])
+                try:
+                    synth(voice, wav)
+                except QuotaExhausted as exc:
+                    pause_for_quota(exc, sum(1 for g in todo if covered(g)))
+                if n < len(voiced):
+                    time.sleep(30)                    # free tier TTS giới hạn số lần/phút
+            wavs[r[0]] = wav
 
     # ---- 1b. Vừa khung thời lượng (channel.video_seconds_max): giọng hôm nay chậm thì đọc nhanh
     # lên chút ít (fit_tempo). File giọng gốc giữ nguyên trong cache; bản đọc nhanh là fit_XX.wav
-    fixed =sum(float(spec[i].get("seconds") or 0) for r in runs if not _voice(spec[r[0]]) for i in r)
+    seamless = bool((cfg.get("render") or {}).get("seamless_loop", True))
+    tails = run_tails(spec, voiced, seamless_loop=seamless)
+    fixed = sum(float(spec[i].get("seconds") or 0) for r in runs if not _voice(spec[r[0]]) for i in r)
     raw_secs = [wav_duration(wavs[r[0]]) for r in voiced]
-    total_at = lambda t: fixed + sum(run_seconds(d, len(r), t) for d, r in zip(raw_secs, voiced))
+    total_at = lambda t: fixed + sum(run_seconds(d, len(r), t, tail=tl)
+                                     for d, r, tl in zip(raw_secs, voiced, tails))
     # khung thời lượng: theo mức độ dài đang thử của kịch bản này (src/style.py), không có thì theo config
     lo_secs, hi_secs = (style.length_bounds(st["length"]) if st.get("length") else
                         (float(cfg["channel"].get("video_seconds_min", 0)),
                          float(cfg["channel"].get("video_seconds_max", 90))))
-    fit = fit_tempo(raw_secs, [len(r) for r in voiced], fixed, hi_secs)
+    fit = fit_tempo(raw_secs, [len(r) for r in voiced], fixed, hi_secs, tails=tails)
     tempo = styled_tempo(fit, st.get("tempo"), total_at, lo_secs)
     if tempo > 1.0:
         log.info("Video sẽ dài %.1fs — đọc nhanh lên %.3f lần (%s)", total_at(1.0), tempo,
@@ -390,14 +435,12 @@ def main():
             wavs[r[0]] = speed_up(wavs[r[0]], audio_dir / f"fit_{r[0]:02d}.wav", tempo)
 
     # câu cuối của video: vào vòng lặp liền (LOOP_TAIL); tắt bằng render.seamless_loop: false
-    last = voiced[-1] if voiced and voiced[-1][-1] == len(spec) - 1 else None
-    if last and (cfg.get("render") or {}).get("seamless_loop", True):
+    last = voiced[-1] if voiced and voiced[-1][-1] == len(spec) - 1 and seamless else None
+    if last:
         wavs[last[0]] = trim_tail(wavs[last[0]], audio_dir / f"loop_{last[0]:02d}.wav")
-    else:
-        last = None
-    for n, r in enumerate(voiced, 1):
+    for n, (r, tl) in enumerate(zip(voiced, tails), 1):
         # KHÔNG cắt lời: run dài đúng bằng giọng (trước đây kẹp 9s -> câu dài bị cụt)
-        total = run_seconds(wav_duration(wavs[r[0]]), len(r), tail=LOOP_TAIL if r is last else VOICE_TAIL)
+        total = run_seconds(wav_duration(wavs[r[0]]), len(r), tail=tl)
         for i, secs in zip(r, share_seconds(total, scene_weights(spec, r))):
             spec[i]["seconds"] = round(secs, 3)
         if total / len(r) > LONG_SCENE:
@@ -412,13 +455,11 @@ def main():
                        else spec_path.parent / f"script_{args.script_id}_final.yaml")
     final_spec_path.write_text(yaml.safe_dump(spec, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
-    from .audio import music
     rcfg = cfg.get("render") or {}
     engine = args.engine or rcfg.get("engine", "manim")
     OUTPUT.mkdir(exist_ok=True)
     final = args.out or OUTPUT / f"final_{args.script_id}.mp4"
     con = assets_db.init_assets()
-    narration = " ".join(_voice(spec[g[0]]) for g in todo)
     track = music.select(con, narration, f"script_{args.script_id}", cfg)
     if track and st.get("music") is not None:
         track["gain_db"] = round(float(track["gain_db"]) + float(st["music"]), 1)   # mức nhạc đang thử
@@ -490,9 +531,11 @@ def main():
         cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(full_wav)]
         if track:
             # nhạc lặp lại nếu ngắn hơn video; [0:v] đốt phụ đề, [aout] = giọng + nhạc đã trộn
+            sdur = ffprobe_duration(silent)
+            delay = float(track.get("delay_in", HOOK_MUSIC_DELAY if sdur >= 10.0 else 0.0))
             cmd += ["-stream_loop", "-1", "-i", str(track["path"]),
                     "-filter_complex", f"[0:v]ass={ass.name}[vout];"
-                    + music.mix_filter(ffprobe_duration(silent), track["gain_db"]),
+                    + music.mix_filter(sdur, track["gain_db"], delay_in=delay),
                     "-map", "[vout]", "-map", "[aout]"]
         else:
             cmd += ["-vf", f"ass={ass.name}", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]

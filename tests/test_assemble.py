@@ -95,6 +95,33 @@ class FitTempoTest(unittest.TestCase):
         self.assertAlmostEqual(assemble.run_seconds(8.8, 2, 1.1), 8.0 + assemble.VOICE_TAIL)
         self.assertAlmostEqual(assemble.run_seconds(8.8, 2, 1.1, tail=assemble.LOOP_TAIL), 8.0 + assemble.LOOP_TAIL)
 
+    def test_run_tails_follow_narrative_roles_and_mood_direction(self):
+        spec = [
+            {"voice": "Trong 200 nước, Việt Nam đứng thứ mấy?"},
+            {"voice": "Câu trả lời là hạng 45."},
+            {"voice": "Suốt 20 năm con số này gần như đứng yên."},
+            {"voice": "Nhưng từ năm 2015, Việt Nam tăng vọt."},
+            {"voice": "Quay lại hạng 45 lúc đầu."},
+        ]
+        voiced = [[i] for i in range(len(spec))]
+        self.assertEqual(assemble.run_tails(spec, voiced, seamless_loop=True), [
+            assemble.HOOK_TAIL,       # sau hook: nghỉ ngắn để vào đáp án ngay
+            assemble.VOICE_TAIL,      # câu bình thường
+            assemble.TURN_TAIL,       # ngay trước câu "Nhưng..." -> nghỉ lấy đà
+            assemble.VOICE_TAIL,
+            assemble.LOOP_TAIL,       # câu cuối vòng lặp liền
+        ])
+        self.assertEqual(assemble.run_tails(spec, voiced, seamless_loop=False)[-1], assemble.VOICE_TAIL)
+        self.assertTrue(assemble.is_turn_sentence("하지만 2020년부터 역전됐습니다."))
+        with mock.patch.dict("os.environ", {"TTS_STYLE": ""}):
+            self.assertEqual(tts.direction("Việt Nam đứng thứ 91."), tts.DEFAULT_DIRECTION)
+            self.assertEqual(tts.direction("Việt Nam vượt Thái Lan, lập kỷ lục mới, dẫn đầu khu vực."),
+                             tts.MOOD_DIRECTIONS["bright"])
+            with tts.using_mood("serious"):
+                self.assertEqual(tts.direction("Câu ngắn đọc bù."), tts.MOOD_DIRECTIONS["serious"])
+        with mock.patch.dict("os.environ", {"TTS_STYLE": "Custom narrator"}):
+            self.assertEqual(tts.direction("bất kỳ", mood="serious"), "Custom narrator")
+
     @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "cần ffmpeg")
     def test_mix_without_music_really_runs(self):
         """Bản cho Naver Clip (01/12/2026): nhánh không nhạc của mix_web chưa từng chạy và hỏng trên ffmpeg 4.4."""

@@ -209,14 +209,28 @@ class TestBuildStory(unittest.TestCase):
 
     def test_bar_race_shows_real_values_of_each_year(self):
         from src.render.web_map import race_props
-        r = race_props({"title": "Đua", "years": [2000, 2020], "decimals": 1, "items": [
-            {"label": "Việt Nam", "values": [402.5, 3586.0]}, {"label": "Thái Lan", "values": [2007.0, 7001.3]}]},
+        r = race_props({"title": "Đua", "years": [2000, 2010, 2020], "decimals": 1, "items": [
+            {"label": "Việt Nam", "values": [402.5, 1300.0, 3586.0]},
+            {"label": "Philippines", "values": [1050.0, 2200.0, 3400.0]},
+            {"label": "Thái Lan", "values": [2007.0, 5000.0, 7001.3]}]},
             web.brand()["colors"], web.flag_of)
         vn = r["items"][0]
-        self.assertEqual(vn["shown"], ["402,5", "3.586"])                  # đúng số bảng, kiểu Việt Nam
+        self.assertEqual(vn["shown"], ["402,5", "1.300", "3.586"])          # đúng số bảng, kiểu Việt Nam
         self.assertTrue(vn["strong"])
         self.assertEqual(vn["flag"], "vn")
-        self.assertFalse(r["items"][1]["strong"])
+        self.assertFalse(r["items"][2]["strong"])
+        # Việt Nam vượt Philippines ở chặng 1 (2010->2020) -> chặng 1 dài hơn chặng 0 để mắt kịp nhìn
+        self.assertEqual(len(r["overtakes"]), 1)
+        self.assertEqual(r["overtakes"][0]["leg"], 1)
+        self.assertLess(r["legEnds"][0], 0.5)
+        self.assertEqual(r["legEnds"][-1], 1.0)
+        race_sc = {"template": "bar_race", "seconds": 6.0, "voice": "Việt Nam bứt lên vượt Philippines.",
+                   "params": {"title": "Đua", "years": [2000, 2010, 2020], "items": [
+                       {"label": "Việt Nam", "values": [402.5, 1300.0, 3586.0]},
+                       {"label": "Philippines", "values": [1050.0, 2200.0, 3400.0]},
+                       {"label": "Thái Lan", "values": [2007.0, 5000.0, 7001.3]}]}}
+        props = web.build_story([race_sc], _timed([race_sc]), "t_race")
+        self.assertIn("pop", [x["name"] for x in props["sfx"]])
 
     def test_ranking_scenes_alternate_layouts(self):
         bars = {"template": "bar_chart", "seconds": 3, "voice": "Xếp hạng.",

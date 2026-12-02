@@ -413,6 +413,23 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
 
 
 # ------------------------------------------------------------------------- cuộc đua
+OVERTAKE_WEIGHT = 1.65       # chặng có nước "ta" vượt hạng được cấp thêm 65% thời gian để mắt người xem kịp theo dõi
+
+
+def race_leg_ends(legs: int, ov: list) -> list:
+    """Mốc kết thúc chuẩn hoá [0..1] của từng chặng trong cuộc đua. Chặng có vượt hạng chạy chậm lại (~1,65x),
+    chặng yên ả lướt nhanh hơn, vẫn cán đích đúng 1.0 (khung 85% của Kiểm định giữ nguyên năm cuối)."""
+    n = max(int(legs or 1), 1)
+    hot = {int(e["leg"]) for e in (ov or []) if 0 <= int(e.get("leg", -1)) < n}
+    weights = [OVERTAKE_WEIGHT if k in hot else 1.0 for k in range(n)]
+    total = sum(weights)
+    acc, out = 0.0, []
+    for k, w in enumerate(weights):
+        acc += w
+        out.append(1.0 if k == n - 1 else round(acc / total, 4))
+    return out
+
+
 def race_props(p: dict, colors: dict, flag_of) -> dict:
     """Số trên thanh luôn là số THẬT của năm đang hiện (đổi ngay đầu chặng như bản Manim),
     chỉ độ dài và vị trí thanh là trượt mượt giữa hai mốc."""
@@ -426,8 +443,11 @@ def race_props(p: dict, colors: dict, flag_of) -> dict:
                       "fill": colors.get(key, colors["accent"]) if key else colors["muted"],
                       "ink": colors.get(key, colors["accent"]) if key else colors["text"],
                       "strong": bool(key), "flag": flag_of(it.get("label"))})
-    return {"title": str(p.get("title", "")), "years": [int(y) for y in p.get("years") or []],
-            "items": items, "unit": str(p.get("unit") or ""), "overtakes": overtakes(items)}
+    years = [int(y) for y in p.get("years") or []]
+    ov = overtakes(items)
+    return {"title": str(p.get("title", "")), "years": years,
+            "items": items, "unit": str(p.get("unit") or ""), "overtakes": ov,
+            "legEnds": race_leg_ends(max(len(years) - 1, 1), ov)}
 
 
 def overtakes(items: list) -> list:

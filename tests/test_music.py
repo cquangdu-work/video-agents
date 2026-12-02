@@ -151,6 +151,26 @@ class DuckingTest(unittest.TestCase):
             self.assertLess(music_while_talking, 0.5 * music_in_pauses)          # nhạc tự nhỏ khi có giọng
             self.assertGreater(music_in_pauses, 0)                               # nghỉ thì nhạc lên lại
 
+            # Nhạc nhường câu mở đầu (delay_in=0.85): 0,7 giây đầu không có nhạc, sau đó nhạc vào mượt
+            out_delay = d / "mix_delay.wav"
+            subprocess.run(["ffmpeg", "-y", "-v", "error",
+                            "-f", "lavfi", "-i", "color=c=black:s=64x64:r=10:d=6",
+                            "-i", str(d / "voice.wav"), "-stream_loop", "-1", "-i", str(d / "music.wav"),
+                            "-filter_complex", music.mix_filter(6.0, gain_db=-12, delay_in=0.85),
+                            "-map", "[aout]", str(out_delay)], check=True)
+            with wave.open(str(out_delay), "rb") as w2:
+                sr2, n2 = w2.getframerate(), w2.getnframes()
+                x2 = np.frombuffer(w2.readframes(n2), dtype="<i2").astype(float)
+                if w2.getnchannels() > 1:
+                    x2 = x2.reshape(-1, w2.getnchannels()).mean(axis=1)
+
+            def level2(freq, a, b):
+                seg = x2[int(a * sr2):int(b * sr2)]
+                tt = np.arange(len(seg)) / sr2
+                return abs(np.dot(seg, np.exp(-2j * np.pi * freq * tt))) / len(seg)
+            self.assertLess(level2(220, 0.05, 0.7), 0.02 * level2(220, 3.5, 3.9))
+            self.assertGreater(level2(440, 0.1, 0.7), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

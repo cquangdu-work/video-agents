@@ -191,19 +191,22 @@ SAME_FMT = "aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_
 
 
 def mix_filter(duration: float, gain_db: float = -20.0, fade_in: float = 1.0,
-               fade_out: float = 1.5, sfx: bool = False) -> str:
+               fade_out: float = 1.5, sfx: bool = False, delay_in: float = 0.0) -> str:
     """Đồ thị lọc cho ffmpeg với 3 đầu vào: [0] video câm, [1] giọng đọc, [2] nhạc (-stream_loop -1).
     Kết quả: [aout] = giọng + nhạc đã hạ thấp và tự nhỏ khi có giọng, chuẩn -16 LUFS.
-    sfx=True: [0] là video của engine Remotion, có sẵn track âm thanh hiệu ứng -> trộn thêm vào."""
+    sfx=True: [0] là video của engine Remotion, có sẵn track âm thanh hiệu ứng -> trộn thêm vào.
+    delay_in > 0: nhạc giữ im trong `delay_in` giây đầu để câu Hook vang lên sắc nét, rồi mới mở dần."""
     d = f"{duration:.3f}"
     out_start = max(duration - fade_out, 0.0)
+    st_in = max(0.0, min(float(delay_in or 0.0), max(duration - fade_in - 0.5, 0.0)))
+    hold = f"volume=0:enable='lt(t,{st_in:.3f})'," if st_in > 0 else ""
     # Ép giọng (mono 24 kHz) và nhạc (thường stereo 44,1 kHz) về cùng một định dạng: ffmpeg 4.4
     # trên VM không tự thống nhất được cho sidechaincompress ("could not choose their formats").
     same = SAME_FMT
     if sfx:
         return (
             f"[2:a]atrim=0:{d},asetpts=N/SR/TB,{same},volume={gain_db}dB,"
-            f"afade=t=in:st=0:d={fade_in},afade=t=out:st={out_start:.3f}:d={fade_out}[m];"
+            f"{hold}afade=t=in:st={st_in:.3f}:d={fade_in},afade=t=out:st={out_start:.3f}:d={fade_out}[m];"
             f"[1:a]{same},asplit=2[v][key];[0:a]{same}[fx];"
             f"[m][key]sidechaincompress=threshold=0.05:ratio=3:attack=20:release=250[duck];"
             f"[v][duck][fx]amix=inputs=3:duration=first:dropout_transition=0:normalize=0,"
@@ -211,7 +214,7 @@ def mix_filter(duration: float, gain_db: float = -20.0, fade_in: float = 1.0,
         )
     return (
         f"[2:a]atrim=0:{d},asetpts=N/SR/TB,{same},volume={gain_db}dB,"
-        f"afade=t=in:st=0:d={fade_in},afade=t=out:st={out_start:.3f}:d={fade_out}[m];"
+        f"{hold}afade=t=in:st={st_in:.3f}:d={fade_in},afade=t=out:st={out_start:.3f}:d={fade_out}[m];"
         f"[1:a]{same},asplit=2[v][key];"
         # có giọng -> nhạc tự nhỏ đi ~8 dB; hết giọng -> nhạc lên lại trong 0,25 giây.
         # Đo 12/11 với giọng thật (video #7): bản đầu (ngưỡng 0,02, tỷ lệ 8, nhả 0,4 s) hạ nhạc

@@ -598,6 +598,13 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
                 else:
                     out.update(race_props(p, colors, flag_of))
                     add_sfx("rise", start + 0.5, 0.22)
+                    ends = out.get("legEnds") or []
+                    span = max(0.75 * dur, 1.0) - 0.5
+                    for ev in out.get("overtakes") or []:
+                        k_leg = int(ev["leg"])
+                        a0 = ends[k_leg - 1] if 0 < k_leg < len(ends) else k_leg / max(len(ends), 1)
+                        a1 = ends[k_leg] if k_leg < len(ends) else (k_leg + 1) / max(len(ends), 1)
+                        add_sfx("pop", start + 0.5 + 0.5 * (a0 + a1) * span, 0.26)
             except Exception as exc:          # số liệu lạ: dựng cảnh đó bằng Manim như trước
                 log.warning("Cảnh %d (%s) không dựng được bằng Remotion (%s) — dùng Manim", i + 1, tpl, exc)
                 kind = out["kind"] = "clip"
