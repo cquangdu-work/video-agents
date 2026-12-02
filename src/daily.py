@@ -214,7 +214,7 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
     lựa chọn khác — ca thật 13-18/11: 6/6 video là Việt–Hàn) -> cái đã dựng xong video (khỏi tốn
     công) -> điểm Biên tập + điểm "người xem thích" đã học (src/learning.py) -> mới hơn.
     """
-    from . import growth, learning, surprise
+    from . import growth, learning
     from .sources.datatable import anchored, is_fresh, topic_family
     prefs = learning.preferences()
     fb_prefs = learning.preferences("fb_preferences")
@@ -271,17 +271,14 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
                      r["id"], numbers, min_numbers)
             continue
         try:
-            scores = json.loads(r["scores"] or "{}")
-            score = float(scores.get("total", 0))
-        except (ValueError, TypeError, AttributeError):
-            scores, score = {}, 0.0
-        # thứ hạng ngược cảm nhận người xem (src/surprise.py, Biên tập lưu trong điểm) — như khi chọn ý tưởng
-        score += surprise.points(surprise.of_scores(scores))
+            score = float(json.loads(r["scores"] or "{}").get("total", 0))
+        except (ValueError, TypeError):
+            score = 0.0
         family = topic_family(r["source_name"])
         # TỰ HỌC từ người xem (src/learning.py): kiểu mở đầu / mảng / dạng video nào giữ chân tốt,
         # có thưởng thăm dò cho cái ít được thử. Đơn vị độ lệch chuẩn, nhân PREF_WEIGHT điểm Biên tập.
         feats = learning.features(learning._hook_of(r["body"]), r["title"], r["source_name"],
-                                  ending=learning._ending_of(r["body"]), scores=scores)
+                                  ending=learning._ending_of(r["body"]), summary=r["summary"])
         bonus = learning.preference_bonus(feats, prefs)
         # người xem FACEBOOK (agent Facebook, src/fb_insights.py) — nặng bằng nửa YouTube; chưa có số liệu = 0
         bonus += FB_PREF_SHARE * learning.preference_bonus(feats, fb_prefs)

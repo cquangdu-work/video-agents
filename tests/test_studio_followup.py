@@ -1,5 +1,5 @@
-"""Đề xuất sau bản phân tích YouTube Studio (03/12/2026): độ bất ngờ của thứ hạng (src/surprise.py), câu kết không
-theo khuôn (story.ending_repeat_problem), khuyên trá hình bằng câu hỏi (claims.advice_problems), bình luận đầu tiên có
+"""Đề xuất sau bản phân tích YouTube Studio (03/12/2026): vị trí của nước người xem trên bảng thế giới (đặc điểm tự học
+"vi_tri"), câu kết không theo khuôn (story.ending_repeat_problem), khuyên trá hình bằng câu hỏi (claims.advice_problems), bình luận đầu tiên có
 con số (publish/first_comment), đặc điểm tự học mới (learning.features)."""
 import json
 import logging
@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src import claims, crew, db, lang, learning, story, surprise
+from src import claims, crew, db, lang, learning, story
 from src.analysis import learned
 from src.publish import first_comment
 from src.sources import datatable
@@ -55,61 +55,6 @@ class HomeRankTest(Quiet):
         self.assertEqual(datatable.indicator_name("Chỉ số: Chỉ số phát triển con người (HDI) (điểm). Nguồn: UNDP."),
                          "Chỉ số phát triển con người (HDI)")
         self.assertEqual(datatable.indicator_name("Bài báo không có dòng chỉ số"), "")
-
-
-class EstimateTest(Quiet):
-    IDEAS = [{"id": 1, "summary": KO_MAP}, {"id": 2, "summary": KO_LOW}, {"id": 3, "summary": "bài báo"},
-             {"id": 4, "summary": KO_RACE}]
-
-    def run_with(self, answer):
-        calls = []
-
-        def fake(description, expected):
-            calls.append(description)
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
-        with lang.using("ko"):
-            return surprise.estimate(self.IDEAS, run=fake), calls
-
-    def test_gap_and_levels_are_computed_by_code(self):
-        # người Hàn tưởng rừng của mình ở khoảng hạng 120 (thật 23) -> bất ngờ; sinh suất: đúng như báo chí nói
-        got, calls = self.run_with(json.dumps([{"id": 1, "guess": 120, "quen": False},
-                                               {"id": 2, "guess": 215, "quen": True},
-                                               {"id": 4, "guess": 14, "quen": False}]))
-        self.assertEqual(len(calls), 1)                             # MỘT lượt model cho cả lô
-        self.assertNotIn("[3]", calls[0])                           # bài báo không có hạng: không hỏi
-        self.assertEqual(got[1]["level"], "cao")
-        self.assertAlmostEqual(got[1]["gap"], round(97 / 209, 3))
-        self.assertEqual(got[2]["level"], "thap")
-        self.assertEqual(got[4]["level"], "thap")                   # lệch 3/90 < 10%
-        self.assertNotIn(3, got)
-
-    def test_model_answer_shapes_and_failures(self):
-        wrapped = json.dumps({"items": [{"id": "1", "guess": "300", "quen": False}]})
-        got, _ = self.run_with(wrapped)
-        self.assertEqual(got[1]["guess"], 209)                      # kẹp vào [1, số nước]
-        by_id = json.dumps({"1": {"guess": 60, "quen": False}})
-        self.assertEqual(self.run_with(by_id)[0][1]["level"], "vua")   # |60-23|/209 = 0,18
-        self.assertEqual(self.run_with("không phải JSON")[0], {})
-        self.assertEqual(self.run_with(RuntimeError("503"))[0], {})   # lỗi model: như chưa có tính năng
-        self.assertEqual(surprise.estimate([{"id": 3, "summary": "bài báo"}], run=lambda *a: 1 / 0), {})
-
-    def test_points_hint_and_stored_scores(self):
-        high = {"rank": 23, "total": 209, "guess": 120, "quen": False, "gap": 0.46, "level": "cao"}
-        self.assertGreater(surprise.points(high), 0)
-        self.assertLess(surprise.points({"level": "thap"}), 0)
-        self.assertEqual(surprise.points(None), 0)
-        with lang.using("ko"):
-            h = surprise.hint(high)
-        self.assertIn("CAO hơn", h)
-        self.assertIn("23/209", h)
-        self.assertNotIn("120", h)            # con số đoán không có trong nguồn: đưa cho Biên kịch là mời bịa số
-        self.assertIn("đừng mở bằng kết luận quen", surprise.hint({"level": "thap"}))
-        self.assertEqual(surprise.hint({"level": "vua"}), "")
-        self.assertEqual(surprise.of_scores({"total": 20, "surprise": high}), high)
-        self.assertEqual(surprise.of_scores({"total": 20}), {})
-        self.assertEqual(surprise.of_scores("hỏng"), {})
 
 
 class EndingTest(Quiet):
@@ -187,39 +132,44 @@ class FirstCommentRankTest(Quiet):
 
 
 class FeaturesTest(Quiet):
-    def test_ending_and_surprise_features(self):
-        scores = json.dumps({"total": 20, "surprise": {"level": "cao", "rank": 23, "total": 209, "guess": 120}})
+    def test_ending_and_position_features(self):
         with lang.using("ko"):
+            self.assertEqual(learning.home_position(KO_MAP), "dau")         # 23/209
+            self.assertEqual(learning.home_position(KO_LOW), "cuoi")        # 214/215
             f = learning.features("209개국 중 23위", "세계 지도: 산림", "World Bank Open Data",
-                                  ending="23위, 예상보다 높았나요?", scores=scores)
-        self.assertEqual((f["ket"], f["bat_ngo"]), ("hoi", "cao"))
-        f = learning.features("Mở", "Bài", "ScienceDaily", ending="Kết thúc.", scores=None)
+                                  ending="23위, 예상보다 높았나요?", summary=KO_MAP)
+        self.assertEqual((f["ket"], f["vi_tri"]), ("hoi", "dau"))
+        with lang.using("vi"):
+            self.assertEqual(learning.home_position(VI_MAP), "giua")        # 91/212
+            self.assertEqual(learning.home_position(VI_PAIR), "")           # bảng hai nước: không có hạng
+            f = learning.features("Mở", "Bài", "ScienceDaily", ending="Kết thúc.", summary=VI_MAP)
         self.assertEqual(f["ket"], "khang_dinh")
-        self.assertNotIn("bat_ngo", f)
+        self.assertNotIn("vi_tri", f)                                       # bài báo: không xét hạng
         self.assertNotIn("ket", learning.features("Mở", "Bài", "ScienceDaily"))    # gọi kiểu cũ vẫn chạy
 
     def test_preferences_learn_the_new_features(self):
-        with tempfile.TemporaryDirectory() as tmp, \
+        top = VI_MAP.replace("cao thứ 91 trên 212", "cao thứ 10 trên 212")
+        bottom = VI_MAP.replace("cao thứ 91 trên 212", "cao thứ 200 trên 212")
+        with tempfile.TemporaryDirectory() as tmp, lang.using("vi"), \
                 mock.patch.object(db, "DB_PATH", Path(tmp) / "t.db"), \
                 mock.patch.object(learned, "LEARNED_PATH", Path(tmp) / "learned.yaml"):
             con = db.connect()
             try:
                 rows = []
-                for k, (lvl, end, kept) in enumerate((("cao", "Hạng 23, bạn đoán trúng chưa?", 0.5),
-                                                      ("thap", "Hạng 214 của Việt Nam.", 0.2),
-                                                      ("cao", "Hạng 19, cao hay thấp?", 0.45),
-                                                      ("thap", "Con số 0,75 của Việt Nam.", 0.25)), 1):
-                    con.execute("INSERT INTO ideas (id, title, title_norm, source_url, source_name, scores)"
-                                " VALUES (?,?,?,?,?,?)", (k, f"Bản đồ thế giới: {k}", f"t{k}", f"https://x/{k}",
-                                                          "World Bank Open Data",
-                                                          json.dumps({"total": 20, "surprise": {"level": lvl}})))
+                for k, (summary, end, kept) in enumerate(((top, "Hạng 10, bạn đoán trúng chưa?", 0.5),
+                                                          (bottom, "Hạng 200 của Việt Nam.", 0.2),
+                                                          (top, "Hạng 10, cao hay thấp?", 0.45),
+                                                          (bottom, "Con số 200 của Việt Nam.", 0.25)), 1):
+                    con.execute("INSERT INTO ideas (id, title, title_norm, summary, source_url, source_name)"
+                                " VALUES (?,?,?,?,?,?)", (k, f"Bản đồ thế giới: {k}", f"t{k}", summary,
+                                                          f"https://x/{k}", "World Bank Open Data"))
                     sid = db.save_script(con, k, [], f"- voice: Việt Nam đứng thứ {k}\n- voice: {end}\n")
                     rows.append({"script_id": sid, "engaged_pct": kept})
                 con.commit()
                 prefs = learning.update_preferences(con, rows)
             finally:
                 con.close()
-        self.assertGreater(prefs["bat_ngo"]["cao"]["mean"], prefs["bat_ngo"]["thap"]["mean"])
+        self.assertGreater(prefs["vi_tri"]["dau"]["mean"], prefs["vi_tri"]["cuoi"]["mean"])
         self.assertEqual(prefs["ket"]["hoi"]["n"], 2)
 
 

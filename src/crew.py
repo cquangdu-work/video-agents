@@ -472,8 +472,9 @@ NGÔN NGỮ — KÊNH NÀY DÀNH CHO NGƯỜI HÀN (ưu tiên hơn mọi ví d�
 - Ví dụ hook ĐÚNG KIỂU (không chép nguyên): a) "한국 기대수명 83.6세, 싱가포르를 앞질렀습니다." b) "2024년 한국은 1980년 일본
   수준" — CHỈ khi tóm tắt có dòng "같은 수준" ghi đúng hai năm đó. c) "129개국 중 73위, 한국 근로시간의 의외의 순위". f) đố: "209개국 중 한국 산림 비율은 몇 위일까요?" rồi câu 2
   trả lời ngay "23위입니다."
-- Người Hàn đã nghe mãi về 저출산 / 고령화 / "OECD 꼴찌": video mở bằng đúng kết luận ai cũng biết bị lướt qua nhiều
-  gấp đôi (đo thật). Với chủ đề quen, mở bằng chi tiết ít người biết trong Điểm nhấn.
+- Người Hàn đã nghe mãi về 저출산 / 고령화 / "OECD 꼴찌": video mở bằng đúng kết luận ai cũng biết chỉ giữ chân được
+  khoảng một nửa so với video có thứ hạng ít người ngờ tới (đo thật, 22% so với 47%). Với chủ đề quen, mở bằng chi
+  tiết ít người biết trong Điểm nhấn.
 - Câu kết: câu hỏi ngắn đuôi -요 có con số của hook, vd "214위, 이 순위는 앞으로 바뀔까요?" — KHÔNG kết bằng khuôn
   "<숫자>, <명사>입니다." (đã lặp ở 15/20 video), không "댓글로 알려 주세요" / "구독" trong lời đọc.
 - CẤM: mở bằng "왜…?" với ý tưởng bảng số; "충격", "경악", "소름", "하지 마세요", "알고 계셨나요", "안녕하세요",

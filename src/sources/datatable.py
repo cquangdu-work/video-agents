@@ -55,7 +55,7 @@ def anchored(idea: dict) -> bool:
     return any(name in text for name in ANCHOR_NAMES.get(lang.code(), ()))
 
 
-# THỨ HẠNG THẾ GIỚI của nước người xem trong tóm tắt (03/12/2026) — cho điểm "bất ngờ" (src/surprise.py) và câu hỏi
+# THỨ HẠNG THẾ GIỚI của nước người xem trong tóm tắt (03/12/2026) — cho đặc điểm tự học "vi_tri" (learning) và câu hỏi
 # bình luận đầu tiên có con số (publish/first_comment). Đọc đúng các câu nguồn bảng số tự viết (worldbank.py /
 # owid.py): hạng tính từ CAO xuống thấp, giống tiêu đề "Việt Nam thứ 91/212".
 HOME = {"vi": "Việt Nam", "ko": "한국"}

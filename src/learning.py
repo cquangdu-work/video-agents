@@ -311,29 +311,38 @@ def video_kind(title: str, source_name: str) -> str:
     return "bieu-do"
 
 
-def features(hook: str, title: str, source_name: str, ending: str = None, scores=None) -> dict:
+def home_position(summary) -> str:
+    """Nước người xem nằm ở đâu trên bảng xếp hạng thế giới trong tóm tắt: "dau" (1/3 trên), "giua", "cuoi" (1/3 dưới),
+    hoặc "" nếu tóm tắt không có hạng thế giới (bảng hai nước, bản đồ tỉnh, bài báo)."""
+    from .sources.datatable import home_rank
+    rk = home_rank(summary)
+    if not rk:
+        return ""
+    share = rk[0] / rk[1]
+    return "dau" if share <= 1 / 3 else ("cuoi" if share > 2 / 3 else "giua")
+
+
+def features(hook: str, title: str, source_name: str, ending: str = None, summary: str = None) -> dict:
     """Đặc điểm của một video để học người xem thích gì. "subject" (video bảng số): câu mở đầu có nói rõ
     đang đo cái gì không — giả thuyết từ ca thật 19/11 (video #11), hệ thống tự kiểm chứng dần.
-    Hai giả thuyết 03/12/2026 (sau bản phân tích YouTube Studio): "ket" — câu kết là câu hỏi ("hoi") hay câu khẳng
-    định ("khang_dinh"); "bat_ngo" — thứ hạng của nước người xem có ngược cảm nhận không (src/surprise.py, Biên tập
-    lưu trong ideas.scores)."""
-    from . import story, surprise
+    Hai giả thuyết 03/12/2026 (sau bản phân tích YouTube Studio), code tính, không gọi model:
+      "ket"    — câu kết là câu hỏi ("hoi") hay câu khẳng định ("khang_dinh");
+      "vi_tri" — nước người xem ở nhóm đầu / giữa / cuối bảng thế giới. Kênh Hàn tới 03/12: đội sổ (재생에너지 149/194,
+                 출산율 214/215) giữ ~22% lượt xem qua giây đầu, nhóm đầu (산림 23/209, 중위연령 19/228) ~49%.
+    Thử 03/12 cho model đóng vai người xem đoán thứ hạng để đo "độ bất ngờ": model biết số thật nên đoán sát, gắn
+    "chuyện quen" cho 9/14 ý tưởng, xếp cả video rừng (49%) vào loại "đã biết" -> bỏ, không đưa lại."""
+    from . import story
     from .sources.datatable import is_data_source, topic_family
     out = {"hook": hook_type(hook), "family": topic_family(source_name), "kind": video_kind(title, source_name)}
     if is_data_source(source_name):
         words = story.subject_words(title)
         if words:
             out["subject"] = "co" if story.names_subject(hook, words) else "khong"
+        pos = home_position(summary)
+        if pos:
+            out["vi_tri"] = pos
     if ending and str(ending).strip():
         out["ket"] = "hoi" if str(ending).rstrip(" \"'”)").endswith("?") else "khang_dinh"
-    if isinstance(scores, str):
-        try:
-            scores = json.loads(scores or "{}")
-        except ValueError:
-            scores = {}
-    level = surprise.of_scores(scores).get("level")
-    if level:
-        out["bat_ngo"] = level
     return out
 
 
@@ -353,7 +362,7 @@ def _ending_of(body: str) -> str:
         return ""
 
 
-FEATURE_TYPES = ("hook", "family", "kind", "subject", "ket", "bat_ngo")   # các đặc điểm bộ tự học so với nhau
+FEATURE_TYPES = ("hook", "family", "kind", "subject", "ket", "vi_tri")   # các đặc điểm bộ tự học so với nhau
 SHRINK = 3.0          # mỗi giá trị như thể có thêm 3 video "trung bình": ít video thì không kết luận mạnh
 EXPLORE = 0.5         # thưởng cho cái ít được thử (đơn vị độ lệch chuẩn)
 SUB_WEIGHT = 0.5      # kéo người đăng ký nặng bằng nửa giữ chân trong điểm tổng hợp (khi có số liệu sub)
@@ -373,14 +382,14 @@ def update_preferences(con, rows: list, now: datetime = None, key: str = "prefer
             continue
         if metric == "views":
             v = math.log10(1 + float(v))
-        row = con.execute("SELECT s.body, i.title, i.source_name, i.scores FROM scripts s JOIN ideas i ON i.id = s.idea_id"
+        row = con.execute("SELECT s.body, i.title, i.source_name, i.summary FROM scripts s JOIN ideas i ON i.id = s.idea_id"
                           " WHERE s.id=?", (r.get("script_id"),)).fetchone()
         if row:
             # agent Tăng trưởng (src/growth.py): người đăng ký mới / 1.000 lượt xem — video kéo sub
             sub = (1000 * r["subs_gained"] / r["views"] if r.get("subs_gained") is not None
                    and (r.get("views") or 0) >= 100 else None)
             samples.append((features(_hook_of(row["body"]), row["title"], row["source_name"],
-                                     ending=_ending_of(row["body"]), scores=row["scores"]), float(v), sub))
+                                     ending=_ending_of(row["body"]), summary=row["summary"]), float(v), sub))
     if len(samples) < 3:
         return {}
     subs = [s for _, _, s in samples if s is not None]
@@ -431,7 +440,7 @@ def preference_bonus(feats: dict, prefs: dict = None, cap: float = 3.0) -> float
         bonus = 0.0
         for ftype, value in feats.items():
             if ftype not in prefs:
-                # loại đặc điểm CHƯA được học lần nào (vd "ket"/"bat_ngo" thêm 03/12 tới Chủ nhật đầu tiên): không
+                # loại đặc điểm CHƯA được học lần nào (vd "ket"/"vi_tri" thêm 03/12 tới Chủ nhật đầu tiên): không
                 # thưởng thăm dò — mỗi loại mới cộng ~0,8 cho mọi ứng viên, đẩy điểm lên trần ±cap làm nhạt tín hiệu thật
                 continue
             st = (prefs.get(ftype) or {}).get(value) or {"n": 0, "score": mean}
@@ -552,9 +561,9 @@ def weekly_lines(con, now: datetime = None) -> list:
         if subj:      # giả thuyết 19/11 (video #11): câu mở đầu nói rõ đang đo gì thì giữ chân hơn
             lines.append("  Mở đầu nói rõ đang đo gì: " + " · ".join(
                 f"{'có' if k == 'co' else 'không'} {v['mean']} (n={v['n']})" for k, v in sorted(subj.items())))
-        # giả thuyết 03/12 (bản phân tích YouTube Studio): thứ hạng ngược cảm nhận / câu kết là câu hỏi
-        for ftype, title, names in (("bat_ngo", "Thứ hạng bất ngờ với người xem",
-                                     {"cao": "bất ngờ", "vua": "vừa", "thap": "đã biết"}),
+        # giả thuyết 03/12 (bản phân tích YouTube Studio): vị trí trên bảng thế giới / câu kết là câu hỏi
+        for ftype, title, names in (("vi_tri", "Nước người xem trên bảng thế giới",
+                                     {"dau": "nhóm đầu", "giua": "giữa", "cuoi": "nhóm cuối"}),
                                     ("ket", "Câu kết", {"hoi": "câu hỏi", "khang_dinh": "khẳng định"})):
             got = prefs.get(ftype) or {}
             if got:
