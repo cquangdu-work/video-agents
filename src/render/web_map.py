@@ -40,7 +40,9 @@ def _mix(a: str, b: str, k: float) -> str:
 
 
 def _label_width(text: str, size: float) -> float:
-    return len(text) * size * 0.56              # ước lượng bề ngang chữ đậm (để không tràn mép)
+    """Ước lượng bề ngang chữ đậm (để không tràn mép). Chữ Hàn gần vuông (~0,95em) — tính chung 0,56em như chữ Latin
+    (trước 03/12/2026) làm nhãn tiếng Hàn dài gần gấp đôi ước lượng và tràn mép khung."""
+    return sum(0.95 if "가" <= ch <= "힣" else 0.56 for ch in str(text)) * size
 
 
 SAFE_Y_MIN, SAFE_Y_MAX = 310.0, 1320.0          # vùng an toàn dọc: dưới SceneTitle (196), trên Captions (1395)

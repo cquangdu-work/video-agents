@@ -9,6 +9,9 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 
+_MODELS = {}
+
+
 def transcribe_words(audio_path: Path, model_size: str = "small") -> list:
     """[(từ, giây bắt đầu, giây kết thúc), ...]
 
@@ -24,11 +27,18 @@ def transcribe_words(audio_path: Path, model_size: str = "small") -> list:
     wav16 = audio_path.with_name(audio_path.stem + "_16k.wav")
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(audio_path),
                     "-ar", "16000", "-ac", "1", "-sample_fmt", "s16", str(wav16)], check=True)
-    with wave_mod.open(str(wav16), "rb") as w:
-        audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    try:
+        with wave_mod.open(str(wav16), "rb") as w:
+            audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    finally:
+        wav16.unlink(missing_ok=True)             # file tạm (03/12/2026: trước đây để lại cạnh mọi file giọng)
     audio = audio.astype(np.float32) / 32768.0
 
-    model = WhisperModel(model_size, device="cpu", compute_type="int8")
+    # Model nạp MỘT lần mỗi tiến trình (03/12/2026): một video gọi 2-3 lần (cắt câu đọc gộp + mốc phụ đề), mỗi lần
+    # nạp lại model "small" mất vài giây CPU trên VM ARM
+    model = _MODELS.get(model_size)
+    if model is None:
+        model = _MODELS[model_size] = WhisperModel(model_size, device="cpu", compute_type="int8")
     from .. import lang                           # ngôn ngữ của kênh (vi | ko)
     segments, _ = model.transcribe(audio, language=lang.whisper_code(), word_timestamps=True)
     words = []
@@ -50,14 +60,21 @@ def merge_number_pieces(heard: list) -> list:
     mảnh bắt đầu bằng . , % vào từ trước khi từ trước tận cùng bằng chữ số (lấy mốc đầu của từ trước, mốc cuối của
     mảnh). Ca thật 24/11/2026 (chạy thử bản đồ 시군구): ba con số thập phân làm độ khớp tụt còn 59% < 60% -> phụ đề
     lùi về chữ Whisper và ngắt dòng ngay giữa số (".6 %로 최저입니다")."""
-    out = []
+    out, dangling = [], False
     for w, s, e in heard:
         text = str(w).strip()
         if out and text[:1] in ".,%" and str(out[-1][0]).strip()[-1:].isdigit():
             pw, ps, _ = out[-1]
             out[-1] = (str(pw).strip() + text, ps, e)
+            # dấu thập phân đứng RIÊNG ("11", ".", "6" — 03/12/2026): chữ số kế tiếp là phần lẻ của cùng con số
+            dangling = text in (".", ",")
+        elif out and dangling and text[:1].isdigit():
+            pw, ps, _ = out[-1]
+            out[-1] = (str(pw).strip() + text, ps, e)
+            dangling = False
         else:
             out.append((w, s, e))
+            dangling = False
     return out
 
 
@@ -125,6 +142,7 @@ SENTENCE_END = (".", "!", "?", "…", ":", ";")
 ROOT = Path(__file__).resolve().parents[2]
 VI_WORDS = ROOT / "assets" / "lang" / "vi_words.txt"
 VI_GEO = ROOT / "assets" / "geo" / "world.json"
+VI_PROVINCES = ROOT / "assets" / "geo" / "vn_provinces.json"     # 34 tỉnh, thành phố (03/12/2026: "Lào | Cai")
 MAX_UNIT = 4                     # từ dài nhất (âm tiết) được giữ nguyên một khối
 CHUNK_MAX = 4                    # cụm ghép từ nhiều từ: tối đa 4 âm tiết
 SIZE_COST = {1: 3.0, 2: 0.3, 3: 0.0, 4: 0.6}     # 2 âm tiết thường là MỘT từ — vẫn dễ đọc
@@ -160,6 +178,16 @@ def _vi_lexicon() -> frozenset:
                     # "người Việt Nam": không có mục này thì "người việt" (danh sách từ) giành mất chữ "Việt" ->
                     # "mỗi người Việt | Nam phát thải" (chạy thử 26/11/2026 trên video CO2)
                     words.add("người " + name)
+        except (OSError, ValueError, KeyError, AttributeError):
+            pass
+        try:          # tên tỉnh, thành phố (bản đồ 34 tỉnh, video kênh Việt từ 01/12/2026)
+            for c in json.loads(VI_PROVINCES.read_text(encoding="utf-8"))["countries"].values():
+                for name in [c.get("name", ""), c.get("full", "")] + list(c.get("aliases") or []):
+                    name = " ".join(_key(x) for x in str(name).replace("-", " ").split())
+                    for prefix in ("thành phố ", "tỉnh "):
+                        if name.startswith(prefix):
+                            words.add(name[len(prefix):])
+                    words.add(name)
         except (OSError, ValueError, KeyError, AttributeError):
             pass
         _LEXICON = frozenset(w for w in words if 2 <= len(w.split()) <= MAX_UNIT)

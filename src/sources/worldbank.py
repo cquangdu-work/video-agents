@@ -426,10 +426,18 @@ def todays_indicators(indicators: list, per_day: int, today: date = None, priori
     used = used or {}
     wanted = set(priority or ())
     first = [i for i in indicators if key(i) in wanted and key(i) not in used][:n]
-    start = ((today or date.today()).toordinal() * per_day) % len(indicators)
+    today = today or date.today()
+    start = (today.toordinal() * per_day) % len(indicators)
     rotation = [indicators[(start + k) % len(indicators)] for k in range(len(indicators))]
     fresh = [i for i in rotation if key(i) not in used]
-    stale = sorted((i for i in rotation if key(i) in used), key=lambda i: str(used[key(i)]))
+    # Chỉ số đã dùng chỉ được gọi lại khi lần dùng gần nhất đã quá REVIVE_DAYS ngày (03/12/2026): trong khoảng đó nó ra
+    # đúng địa chỉ nguồn cũ (cùng năm số liệu) -> bị loại vì trùng, chỉ tốn thời gian (World Bank "mọi nước" có lúc treo
+    # tới ~9 phút). Quá hạn thì vẫn gọi lại để bắt năm số liệu MỚI công bố.
+    from datetime import timedelta
+    from .datatable import REVIVE_DAYS
+    cutoff = (today - timedelta(days=REVIVE_DAYS)).isoformat()
+    stale = sorted((i for i in rotation if key(i) in used and str(used[key(i)])[:10] < cutoff),
+                   key=lambda i: str(used[key(i)]))
     return (first + [i for i in fresh + stale if i not in first])[:n]
 
 

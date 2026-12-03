@@ -33,6 +33,16 @@ def _truncate_words(text: str, limit: int) -> str:
     return cut + "…"
 
 
+def map_credit(idea: dict) -> str:
+    """Dòng ghi công BẮT BUỘC của dữ liệu ranh giới có giấy phép CC BY (03/12/2026): bản đồ ~229 시군구 dựng từ
+    geoBoundaries gbOpen KOR ADM2 (CC BY 3.0 — tools/build_kr_sgg.py). Natural Earth (bản đồ thế giới / 시도 / 34 tỉnh)
+    là public domain, không bắt buộc. Ý tưởng bản đồ 시군구 nhận ra qua bảng "시군구별 수치" trong tóm tắt."""
+    from ..sources.datatable import SGG_TABLE_KO
+    if SGG_TABLE_KO in str(idea.get("summary") or ""):
+        return "지도 경계: geoBoundaries (www.geoboundaries.org), CC BY 3.0"
+    return ""
+
+
 def prepend_line(meta: dict, line: str) -> dict:
     """Thêm một dòng vào ĐẦU mô tả mà vẫn giữ giới hạn 5.000 ký tự của YouTube (03/12/2026: dòng series / link đăng ký
     được chèn SAU finalize nên có thể vượt). Thiếu chỗ thì cắt đoạn tóm tắt đầu tiên — không cắt nguồn / khai báo AI /
@@ -137,6 +147,9 @@ def finalize(raw: dict, idea: dict, scenes: list, cfg: dict, music_credit: str =
     source_bits = [b for b in (idea.get("source_name"), idea.get("source_url")) if b]
     if source_bits:
         extras.append(lang.pick(vi="Nguồn: ", ko="출처: ") + " — ".join(source_bits))
+        credit = map_credit(idea)
+        if credit:
+            extras.append(credit)
     else:
         warnings.append("Thiếu nguồn để ghi vào mô tả")
     if music_credit:

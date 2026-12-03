@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RENDER = ROOT / "data" / "render"
 MIN_CHARS, MAX_CHARS = 250, 1300
 # cảnh đẹp nhất để làm ảnh: hình giàu thông tin trước (kind trong props của Remotion, src/render/web.py)
-IMAGE_KINDS = ("map", "bar_race", "line_solo", "bar_chart", "versus", "percent", "orbit", "big_number")
+IMAGE_KINDS = ("map", "scatter", "bar_race", "line_solo", "bar_chart", "versus", "percent", "orbit", "big_number")   # scatter: 03/12/2026
 # Instagram nhận ảnh từ 4:5 tới 1,91:1 — khung 9:16 của video bị từ chối -> cắt khung 1080x1350 từ y=60 (đo 21/11 trên
 # bản đồ thế giới kênh Hàn, cuộc đua, biểu đồ đường: giữ logo, tiêu đề, hình, bảng số và ô phóng to 독도/동해; chỉ mất
 # dòng "출처" ở đáy -> chữ bài viết bắt buộc có dòng nguồn)
@@ -193,5 +193,7 @@ def image(script_id: int, out: Path = None) -> Path:
     except Exception as exc:
         log.warning("Không vẽ được ảnh bài viết: %s", exc)
         return None
+    finally:
+        pf.unlink(missing_ok=True)        # file props tạm (03/12/2026: trước đây để lại mỗi bài một file)
     log.info("Ảnh bài viết Facebook: khung %d (cảnh %s) -> %s", frame, kind, out.name)
     return out

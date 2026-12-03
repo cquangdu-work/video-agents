@@ -13,6 +13,7 @@ Ngôn ngữ của kênh (`channel.language`: vi | ko) quyết định:
   cả các bội đó ("5,170만 명" = 51.700.000).
 - Nhận dạng giọng (Whisper), chữ trong bảng số / lời nhắc model (giai đoạn sau).
 """
+import contextvars
 import functools
 import os
 import re
@@ -34,21 +35,40 @@ LOCALES = {
 # bội số khi đối chiếu "số viết gọn" với số trong bảng: 5 triệu = 5000000; 5,170만 = 51700000
 SCALE_DIVISORS = {"vi": (1e3, 1e6, 1e9), "ko": (1e3, 1e4, 1e6, 1e8, 1e9, 1e12)}
 
-_override = None
+# Ngôn ngữ tạm (lang.using) theo NGỮ CẢNH thực thi, không phải biến toàn cục (03/12/2026): bot duyệt chạy việc nền
+# trong thread — biến toàn cục đổi tạm ở luồng chính (vd /chude so tên Việt) thì thread kia đọc nhầm ngôn ngữ.
+_OVERRIDE = contextvars.ContextVar("lang_override", default=None)
 
 
 def config_path() -> Path:
     """File cấu hình của kênh đang chạy: CHANNEL_CONFIG (biến môi trường, hoặc trong .env), mặc định kênh Việt.
     Đọc .env trực tiếp vì nhiều module tính đường dẫn lúc import, trước khi main() gọi load_dotenv."""
-    name = os.getenv("CHANNEL_CONFIG")
-    if not name:
-        try:
-            from dotenv import dotenv_values
-            name = dotenv_values(ROOT / ".env").get("CHANNEL_CONFIG")
-        except Exception:
-            name = None
+    name = os.getenv("CHANNEL_CONFIG") or _env_channel()
     p = Path(name or DEFAULT_CONFIG)
     return p if p.is_absolute() else ROOT / p
+
+
+_ENV_SEEN = {}
+
+
+def _env_channel():
+    """CHANNEL_CONFIG trong .env, nhớ theo giờ sửa file (03/12/2026): kênh Việt không đặt biến này nên trước đây MỖI lần
+    gọi lang.code() (định dạng số, chọn câu...) là một lần đọc + phân tích .env từ đĩa."""
+    env = ROOT / ".env"
+    try:
+        mtime = env.stat().st_mtime
+    except OSError:
+        return None
+    hit = _ENV_SEEN.get(str(env))
+    if hit and hit[0] == mtime:
+        return hit[1]
+    try:
+        from dotenv import dotenv_values
+        name = dotenv_values(env).get("CHANNEL_CONFIG")
+    except Exception:
+        name = None
+    _ENV_SEEN[str(env)] = (mtime, name)
+    return name
 
 
 @functools.lru_cache(maxsize=8)
@@ -65,20 +85,19 @@ def _language_of(path: str) -> str:
 
 def code() -> str:
     """Mã ngôn ngữ của kênh đang chạy ("vi" | "ko")."""
-    return _override or _language_of(str(config_path()))
+    return _OVERRIDE.get() or _language_of(str(config_path()))
 
 
 @contextmanager
 def using(language: str):
     """Tạm chạy như kênh ngôn ngữ khác (test, công cụ)."""
-    global _override
     if language not in SUPPORTED:
         raise ValueError(language)
-    old, _override = _override, language
+    token = _OVERRIDE.set(language)
     try:
         yield
     finally:
-        _override = old
+        _OVERRIDE.reset(token)
 
 
 def locale() -> dict:

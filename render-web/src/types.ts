@@ -32,6 +32,7 @@ export type ChartState = {
 
 export type World = {
   series: Series[]; minX: number; maxX: number; yMax: number; unit: string;
+  yMin?: number;      // < 0 khi có giá trị âm (tăng trưởng GDP, lạm phát); không có = trục bắt đầu từ 0
   reference?: { y: number; label: string };
   // khoảng cách năm cuối giữa đường được nhấn (a) và đường kia (b) — ngoặc đo khi vẽ xong (src/render/web.gap_of)
   gap?: { a: number; b: number; x: number; value: string; label: string };

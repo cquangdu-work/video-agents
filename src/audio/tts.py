@@ -14,6 +14,8 @@ from pathlib import Path
 
 import requests
 
+from ..filelock import atomic_write_bytes
+
 log = logging.getLogger(__name__)
 
 # QUAN TRỌNG: gemini-3.8-flash-tts đọc NGUYÊN VĂN mọi chữ trong text — đã thử
@@ -176,8 +178,8 @@ def synth(text: str, out_path: Path, timeout: int = 120) -> Path:
                     log.warning("TTS %s không trả âm thanh — chờ %ds thử lại", model, wait)
                     time.sleep(wait)
                     continue
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_bytes(audio)
+                # ghi nguyên tử (03/12/2026): file giọng cụt vì sập giữa lúc ghi sẽ bị lượt sau coi là "đã có giọng"
+                atomic_write_bytes(out_path, audio)
                 return out_path
             if r.status_code == 429:
                 daily, delay, note = _quota_info(r)
@@ -218,8 +220,7 @@ def synth(text: str, out_path: Path, timeout: int = 120) -> Path:
             if r is not None and r.status_code == 200:
                 try:
                     audio = _audio(chain[0], r.json())
-                    out_path.parent.mkdir(parents=True, exist_ok=True)
-                    out_path.write_bytes(audio)
+                    atomic_write_bytes(out_path, audio)
                     gemini_paid.record("tts")
                     log.warning("TTS: hết hạn mức miễn phí — đã đọc bằng key trả phí (%s)", chain[0])
                     return out_path

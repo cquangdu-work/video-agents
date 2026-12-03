@@ -138,21 +138,17 @@ def spec_values(params: dict) -> list:
 
 
 def extract_json(text: str):
-    """LLM hay trả JSON kèm chữ thừa/markdown — hàm này móc khối JSON đầu tiên ra."""
-    text = re.sub(r"```(?:json)?", "", text).strip("` \n")
-    # Lấy khối JSON xuất hiện TRƯỚC trong văn bản (không ưu tiên [ hơn {,
-    # kẻo object chứa mảng con sẽ bị móc nhầm mảng con ra)
-    starts = [(text.find(o), o, c) for o, c in [("[", "]"), ("{", "}")] if text.find(o) != -1]
-    for start, opener, closer in sorted(starts):
-        depth = 0
-        for i in range(start, len(text)):
-            if text[i] == opener:
-                depth += 1
-            elif text[i] == closer:
-                depth -= 1
-                if depth == 0:
-                    try:
-                        return json.loads(text[start : i + 1])
-                    except json.JSONDecodeError:
-                        break
+    """LLM hay trả JSON kèm chữ thừa/markdown — hàm này móc khối JSON đầu tiên ra.
+
+    Lấy khối JSON xuất hiện TRƯỚC trong văn bản (không ưu tiên [ hơn {, kẻo object chứa mảng con bị móc nhầm mảng con).
+    Đọc bằng bộ giải mã JSON chuẩn từ từng vị trí "{" / "[" (03/12/2026): bản đếm ngoặc cũ không biết ngoặc nằm TRONG
+    chuỗi ("nguồn [1]", "{tên}") nên đếm lệch và bỏ cả khối hợp lệ."""
+    text = re.sub(r"```(?:json)?", "", str(text or "")).strip("` \n")
+    decoder = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch in "[{":
+            try:
+                return decoder.raw_decode(text, i)[0]
+            except json.JSONDecodeError:
+                continue
     raise ValueError(f"Không tìm thấy JSON hợp lệ trong: {text[:200]}...")

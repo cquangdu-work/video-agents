@@ -20,12 +20,13 @@ IND = [{"code": c} for c in ("A", "B", "C", "D")]
 
 class RotationTest(unittest.TestCase):
     def test_unused_first_then_oldest_used(self):
-        used = {"A": "2026-11-20", "B": "2026-11-29", "C": "2026-11-25"}
+        used = {"A": "2026-10-20", "B": "2026-09-29", "C": "2026-11-25"}
         got = worldbank.todays_indicators(IND, 2, date(2026, 12, 1), used=used)
         self.assertEqual(got[0]["code"], "D")                   # chưa dùng
-        self.assertEqual(got[1]["code"], "A")                   # dùng lâu nhất
+        self.assertEqual(got[1]["code"], "B")                   # dùng lâu nhất
+        # C dùng 6 ngày trước: gọi lại chỉ ra đúng địa chỉ cũ (trùng) -> không gọi (03/12/2026)
         self.assertEqual([i["code"] for i in worldbank.todays_indicators(IND, 4, date(2026, 12, 1), used=used)],
-                         ["D", "A", "C", "B"])
+                         ["D", "B", "A"])
 
     def test_used_priority_does_not_take_the_slot(self):
         # ca thật 29-30/11: chủ đề tuần ghim cùng chỉ số đã có trong kho mỗi ngày -> 0 ý tưởng mới

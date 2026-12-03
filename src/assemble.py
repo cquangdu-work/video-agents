@@ -491,6 +491,11 @@ def main():
                 web_mp4.unlink(missing_ok=True)
             shutil.rmtree(web.CLIPS / str(args.script_id), ignore_errors=True)
             used = ["remotion_engine", "be_vietnam_pro", "lucide_icons", "flag_icons", "sfx_synth"]
+            from . import lang
+            if lang.code() == "ko":
+                used.append("noto_sans_kr")          # chữ Hàn (render-web Story.tsx)
+            if any(s.get("kind") == "orbit" for s in props.get("scenes") or []):
+                used.append("orbit")
             if props.get("world"):
                 used.append("chart_world")
         except Exception as exc:
@@ -539,9 +544,21 @@ def main():
                     "-map", "[vout]", "-map", "[aout]"]
         else:
             cmd += ["-vf", f"ass={ass.name}", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
-        cmd += ["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "192k", "-shortest", str(final)]
+        enc = ["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p",
+               "-c:a", "aac", "-b:a", "192k", "-shortest"]
+        cmd += enc + [str(final)]
         subprocess.run(cmd, check=True, cwd=RENDER)   # cwd=RENDER: né lỗi escape đường dẫn Windows trong filter ass=
+        if track and not args.out:
+            # Bản KHÔNG nhạc nền cho nền tảng ngoài YouTube (src/publish/music_rights.py) cả ở engine dự phòng Manim
+            # (03/12/2026: trước đây chỉ engine Remotion dựng -> Reel Facebook / Instagram của video Manim mang nhạc
+            # YouTube Audio Library, vốn chỉ chắc chắn được phép trên YouTube)
+            from .publish import music_rights
+            try:
+                subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(full_wav),
+                                "-vf", f"ass={ass.name}", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", *enc,
+                                str(music_rights.no_music_path(args.script_id))], check=True, cwd=RENDER)
+            except Exception as exc:
+                log.warning("Không dựng được bản không nhạc nền (Manim): %s", exc)
 
     if args.out:
         # chạy thử: không tính là đã dùng chất liệu, KHÔNG ghi bài nhạc vào meta.json (mô tả video

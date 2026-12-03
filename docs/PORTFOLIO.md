@@ -7,7 +7,7 @@ A human approves every video from Telegram (~5 min/day, with optional 1-tap voic
 everything else is automated on an Oracle Cloud free-tier ARM64 VM within free-tier quotas plus a
 hard-capped prepaid Google AI Pro credit pool (< \$10/month, zero auto-charge).
 
-**Numbers:** ~17k lines of Python/TypeScript (+9k lines of tests) · 750+ offline unit tests ·
+**Numbers:** ~29.5k lines of Python/TypeScript (+13k lines of tests) · 860+ offline unit tests ·
 two production channels · one 45–60 s video in ~14 min end-to-end on a 4-core ARM VM.
 
 ## Pipeline
@@ -15,7 +15,8 @@ two production channels · one 45–60 s video in ~14 min end-to-end on a 4-core
 ```mermaid
 flowchart LR
   subgraph Sources
-    WB[World Bank API] --- KOSIS[KOSIS<br/>Korean statistics] --- RSS[Science RSS<br/>OWID, arXiv]
+    WB[World Bank API] --- KOSIS[KOSIS<br/>Korean statistics] --- GSO[GSO<br/>Vietnam statistics]
+    OWID[Our World in Data<br/>+ paired indicators] --- RSS[Science RSS<br/>arXiv]
   end
   Sources --> Scout[Idea scout<br/>must have an angle] --> Editor[Editor<br/>5-criteria scoring]
   Editor --> Writer[Script writer<br/>3 hooks, story rules] --> Check[Fact check<br/>+ number gate in code]

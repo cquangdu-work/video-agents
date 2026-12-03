@@ -57,9 +57,26 @@ def find_word(words: list, pattern: str, after: float = 0.0, before: float = 1e9
     [after, before). Dùng để cho hình xuất hiện ĐÚNG lúc lời đọc nói tới."""
     rx = re.compile(pattern, re.I)
     for w in words:
-        if after <= w["s"] < before and rx.fullmatch(w["w"].strip(".,?!:;")):
+        if after <= w["s"] < before and _word_hits(rx, w["w"]):
             return w["s"]
     return None
+
+
+_WORD_TAIL = re.compile(r"[%‰]?[가-힣]{0,4}")
+
+
+def _word_hits(rx, word: str) -> bool:
+    """Từ của lời đọc khớp mẫu: cả từ, hoặc mẫu + đuôi % / chữ Hàn (đơn vị, trợ từ). 03/12/2026: so khớp NGUYÊN từ
+    trượt với "68,6%", "83.7세입니다.", "인공지능이" -> chú thích số + tiếng thụp và mục Orbit không bao giờ bám đúng lời
+    đọc ở kênh Hàn và với số %. Số không được khớp phần đầu của số dài hơn ("68" không khớp "68,6")."""
+    w = word.strip(".,?!:;\"'“”()")
+    m = rx.match(w)
+    if not m:
+        return False
+    rest = w[m.end():]
+    if rest[:1].isdigit() or (rest[:1] in (".", ",") and rest[1:2].isdigit()):
+        return False
+    return bool(_WORD_TAIL.fullmatch(rest))
 
 
 def scene_spans(spec: list) -> list:
@@ -245,6 +262,8 @@ ICON_KEYWORDS_KO = [
     (r"년간|기간|세월", "hourglass"), (r"목표", "target"),
 ]
 # không dùng \b phía sau: "2024년" (chữ Hàn là ký tự \w) không có ranh giới từ -> kênh Hàn không bao giờ bắt được năm
+# Cảnh mở đầu chạy hình trước chừng này giây (render-web/src/Story.tsx HOOK_HEAD — đổi thì đổi cả hai)
+HOOK_HEAD = 0.6
 _YEAR = re.compile(r"(?<![\w.,])(1[89]\d\d|20\d\d)(?=년|[^\w.,]|[.,](?!\d)|$)")
 
 
@@ -392,6 +411,10 @@ def build_world(spec: list, colors: dict):
     unit = str(p.get("unit") or "")
     world = {"series": series, "title": str(p.get("title", "")), "minX": min(s["xs"][0] for s in series),
              "maxX": max(s["xs"][-1] for s in series), "yMax": y_max, "unit": unit}
+    y_min = min(min(s["ys"]) for s in series)
+    if y_min < 0:
+        # tăng trưởng GDP / lạm phát có năm ÂM (03/12/2026: khung nhìn cũ bắt đầu ở -7% yMax -> đường bị cắt mất phần dưới 0)
+        world["yMin"] = y_min
     per = re.search(r"(?:/|trên)\s*100\s*(?:dân|người)", unit + " " + str(p.get("title", "")))
     noun = re.split(r"\s*(?:/|trên)\s*100", unit)[0].strip() if per else ""
     if per and noun and y_max > 105:
@@ -496,13 +519,19 @@ def _match_points(world: dict, label, value: float, decimals: int, hints: set) -
     return pts if len(pts) == 1 else []
 
 
-def _nice_ticks(y_max: float) -> list:
-    """Mọi vạch chia trục y mà ChartWorld có thể vẽ (để Kiểm định không coi là số lạ)."""
+def _nice_ticks(y_max: float, y_min: float = 0.0) -> list:
+    """Mọi vạch chia trục y mà ChartWorld có thể vẽ (để Kiểm định không coi là số lạ); y_min < 0: cả vạch âm."""
     out = set()
-    for step in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000):
-        n = int(y_max * 1.25 / step)
+    span = y_max - min(y_min, 0.0)
+    # CÙNG dãy bước với niceStep (render-web/src/lib/series.ts) — 03/12/2026: dãy cũ dừng ở 10.000 nên trục của số
+    # > 480.000 (dân số, GDP) không có vạch nào được tính, Kiểm định coi số trên trục là "số lạ"
+    for step in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000,
+                 20000, 50000, 100000, 200000, 500000, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 1e9, 1e10, 1e11, 1e12):
+        n = int(span * 1.25 / step)
         if 1 <= n <= 60:
             out |= {round(k * step, 6) for k in range(n + 1)}
+            if y_min < 0:
+                out |= {round(-k * step, 6) for k in range(1, int(-y_min * 1.25 / step) + 2)}
     return sorted(out)
 
 
@@ -640,7 +669,7 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
         for s in w["series"]:
             out += s["xs"] + [round(y, s["dec"]) for y in s["ys"]]
         gap = [round(w["gap"]["number"], 2)] if w.get("gap") else []
-        return out + _nice_ticks(w["yMax"]) + ([100] if w.get("reference") else []) + gap
+        return out + _nice_ticks(w["yMax"], w.get("yMin", 0.0)) + ([100] if w.get("reference") else []) + gap
 
     def callout_for(w, start, end):
         """Con số chốt: giá trị cuối của một đường mà lời đọc cảnh này nói ra -> chú thích lớn
@@ -666,6 +695,7 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
             sfx.append({"name": name, "at": round(max(at, 0), 3), "volume": vol})
 
     prev_family, bar_charts, orbits = None, 0, 0
+    race_pops = []          # chỉ số trong sfx của tiếng vượt hạng thuộc cảnh đang xét
     # video BÀI BÁO (không biểu đồ / bản đồ / cuộc đua nào): câu nhắc tên nước -> cảnh định vị (web_map.locator_props)
     article = not world and not any(sc.get("template") in ("map", "bar_race", "line_chart", "scatter") for sc in spec)
     # video BẢN ĐỒ TỈNH (kênh Việt, 01/12/2026): câu nhắc tên 1-2 tỉnh, thành phố -> cảnh định vị tỉnh (cả video bài báo)
@@ -718,7 +748,10 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
                         k_leg = int(ev["leg"])
                         a0 = ends[k_leg - 1] if 0 < k_leg < len(ends) else k_leg / max(len(ends), 1)
                         a1 = ends[k_leg] if k_leg < len(ends) else (k_leg + 1) / max(len(ends), 1)
+                        n_before = len(sfx)
                         add_sfx("pop", start + 0.5 + 0.5 * (a0 + a1) * span, 0.26)
+                        if len(sfx) > n_before:
+                            race_pops.append(n_before)
             except Exception as exc:          # số liệu lạ: dựng cảnh đó bằng Manim như trước
                 log.warning("Cảnh %d (%s) không dựng được bằng Remotion (%s) — dùng Manim", i + 1, tpl, exc)
                 kind = out["kind"] = "clip"
@@ -853,6 +886,10 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
         prev_family = family
         if voice.strip() and not any(s.get("hook") for s in scenes):
             out["hook"] = True          # cảnh mở đầu: chữ hiện đủ ngay khung đầu (render-web HookContext)
+            # hình cảnh mở đầu chạy trước HOOK_HEAD giây (Story.tsx) -> tiếng vượt hạng của cuộc đua cũng sớm theo
+            for k in race_pops:
+                sfx[k]["at"] = round(max(start, sfx[k]["at"] - HOOK_HEAD), 3)
+        race_pops = []
         scenes.append(out)
         sc["shown"] = world_numbers + extra_shown
 

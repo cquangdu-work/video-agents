@@ -909,3 +909,35 @@ năng lượng tái tạo
 đi tiếp
 phân nửa
 quá nửa
+
+# tên 63 tỉnh, thành phố CŨ (trước sáp nhập 2025) — video vẫn có thể nhắc; tên 34 tỉnh mới đọc từ
+# assets/geo/vn_provinces.json (src/audio/subtitles.py, 03/12/2026)
+Bà Rịa Vũng Tàu
+Bình Dương
+Bình Phước
+Bình Thuận
+Bình Định
+Bạc Liêu
+Bắc Giang
+Bắc Kạn
+Bến Tre
+Hà Giang
+Hà Nam
+Hải Dương
+Hậu Giang
+Kiên Giang
+Kon Tum
+Long An
+Nam Định
+Ninh Thuận
+Phú Yên
+Quảng Bình
+Quảng Nam
+Sóc Trăng
+Thái Bình
+Thừa Thiên Huế
+Tiền Giang
+Trà Vinh
+Vĩnh Phúc
+Yên Bái
+Đắk Nông

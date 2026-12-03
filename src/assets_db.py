@@ -56,6 +56,16 @@ BUILTIN_TEMPLATES = [
     ("illustration", "flag_icons", "cờ,quốc gia",            "MIT (github.com/lipis/flag-icons)", "Cờ các nước trên biểu đồ, so găng"),
     ("sfx",      "sfx_synth",  "âm thanh hiệu ứng",          "own-code (tổng hợp bằng ffmpeg, tools/make_web_assets.py)",
      "render-web/public/sfx: vút, bụp, tích, thụp, vọt"),
+    # 03/12/2026: chất liệu thêm từ 20/11 mà chưa đăng ký (kr_map đã dùng ở kênh Hàn)
+    ("map",      "kr_map",     "bản đồ,Hàn Quốc,17 시도",     "public-domain (Natural Earth 1:10m admin 1, naturalearthdata.com)",
+     "assets/geo/kr_provinces.json — tools/build_kr_provinces.py"),
+    ("map",      "kr_sgg_map", "bản đồ,Hàn Quốc,시군구",       "CC BY 3.0 (geoBoundaries gbOpen KOR ADM2 2020, www.geoboundaries.org)"
+     " — BẮT BUỘC ghi công: mô tả video có dòng 지도 경계 (src/publish/metadata.map_credit)",
+     "assets/geo/kr_sgg.json — tools/build_kr_sgg.py"),
+    ("map",      "vn_map",     "bản đồ,Việt Nam,34 tỉnh",     "public-domain (Natural Earth 1:10m admin 1, naturalearthdata.com)",
+     "assets/geo/vn_provinces.json — 63 tỉnh cũ gộp thành 34 (tools/build_vn_provinces.py)"),
+    ("template", "orbit",      "khái niệm,sơ đồ,bài báo",    "own-code", "Sơ đồ động ≥ 3 khái niệm quanh một tâm (render-web Orbit)"),
+    ("font",     "noto_sans_kr", "font,chữ Hàn",             "SIL OFL 1.1 (Google Fonts)", "Noto Sans KR qua @remotion/google-fonts (kênh Hàn)"),
 ]
 
 

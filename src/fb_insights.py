@@ -37,6 +37,13 @@ CM_REELS, CM_DAYS = 15, 10
 VN = timezone(timedelta(hours=7))
 
 
+def _viewer_tz():
+    """Múi giờ người xem chính của kênh: Việt Nam +7 | Hàn Quốc +9 (03/12/2026: trước đây cố định +7 cho cả kênh Hàn —
+    khung giờ đăng thử và số ngày đăng tính lệch 2 tiếng)."""
+    from . import lang
+    return VN if lang.code() == "vi" else timezone(timedelta(hours=9))
+
+
 def _data() -> dict:
     try:
         d = store.load_learned().get(STORE_KEY)
@@ -181,14 +188,14 @@ def choose_slot(con, fcfg: dict, seed) -> str:
 
 # ------------------------------------------------------------------ 3. Trang + kiếm tiền
 def cm_progress(con, now: datetime) -> tuple:
-    """(số Reel, số NGÀY khác nhau theo giờ Việt Nam) đã công khai trong 30 ngày qua."""
+    """(số Reel, số NGÀY khác nhau theo giờ người xem của kênh) đã công khai trong 30 ngày qua."""
     since = now - timedelta(days=30)
     days, n = set(), 0
     for (at,) in con.execute("SELECT facebook_at FROM videos WHERE facebook_id IS NOT NULL AND facebook_at IS NOT NULL"):
         t = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
         if since <= t <= now:
             n += 1
-            days.add(t.astimezone(VN).date())
+            days.add(t.astimezone(_viewer_tz()).date())
     return n, len(days)
 
 
@@ -312,7 +319,8 @@ def report_lines(latest: dict, history: list = None) -> list:
         lines.append(f"  Giữ chân: trung bình còn {latest['hold_quarter']}% lượt phát ở 1/4 video.")
     slots = latest.get("slots") or {}
     if slots:
-        lines.append("  Giờ đăng đang thử (giờ VN): " + " · ".join(
+        from . import lang
+        lines.append(f"  Giờ đăng đang thử ({lang.pick(vi='giờ VN', ko='giờ Hàn')}): " + " · ".join(
             f"{s}: {v['n']} Reel, ~{_vn(v['plays_per_day'])} lượt phát/ngày" for s, v in sorted(slots.items())))
     posts = latest.get("posts") or {}
     if posts:

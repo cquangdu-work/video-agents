@@ -10,6 +10,14 @@ import { pop, ramp } from "../lib/anim";
 // rồi mờ đi trong 0,3 giây cuối, mở ra cảnh đầu đã chạy sẵn. Thẻ cuối = thẻ đầu -> video phát lặp liền mạch.
 // withText (thẻ cuối): false khi phụ đề câu cuối đang chạy — hai khối chữ khác nhau cùng lúc thì người xem không đọc
 // kịp cái nào (khung cuối video 30/11/2026: câu mở đầu trên thẻ + phụ đề "mạng an toàn" + lời mời theo dõi).
+// Cỡ chữ của con số lớn: vừa khung (03/12/2026 — hai cỡ cố định 182/144px + nowrap làm "24 điểm phần trăm" (~1.470px)
+// hay "1,234달러" (~900px) tràn khỏi thẻ rộng 844px). Ước bề rộng theo loại ký tự: chữ Hàn ~0,95em, khoảng trắng ~0,3em,
+// chữ số / Latin / dấu ~0,6em (Be Vietnam Pro đậm); cỡ trong khoảng 72px..max.
+const widthEm = (text: string) => [...text].reduce((w, ch) =>
+  w + (/[가-힣]/.test(ch) ? 0.95 : ch === " " ? 0.3 : 0.6), 0);
+const fitSize = (text: string, max: number, room: number) =>
+  Math.max(72, Math.min(max, Math.floor(room / Math.max(widthEm(text), 1))));
+
 export const FindingCard: React.FC<{ f: Finding; brand: Brand; t: number; opening?: number; withText?: boolean }> = (
   { f, brand, t, opening, withText = true }) => {
   const start = opening ? 0 : f.start, end = opening ? opening : f.end;
@@ -28,7 +36,7 @@ export const FindingCard: React.FC<{ f: Finding; brand: Brand; t: number; openin
         <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: "0.22em", color: brand.accent, opacity: bg,
           border: `3px solid ${brand.accent}`, borderRadius: 999, padding: "8px 26px", marginTop: -140 }}>{f.label}</div>
         {f.value && (
-          <div style={{ marginTop: 40, fontSize: f.value.length > 9 ? 150 : 190, fontWeight: 800, lineHeight: 1,
+          <div style={{ marginTop: 40, fontSize: fitSize(f.value, 190, 920), fontWeight: 800, lineHeight: 1,
             color: brand.accent, transform: `scale(${num})`, textShadow: `0 0 70px ${brand.accent}66`,
             whiteSpace: "nowrap" }}>{f.value}</div>
         )}
@@ -50,7 +58,7 @@ export const FindingCard: React.FC<{ f: Finding; brand: Brand; t: number; openin
         <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: "0.22em", color: brand.accent,
           border: `3px solid ${brand.accent}`, borderRadius: 999, padding: "6px 24px" }}>{f.label}</div>
         {f.value && (
-          <div style={{ marginTop: 34, fontSize: f.value.length > 9 ? 144 : 182, fontWeight: 800, lineHeight: 1,
+          <div style={{ marginTop: 34, fontSize: fitSize(f.value, 182, 844), fontWeight: 800, lineHeight: 1,
             color: brand.accent, transform: `scale(${num})`, textShadow: `0 0 60px ${brand.accent}66`,
             whiteSpace: "nowrap" }}>{f.value}</div>
         )}

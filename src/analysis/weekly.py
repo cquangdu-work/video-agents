@@ -487,6 +487,21 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
             rising_lines = rising.update(con, cfg, now)
         except Exception as exc:
             log.warning("Agent Kênh đang lên lỗi: %s", exc)
+        # Hai bước dưới PHẢI nằm trong nhánh chạy thật (không phải dry_run) — 20/11 từng lọt vào nhánh
+        # else khi thêm agent Hiểu YouTube nên lượt Chủ nhật thật không cập nhật gì (test chốt chặn).
+        # Chạy TRƯỚC Học nghề (03/12/2026): yt_craft.own_evidence đọc kết quả của style — chạy sau thì Học nghề
+        # luôn đối chiếu với số của tuần trước.
+        try:
+            # TỰ HỌC từ người xem: kiểu mở đầu / mảng / dạng video nào giữ chân tốt -> learned.yaml,
+            # daily và máy chọn hook đọc lại. Gọi TRƯỚC load_learned bên dưới để không ghi đè mất.
+            learning.update_preferences(con, rows, now)
+        except Exception as exc:
+            log.warning("Cập nhật sở thích người xem lỗi: %s", exc)
+        try:
+            # HỌC CÁCH DỰNG: so % xem giữa các mức thử nghiệm, tự dời khung, học theo loại cảnh
+            style_notes = style.update(con, rows, now)
+        except Exception as exc:
+            log.warning("Cập nhật học cách dựng lỗi: %s", exc)
         try:
             # AGENT HỌC NGHỀ YOUTUBE: trang chính thức + kinh nghiệm người làm YouTube -> bảng đồng thuận (đọc số đo
             # thị trường của agent Kênh đang lên nên chạy SAU nó)
@@ -530,19 +545,6 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
             backup.cleanup_old_renders(con, now=now)
         except Exception as exc:
             log.warning("Dọn file dựng cũ lỗi: %s", exc)
-        # Hai bước dưới PHẢI nằm trong nhánh chạy thật (không phải dry_run) — 20/11 từng lọt vào nhánh
-        # else khi thêm agent Hiểu YouTube nên lượt Chủ nhật thật không cập nhật gì (test chốt chặn)
-        try:
-            # TỰ HỌC từ người xem: kiểu mở đầu / mảng / dạng video nào giữ chân tốt -> learned.yaml,
-            # daily và máy chọn hook đọc lại. Gọi TRƯỚC load_learned bên dưới để không ghi đè mất.
-            learning.update_preferences(con, rows, now)
-        except Exception as exc:
-            log.warning("Cập nhật sở thích người xem lỗi: %s", exc)
-        try:
-            # HỌC CÁCH DỰNG: so % xem giữa các mức thử nghiệm, tự dời khung, học theo loại cảnh
-            style_notes = style.update(con, rows, now)
-        except Exception as exc:
-            log.warning("Cập nhật học cách dựng lỗi: %s", exc)
     else:
         insight_lines = yt_insights.report_lines(yt_insights._data().get("latest") or {})
         big_lines = big_channels.report_lines(big_channels._data(), [], [])

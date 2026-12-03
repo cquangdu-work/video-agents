@@ -389,12 +389,13 @@ def web_discover(q: dict, post=None, resolve=None, get=None) -> list:
     return out
 
 
-def gather_web(con, c: dict, data: dict, now: datetime, post=None, resolve=None, get=None) -> tuple:
+def gather_web(con, c: dict, data: dict, now: datetime, post=None, resolve=None, get=None,
+               discover: bool = True) -> tuple:
     """(mục cần đọc / xem tuần này, số nguồn mới tìm được). Tìm lại mỗi `web_search_days` ngày; nguồn chưa đọc để dành
-    tuần sau. Cộng đồng / blog cá nhân trước, mỗi nguồn một mục trước."""
+    tuần sau. Cộng đồng / blog cá nhân trước, mỗi nguồn một mục trước. discover=False: không tìm mới (chạy thử)."""
     queries = c.get("web_queries") or []
     found = []
-    if queries and due(data.get("web_searched_at"), int(c.get("web_search_days", 7)), now):
+    if discover and queries and due(data.get("web_searched_at"), int(c.get("web_search_days", 7)), now):
         for q in queries:
             found += web_discover(q, post, resolve, get)
         if found:
@@ -1043,7 +1044,8 @@ def board(con, now: datetime = None, own: dict = None, market: dict = None) -> d
     """{mã điều: {status, support, against, for: [nguồn], against_src: [nguồn], official, own, own_verdict, market,
     use}} — mỗi NGUỒN (kênh / trang) chỉ góp một lần cho mỗi điều, lấy bài học nặng nhất của nó."""
     best = {}
-    for r in con.execute("SELECT * FROM craft_lessons"):
+    # bài học model đánh giá "không dùng được cho kênh" (useful = 0) không góp phiếu (03/12/2026 — trước đây vẫn tính)
+    for r in con.execute("SELECT * FROM craft_lessons WHERE COALESCE(useful, 1) = 1"):
         w = lesson_weight(r, now)
         if not w:
             continue
@@ -1418,11 +1420,15 @@ def update(con, cfg: dict, now: datetime = None, get=None, post=None, search=Non
         if dry_run and res.get("lessons"):
             print(f"[trang] {page['name']}: " + " | ".join(les["claim"] for les in res["lessons"]))
         con.commit()
+    if dry_run and search is None:
+        # chạy thử KHÔNG tìm mới (03/12/2026): tìm YouTube tốn 100 đơn vị hạn mức / lần (chung hai kênh), tìm web đi qua
+        # Google Search của key TRẢ PHÍ — chỉ đọc những gì đã có trong hàng chờ
+        search = lambda *a, **k: []
     videos, articles = gather(con, c, data, now, get, search)
     for p, (vids, arts) in gather_platforms(con, pc, data, now, get, search).items():
         videos, articles = videos + vids, articles + arts
     # kinh nghiệm thực chiến trên web: Google qua Gemini (key trả phí) tìm, đọc như bài viết / Google đọc giùm
-    web, summary["web_found"] = gather_web(con, c, data, now, post, resolve, get)
+    web, summary["web_found"] = gather_web(con, c, data, now, post, resolve, get, discover=not dry_run)
     articles += [it for it in web if it["kind"] != "video"]
     videos += [it for it in web if it["kind"] == "video"]
     fails = 0

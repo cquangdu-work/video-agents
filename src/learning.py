@@ -281,7 +281,8 @@ def hook_type(text: str) -> str:
             return "moc-thoi-gian"
         if re.search(r"\d+위|꼴찌|최하위|1위|상위\s*\d|하위\s*\d|한가운데|중간", t):
             return "thu-hang"
-        if re.search(r"배\b|배,|보다|하지만|그런데|반면|불과|겨우|앞지|추월|역전|→", t):
+        # "N배" kèm trợ từ ("2배로", "1.5배나"): \b không có giữa hai chữ Hàn (03/12/2026)
+        if re.search(r"\d\s*배|배\b|배,|보다|하지만|그런데|반면|불과|겨우|앞지|추월|역전|→", t):
             return "doi-lap"
         return "khac"
     if re.search(r"mới (bằng|đạt)|tương đương|bằng .{0,30}năm \d{4}", t):

@@ -26,21 +26,25 @@ const lerpRect = (a: Rect, b: Rect, k: number): Rect => ({
   left: lerp(a.left, b.left, k), right: lerp(a.right, b.right, k), top: lerp(a.top, b.top, k), bottom: lerp(a.bottom, b.bottom, k),
 });
 
+// Đáy trục y: 0, hoặc giá trị âm nhỏ nhất (03/12/2026 — tăng trưởng GDP / lạm phát có năm âm)
+const yLow = (w: World) => Math.min(0, w.yMin ?? 0);
+const yBottom = (w: World) => yLow(w) - (w.yMax - yLow(w)) * 0.07;
+
 function fullView(w: World): View {
   const R = w.maxX - w.minX || 1;
-  return [w.minX - 0.04 * R, w.maxX + 0.1 * R, -w.yMax * 0.07, w.yMax * 1.15];
+  return [w.minX - 0.04 * R, w.maxX + 0.1 * R, yBottom(w), w.yMax * 1.15];
 }
 
 /** Khung nhìn bám theo đầu đường đang vẽ: trục y co giãn theo phần số liệu đã hiện. */
 function followView(w: World, head: number): View {
   const R = w.maxX - w.minX || 1;
-  let top = w.yMax * 0.08;
+  let top = w.yMax * 0.08, low = 0;
   for (const s of w.series) {
-    s.xs.forEach((x, i) => { if (x <= head) top = Math.max(top, s.ys[i]); });
+    s.xs.forEach((x, i) => { if (x <= head) { top = Math.max(top, s.ys[i]); low = Math.min(low, s.ys[i]); } });
     const v = valueAt(s, head);
-    if (v !== null) top = Math.max(top, v);
+    if (v !== null) { top = Math.max(top, v); low = Math.min(low, v); }
   }
-  return [w.minX - 0.04 * R, Math.max(head + 0.1 * R, w.minX + 0.35 * R), -top * 0.08, top * 1.2];
+  return [w.minX - 0.04 * R, Math.max(head + 0.1 * R, w.minX + 0.35 * R), low - (top - low) * 0.08, top * 1.2];
 }
 
 function focusView(w: World, st: ChartState): View {
@@ -49,7 +53,7 @@ function focusView(w: World, st: ChartState): View {
   const f0 = Math.min(...xs), f1 = Math.max(...xs);
   let x0 = Math.max(w.minX - 0.04 * R, f0 - 0.3 * R), x1 = Math.min(w.maxX + 0.1 * R, f1 + 0.3 * R);
   if (x1 - x0 < 0.45 * R) { const c = (x0 + x1) / 2; x0 = c - 0.225 * R; x1 = c + 0.225 * R; }
-  return [x0, x1, -w.yMax * 0.07, w.yMax * 1.15];
+  return [x0, x1, yBottom(w), w.yMax * 1.15];
 }
 
 function targetView(w: World, st: ChartState, drawn: number, tl: number, dur: number): View {
@@ -112,7 +116,7 @@ export const ChartWorld: React.FC<{ world: World; scenes: Scene[]; t: number; br
   // ---- lưới
   const ys = niceStep(y1 - y0, H, H > 500 ? 110 : 85), xs = Math.max(1, niceStep(x1 - x0, W, 150));
   const yTicks: number[] = [], xTicks: number[] = [];
-  for (let i = Math.ceil(y0 / ys); i * ys <= y1; i++) { const v = +(i * ys).toFixed(6); if (v >= 0) yTicks.push(v); }
+  for (let i = Math.ceil(y0 / ys); i * ys <= y1; i++) { const v = +(i * ys).toFixed(6); if (v >= yLow(w) - 1e-9) yTicks.push(v); }
   for (let i = Math.ceil(x0 / xs); i * xs <= x1; i++) { const v = i * xs; if (v >= w.minX && v <= w.maxX) xTicks.push(v); }
 
   const order = w.series.map((_, i) => i).sort((a, b) => Number(!!w.series[a].emphasis) - Number(!!w.series[b].emphasis));

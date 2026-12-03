@@ -67,8 +67,11 @@ def check_licenses() -> dict:
     from . import assets_db
     con = assets_db.init_assets()
     rows = con.execute("SELECT name, license FROM assets WHERE license='' OR license IS NULL").fetchall()
-    return {"name": "Giấy phép chất liệu", "value": "đủ" if not rows else f"thiếu: {[r[0] for r in rows]}",
-            "ok": not rows}
+    # đối chiếu chéo (03/12/2026): chất liệu ĐÃ DÙNG trong video mà chưa có trong kho (chưa ai ghi giấy phép)
+    unknown = [r[0] for r in con.execute("SELECT DISTINCT asset_name FROM asset_uses"
+                                         " WHERE asset_name NOT IN (SELECT name FROM assets)")]
+    missing = [r[0] for r in rows] + [f"{n} (chưa đăng ký)" for n in unknown]
+    return {"name": "Giấy phép chất liệu", "value": "đủ" if not missing else f"thiếu: {missing}", "ok": not missing}
 
 
 MAX_VISION_SAMPLES = 6    # mỗi mẫu là một lần gọi model nhìn ảnh (free tier có giới hạn/phút)

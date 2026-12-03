@@ -64,7 +64,8 @@ BANNED_HOOKS_KO = [
     (r"(알고\s*계셨나요|알고\s*있었나요|아시나요)", "“Bạn có biết…” (알고 계셨나요) — mở đầu nhạt"),
     (r"(99%|모르는\s*사실|아무도\s*모르)", "khuôn “99% không biết” — câu view theo mẫu"),
 ]
-CONTRAST_KO = re.compile(r"(하지만|그런데|불과|겨우|배|앞지|추월|넘어|제쳤|위\b|만에|보다|역전|꼴찌|1위|절반|수준)")
+# "N위" kèm trợ từ ("3위로", "19위입니다"): \b không có giữa hai chữ Hàn -> thêm "\d\s*위" (03/12/2026)
+CONTRAST_KO = re.compile(r"(하지만|그런데|불과|겨우|배|앞지|추월|넘어|제쳤|위\b|\d\s*위|만에|보다|역전|꼴찌|1위|절반|수준)")
 FILLER_KO = re.compile(r"^(데이터에\s*따르면|자료에\s*따르면|통계에\s*따르면|수치를\s*보면|살펴보면|"
                        r"즉|다시\s*말해|구체적으로)\s*,?\s*")
 # số viết bằng chữ Hán–Hàn ("칠십삼 퍼센트", "이십 배"): code không đối chiếu được -> phải viết chữ số

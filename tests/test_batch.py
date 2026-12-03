@@ -105,6 +105,14 @@ class SubtitleChunkTest(unittest.TestCase):
         for c in got:
             self.assertLessEqual(len(c.split()), 4, c)
 
+    def test_province_names_and_split_decimals_stay_whole(self):
+        # 03/12/2026: phụ đề cắt "Lào | Cai"; Whisper tách "11", ".", "6" thành ba mảnh
+        from src.audio.subtitles import merge_number_pieces, vi_units
+        self.assertEqual(vi_units(["Lào", "Cai", "và", "Thừa", "Thiên", "Huế"]), [2, 1, 3])
+        self.assertEqual(merge_number_pieces([("11", 0, .2), (".", .2, .3), ("6", .3, .5), ("%", .5, .6), ("và", 1, 2)]),
+                         [("11.6%", 0, .6), ("và", 1, 2)])
+        self.assertEqual(merge_number_pieces([("2020", 0, .4), ("6", .5, .6)]), [("2020", 0, .4), ("6", .5, .6)])
+
     def test_vi_units_do_not_join_across_punctuation(self):
         from src.audio.subtitles import vi_units
         self.assertEqual(vi_units(["quốc", "gia,", "Việt", "Nam"]), [2, 2])

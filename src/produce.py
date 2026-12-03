@@ -112,7 +112,7 @@ def _check_scene(i: int, sc: dict):
         params["items"] = good
         # mọi nước đều ở châu Á -> bản đồ châu Á (chi tiết hơn); có nước ngoài châu Á -> thế giới
         params["region"] = region_for([it["code"] for it in good])
-        if params["region"] in ("world", "kr", "kr_sgg"):
+        if params["region"] in ("world", "kr", "kr_sgg", "vn"):      # "vn": bản đồ 34 tỉnh (03/12/2026)
             params["total"] = len(good)
     if tpl == "bar_race":
         years = params["years"]

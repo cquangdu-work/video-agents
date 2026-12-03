@@ -35,6 +35,10 @@ const SceneView: React.FC<{ scene: Scene; brand: StoryProps["brand"] }> = ({ sce
   const head = scene.hook ? HOOK_HEAD : 0;
   const tl = frame / fps + head, dur = scene.end - scene.start + head;
   const common = { brand, tl, dur };
+  // Mốc tuyệt đối lấy từ Whisper (mục Orbit, chú thích số, nhịp HeroLine, Isotype) được các cảnh đổi sang giờ cục bộ
+  // bằng "mốc - s.start", trong khi tl đã cộng head -> cảnh mở đầu bật sớm hơn lời đọc 0,6 giây (03/12/2026). Lùi start
+  // cùng head để mọi phép đổi đó dùng cùng trục thời gian với tl.
+  if (head) scene = { ...scene, start: scene.start - head };
   switch (scene.kind) {
     case "intro": return <Intro {...common} />;
     case "statement": return <Statement s={scene} {...common} />;
@@ -76,7 +80,9 @@ export const Story: React.FC<StoryProps> = ({ brand, scenes, words, source, sfx,
   const current = [...scenes].reverse().find((sc) => sc.start <= t + 1e-6);
   const src = current?.source || source;
   return (
-    <AbsoluteFill style={{ fontFamily, color: brand.text }}>
+    // keep-all (kế thừa xuống mọi cảnh): chữ Hàn chỉ xuống dòng ở khoảng trắng — mặc định Chrome ngắt giữa hai âm tiết
+    // như chữ Hán ("인공지 / 능"); chữ Việt vốn ngắt ở khoảng trắng nên không đổi. overflowWrap: cụm quá dài vẫn xuống được.
+    <AbsoluteFill style={{ fontFamily, color: brand.text, wordBreak: "keep-all", overflowWrap: "break-word" }}>
       <Background brand={brand} t={t} frame={frame} />
       {world && <ChartWorld world={world} scenes={scenes} t={t} brand={brand} />}
       {scenes.map((sc, i) => (

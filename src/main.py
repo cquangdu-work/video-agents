@@ -167,14 +167,15 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
             break
         # Biên kịch nhận toàn văn bài nguồn (đã tải ở bước lọc trên) để có số liệu mà viết
         source_text = idea["source_text"]
-        # TỰ HỌC (src/learning.py): lỗi hay mắc, luật Du dạy, sở thích người xem, kịch bản mẫu
-        lessons = learning.writer_lessons(con, idea, cfg)
-        remember = lambda problems, stage, iid=idea["id"]: learning.record_problems(con, problems, stage, iid)
         # Thử nghiệm độ dài (src/style.py, Du xin 20/11 "thử video ngắn hơn"): mỗi kịch bản một mức 30/40/50
         # giây — Biên kịch và cổng chuẩn đọc khung giây của mức đó
         from . import style
         length = style.choose_length(cfg, idea["id"])
         cfg_i = style.with_length(cfg, length)
+        # TỰ HỌC (src/learning.py): lỗi hay mắc, luật Du dạy, sở thích người xem, kịch bản mẫu — theo cfg_i (03/12/2026:
+        # trước đây cfg gốc -> kịch bản mẫu theo khổ 45-60 giây trong khi mức đang thử là 30/40 giây)
+        lessons = learning.writer_lessons(con, idea, cfg_i)
+        remember = lambda problems, stage, iid=idea["id"]: learning.record_problems(con, problems, stage, iid)
         try:
             script, fc, status = _script_one(crew, idea, source_text, cfg_i, recent, lessons, remember,
                                              recent_endings=recent_end)
