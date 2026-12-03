@@ -466,7 +466,34 @@ _FRACTION = re.compile(r"\d+\s*\S{0,3}\s*중\s*(?:거의\s*)?\d+|\d+\s*분의\s*
                        r"|cứ\s+\d+\s+[^\d,.]{1,20}?\s+thì\s+(?:gần\s+|hơn\s+)?\d+", re.I)
 
 
-def finding_of(spec: list, duration: float):
+def banner_hook_of(spec: list) -> str:
+    """Tiêu đề nổi bật cho khung 0–3 giây đầu (04/12/2026): rút nguyên văn câu đầu tiên của lời mở đầu đã qua cổng
+    kiểm chứng để người xem 35-65+ tắt tiếng vẫn đọc được ngay câu hỏi / xung đột số liệu."""
+    hook = next((str(sc.get("voice") or "").strip() for sc in spec if str(sc.get("voice") or "").strip()), "")
+    if not hook:
+        return ""
+    first = re.split(r"(?<=[?!])\s+|(?<!\d)\.(?!\d)\s+", hook, maxsplit=1)[0].strip()
+    limit = 38 if lang.code() == "ko" else 62
+    if len(first) <= limit:
+        return first.rstrip(".")
+    parts = [p.strip() for p in re.split(r"\s*[—–:;]\s*|\s*,\s*", first) if p.strip()]
+    if len(parts) >= 2:
+        with_q = next((p for p in parts if "?" in p and len(p) <= limit), "")
+        if with_q:
+            return with_q
+        joined = parts[0]
+        for p in parts[1:]:
+            if len(joined) + 2 + len(p) <= limit:
+                joined = f"{joined}, {p}"
+            else:
+                break
+        if re.search(r"\d|\?", joined) and len(joined) <= limit:
+            return joined.rstrip(".")
+    cut = first[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-–")
+    return (cut or first[:limit - 1]) + "…"
+
+
+def finding_of(spec: list, duration: float, cta: str = None):
     """PHÁT HIỆN ĐÁNG NHỚ của video (24/11/2026, Du: "mỗi video phải có một phát hiện đáng nhớ", "hình ảnh phải đẹp
     ngay cả khi tắt âm thanh"): câu mở đầu — điều mạnh nhất, máy đã chọn trong 3 phương án và đã qua MỌI cổng kiểm
     số — kèm con số chính của nó, hiện thành thẻ lớn trong ~3 giây cuối video. Không viết thêm chữ hay số mới.
@@ -490,10 +517,11 @@ def finding_of(spec: list, duration: float):
     # chỉ có mốc năm ("Việt Nam 2024 mới bằng Hàn Quốc 1991"): thẻ vẫn hiện câu phát hiện, không có số lớn
     value = min(cands)[2].strip() if cands else ""
     span = min(3.2, max(2.2, 0.08 * duration))
+    default_cta = lang.pick(vi="Theo dõi để xem mỗi ngày một câu chuyện số liệu", ko="구독하고 매일 숫자 이야기 보기")
     return {"value": value, "text": hook, "start": round(duration - span, 3), "end": round(duration, 3),
             "label": lang.pick(vi="ĐIỀU ĐÁNG NHỚ", ko="핵심 한 줄"),
-            # thẻ cuối mời theo dõi (24/11: ~1 người đăng ký / 1.000 lượt xem)
-            "cta": lang.pick(vi="Theo dõi để xem mỗi ngày một câu chuyện số liệu", ko="구독하고 매일 숫자 이야기 보기")}
+            # thẻ cuối mời theo dõi: ưu tiên lịch hẹn tập kế tiếp có thật (daily.next_episode_cta), không có thì mẫu chung
+            "cta": str(cta).strip() if cta and str(cta).strip() else default_cta}
 
 
 def _same_series(p: dict, world: dict, colors: dict) -> bool:
@@ -647,13 +675,17 @@ def scatter_props(p: dict, colors: dict) -> dict:
     }
 
 
-def build_story(spec: list, timed_words: list, script_id, render_clip=None, caption_size=None, opening=None) -> dict:
+def build_story(spec: list, timed_words: list, script_id, render_clip=None, caption_size=None, opening=None,
+                series_badge: str = None, next_cta: str = None) -> dict:
     """Spec đã có thời lượng thật + từ có mốc thời gian -> props cho Remotion.
 
     render_clip(scene, index) -> Path: dựng một cảnh bằng Manim (bản đồ, cuộc đua...) để lồng vào;
     không truyền thì cảnh chưa có bản Remotion sẽ báo lỗi (assemble lùi về Manim cả video).
     caption_size: cỡ chữ phụ đề (px) của phong cách đang thử nghiệm (src/style.py); None = mặc định 80.
+    series_badge: nhãn loạt bài + số tập góc phải trên (playlists.series_badge).
+    next_cta: câu hẹn tập kế tiếp có thật ở thẻ cuối (daily.next_episode_cta).
     Mỗi cảnh trong spec được gắn thêm "shown": các con số engine này có thể hiện (Kiểm định đọc)."""
+    from ..utils import number_values
     from .base import fmt_num
     from .templates import highlights, label_decimals
     b_props = brand_props(spec)
@@ -683,7 +715,8 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
                 return {"s": k, "value": last, "at": at, "label": f"{w['unit']} · {s['xs'][-1]}".strip(" ·")}
         return None
 
-    world_numbers = numbers_of(world)
+    badge = str(series_badge or "").strip()
+    world_numbers = numbers_of(world) + (sorted(number_values(badge)) if badge else [])
     scenes, sfx, t = [], [], 0.0
     drawn = world["minX"] if world else 0
     clip_dir = CLIPS / str(script_id)
@@ -896,18 +929,29 @@ def build_story(spec: list, timed_words: list, script_id, render_clip=None, capt
     sources = [s["source"] for s in scenes if s.get("source")]
     props = {"brand": b_props, "duration": round(t, 3), "scenes": scenes, "words": words,
              "source": max(set(sources), key=sources.count) if sources else "", "sfx": sfx, "world": world}
-    finding = finding_of(spec, t)
+    if badge:
+        props["seriesBadge"] = badge
+    banner_hook = banner_hook_of(spec)
+    if banner_hook:
+        props["bannerHook"] = banner_hook
+        hook_idx = next((idx for idx, s in enumerate(scenes) if s.get("hook")), None)
+        if hook_idx is not None and hook_idx < len(spec):
+            spec[hook_idx]["shown"] = list(spec[hook_idx].get("shown") or []) + sorted(number_values(banner_hook))
+    finding = finding_of(spec, t, cta=next_cta)
     if finding:
         props["finding"] = finding
         if opening and float(opening) > 0:        # thẻ mở đầu (núm "opening" của src/style.py), tối đa nửa cảnh đầu
             first = scenes[0]["end"] - scenes[0]["start"] if scenes else 0
             props["opening"] = round(min(float(opening), max(0.8, 0.6 * first)), 2)
         add_sfx("thump", finding["start"] + 0.15, 0.4)
-        if spec:                       # số của thẻ phát hiện là số của câu mở đầu (đã kiểm) — cho Kiểm định biết
+        if spec:                       # số của thẻ phát hiện + lời hẹn CTA đã kiểm — cho Kiểm định biết
+            extra_nums = sorted(number_values(finding.get("cta", "")))
             try:
-                spec[-1]["shown"] = list(spec[-1].get("shown") or []) + [lang.parse(_NUM.search(finding["value"]).group())]
+                extra_nums.append(lang.parse(_NUM.search(finding["value"]).group()))
             except (AttributeError, ValueError):
                 pass
+            if extra_nums:
+                spec[-1]["shown"] = list(spec[-1].get("shown") or []) + extra_nums
     if caption_size:
         props["captionSize"] = int(round(float(caption_size)))
     if lang.code() != "vi":       # Remotion đọc để chọn phông chữ + kiểu viết số (render-web/src/lib/locale.ts)

@@ -289,6 +289,8 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
         bonus += FB_PREF_SHARE * learning.preference_bonus(feats, tk_prefs)
         # agent Tăng trưởng (src/growth.py): cùng mảng + dạng với video ĐỘT BIẾN gần đây thì làm trước
         boost = growth.boost_for(feats["family"], feats["kind"], grow)
+        from .sources.datatable import story_tension
+        tension = story_tension({"title": r["title"], "summary": r["summary"], "source_name": r["source_name"]})
         out.append({"id": r["id"], "score": score, "has_final": final_path(r["id"]).exists(),
                     "family": family, "kind": feats["kind"],
                     # không nhắc nước của người xem (datatable.anchored) = coi như làm lại mảng hôm qua thêm một
@@ -297,7 +299,7 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
                                                         else 1),
                     "fresh": is_fresh({"summary": r["summary"]}),
                     "theme": bool(theme and themes.matches(theme, r["title"], r["summary"])),
-                    "long": words > max_words, "learned": bonus, "boost": boost,
+                    "long": words > max_words, "learned": bonus, "boost": boost, "tension": tension,
                     "art_cap": capped and family == ARTICLE})
     # Kịch bản DÀI hơn độ dài mới (viết trước 19/11 cho video 60-90 giây) xếp sau cùng: chỉ dựng khi
     # không còn kịch bản nào đúng khổ 45-60 giây (assemble đọc nhanh tối đa 1,12 lần vẫn ra ~80 giây)
@@ -305,7 +307,66 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
     # bài báo khi vừa có bài báo trong 2 Shorts gần nhất (article_capped) xếp sau mọi kịch bản bảng số
     return sorted(out, key=lambda c: (c["long"], c["art_cap"], not c["fresh"], not c["theme"], c["streak"],
                                       not c["has_final"],
-                                      -(c["score"] + PREF_WEIGHT * (c["learned"] + c["boost"])), -c["id"]))
+                                      -(c["score"] + PREF_WEIGHT * (c["learned"] + c["boost"]) + c["tension"]),
+                                      -c["id"]))
+
+
+def _short_topic(text: str, limit: int) -> str:
+    t = " ".join(str(text or "").split()).strip(" .,:;—-")
+    if len(t) <= limit:
+        return t
+    cut = t[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-–(")
+    return (cut or t[:limit - 1]) + "…"
+
+
+def next_episode_cta(con, script_id: int, cfg: dict) -> str:
+    """Lời hẹn tập tiếp theo CÓ THẬT cho thẻ cuối video (04/12/2026):
+    1. Ưu tiên kịch bản verified kế tiếp đang chờ trong DB (khác mảng/dạng với video hiện tại nếu còn lựa chọn);
+    2. Chưa có kịch bản chờ -> lấy tên chỉ số kế tiếp trong vòng xoay nguồn (datatable.with_used);
+    3. Không tra được -> '' (dùng câu mời mặc định của finding_of)."""
+    from .sources import datatable
+    topic = ""
+    try:
+        cands = [c for c in pick_candidates(con, cfg) if c["id"] != script_id]
+        cur = con.execute("SELECT i.source_name, i.title FROM scripts s JOIN ideas i ON i.id = s.idea_id"
+                          " WHERE s.id = ?", (script_id,)).fetchone()
+        if cands and cur:
+            from . import learning
+            cur_mix = [(datatable.topic_family(cur[0]), learning.video_kind(cur[1], cur[0]))]
+            non_clash = [c for c in cands if not clashes(c, cur_mix)]
+            pick = (non_clash or cands)[0]
+        else:
+            pick = cands[0] if cands else None
+        if pick:
+            row = con.execute("SELECT i.title, i.summary FROM scripts s JOIN ideas i ON i.id = s.idea_id"
+                              " WHERE s.id = ?", (pick["id"],)).fetchone()
+            if row:
+                topic = (datatable.indicator_name(row[1])
+                         or re.sub(r"^[^:]{2,35}:\s*", "", str(row[0] or "")).split("—")[0].strip())
+        if not topic:
+            from .sources.worldbank import todays_indicators
+            ucfg = datatable.with_used(cfg, con).get("sources") or {}
+            for group, items, key_fn in (
+                ("gso", (ucfg.get("gso") or {}).get("tables") or [], lambda x: x["key"]),
+                ("owid", (ucfg.get("owid") or {}).get("charts") or [], lambda x: x["slug"]),
+                ("kosis", (ucfg.get("kosis") or {}).get("tables") or [], lambda x: x["tbl"]),
+                ("worldbank", (ucfg.get("worldbank") or {}).get("indicators") or [], lambda x: x["code"]),
+            ):
+                if items:
+                    nxt = todays_indicators(items, 1, used=(ucfg.get(group) or {}).get("used"), key=key_fn)
+                    if nxt and nxt[0].get("name"):
+                        topic = str(nxt[0]["name"]).strip()
+                        break
+    except Exception as exc:
+        log.info("Không lấy được chủ đề tập kế cho CTA: %s", exc)
+        return ""
+    if not topic:
+        return ""
+    if lang.code() == "ko":
+        return f"다음 영상: {_short_topic(topic, 22)} · 구독하기"
+    slot = str(((cfg.get("publish") or {}).get("youtube") or {}).get("publish_time_local") or "19:00")
+    hour = f"{int(slot.split(':')[0])}h" if ":" in slot and slot.split(":")[0].isdigit() else slot
+    return f"Tập tiếp ({hour}): {_short_topic(topic, 34)} · Theo dõi"
 
 
 def _spec_usable(path: Path) -> bool:

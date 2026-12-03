@@ -89,6 +89,68 @@ def indicator_name(summary) -> str:
     return m.group(1).strip() if m else ""
 
 
+# ĐỘ NGHỊCH LÝ ĐỊNH LƯỢNG (04/12/2026) — tính thuần bằng code từ bảng số, không gọi LLM (thử nghiệm surprise.py ngày
+# 03/12 dùng LLM đóng vai người xem đã thất bại vì model biết số thật). Căn cứ đo thật: video có thứ hạng lệch hẳn quy
+# mô kinh tế, vượt nước mốc hoặc dị biệt địa phương giữ chân ~47%, trong khi chủ đề báo Hàn nhắc hằng ngày ở cấp quốc
+# gia (합계출산율, 고령화, 재생에너지 꼴찌) chỉ đạt ~22%.
+_KR_SATURATED = re.compile(r"(합계출산율|출생아\s*수|고령인구\s*비율|65세\s*이상\s*인구|재생에너지\s*발전\s*비율)")
+_OVERTAKE_BEAT = re.compile(r"(Năm \d{4}: [^\n]+ vượt |— vượt |\d{4}년: [^\n]+ 앞지름|— 앞지른 상대:)")
+_CATCHUP_BEAT = re.compile(r"(tương đương [^\n]+ năm \d{4}|년 [^\n]+ 수치\([^)]+\)와 같은 수준)")
+_REVERSAL_BEAT = re.compile(r"(?:^|\n)• (?:Đỉnh của |Đáy của |\S+ 최고치:|\S+ 최저치:)")
+_ANOMALY_BEAT = re.compile(
+    r"(dẫn đầu cả nước không phải|ngoài hai đô thị lớn|수도권\([^)]+\)이 아닌|"
+    r"hai nơi giáp ranh chênh mạnh nhất|맞닿은 지역 최대 격차|ngược xu hướng|흐름에서 벗어난)"
+)
+_RANK_SWING = re.compile(
+    r"từ hạng (\d+) (?:lên|xuống) hạng (\d+)|(\d+)위 → (\d+)위|"
+    r"năm \d{4} hạng (\d+) [^\n]*-> năm \d{4} hạng (\d+)"
+)
+
+
+def story_tension(idea: dict) -> float:
+    """Điểm độ nghịch lý / kịch tính định lượng của ý tưởng bảng số (từ -2,5 đến +3,5 điểm Biên tập).
+    Ý tưởng giả / bài báo không có khuôn bảng số trả 0.0."""
+    title = str((idea or {}).get("title") or "")
+    summary = str((idea or {}).get("summary") or "")
+    if not (title or summary):
+        return 0.0
+    code = lang.code()
+    head = before_world_table(summary)
+    if (code == "ko" and not is_fresh(idea)
+            and SGG_TABLE_KO not in summary and SCATTER_TABLE_KO not in summary
+            and _KR_SATURATED.search(f"{title} {head[:220]}")):
+        return -2.5
+    score = 0.0
+    rk = home_rank(summary)
+    if rk and rk[1] >= 60:
+        pct = rk[0] / rk[1]
+        if code == "vi":
+            # GDP đầu người Việt Nam quanh nhóm 58% từ trên xuống (~hạng 115-125/205); lệch xa là ngược trực giác
+            div = abs(pct - 0.58)
+            score += 2.0 if div >= 0.28 else (1.0 if div >= 0.18 else 0.0)
+        else:
+            # Hàn Quốc: top ~13% thế giới (산림 23/209, 중위연령 19/209) hoặc lưng chừng ngược cảm nhận (근로시간 73/129),
+            # tránh cộng điểm cho nhóm chót bảng quen tai (> 80%)
+            if pct <= 0.13:
+                score += 1.5
+            elif 0.32 <= pct <= 0.72:
+                score += 1.2
+    if _OVERTAKE_BEAT.search(head):
+        score += 1.5
+    if _CATCHUP_BEAT.search(head):
+        score += 1.0
+    if _REVERSAL_BEAT.search(head):
+        score += 0.8
+    if _ANOMALY_BEAT.search(head):
+        score += 1.2
+    for m in _RANK_SWING.finditer(head):
+        nums = [int(g) for g in m.groups() if g is not None]
+        if len(nums) == 2 and abs(nums[0] - nums[1]) >= 4:
+            score += 1.0
+            break
+    return round(min(score, 3.5), 2)
+
+
 # CHỈ SỐ ĐÃ DÙNG (01/12/2026). Ca thật 27-30/11, cả hai kênh: `priority` của chủ đề tuần (src/themes.py) ghim CÙNG một bộ
 # chỉ số mỗi ngày (tỷ suất sinh, tuổi thọ, tuổi trung vị) — ý tưởng của chúng đã có trong kho nên bị bỏ trùng URL -> cả
 # tuần KHÔNG có ý tưởng số liệu mới, dây chuyền chỉ còn bài báo (hình toàn chữ, xem kém nhất kênh: 0-84 lượt). Xoay vòng

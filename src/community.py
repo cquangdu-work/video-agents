@@ -188,15 +188,99 @@ BÌNH LUẬN:
     return out
 
 
+def lookup_table_context(comment_text: str, summary: str) -> str:
+    """Tra cứu chính xác giá trị + thứ hạng từ bảng cuối tóm tắt (bản đồ thế giới / 34 tỉnh / 17 시도 / 228 시군구) cho
+    địa phương hoặc quốc gia mà bình luận nhắc tên (04/12/2026). Giải quyết 2 giới hạn của summary[:2500]: bảng 228 vùng
+    dài ~4.800 ký tự bị cắt nửa sau, và các vùng giữa bảng không có sẵn số thứ hạng nên model không tự đếm đúng được."""
+    import re
+    from .render import geo
+    from .sources import datatable
+    from .utils import norm_title
+    world = datatable.parse_world_table(summary)
+    if not world or not str(comment_text or "").strip():
+        return ""
+    regions = [it for it in world["items"] if it["label"] not in (datatable.NATIONAL_VI, datatable.NATIONAL_KO)]
+    if not regions:
+        return ""
+    by_label = {it["label"]: it["value"] for it in regions}
+    rank = datatable.ranks_desc(by_label)
+    n = len(regions)
+    unit = world.get("unit") or ""
+    if not unit:
+        m = re.search(r"^(?:Chỉ số|지표):\s*.+?\(([^()\n]+)\)", str(summary or ""), re.M)
+        unit = m.group(1).strip() if m else ""
+    fmt = lambda v: (f"{datatable.vn_number(v)}%" if unit.startswith("%")
+                     else lang.with_unit(datatable.vn_number(v), unit) if unit else datatable.vn_number(v))
+    text = str(comment_text or "")
+    norm_comment = f" {norm_title(text)} "
+    pkey_comment = geo.province_key(text)
+    hits = []   # [(label, note)]
+
+    def add_hit(lbl: str, note: str = ""):
+        if lbl in by_label and all(h[0] != lbl for h in hits):
+            hits.append((lbl, note))
+
+    if lang.code() == "ko":
+        for lbl in by_label:
+            parts = lbl.split()
+            short = parts[-1] if len(parts) > 1 else lbl
+            stem = re.sub(r"(특별시|광역시|특별자치시|특별자치도|시|군|구)$", "", short)
+            if lbl in text or (len(short) >= 2 and short in text) or (len(stem) >= 2 and stem in text):
+                add_hit(lbl)
+    else:
+        aliases = {"tphcm": "TP. Hồ Chí Minh", "hcm": "TP. Hồ Chí Minh", "sai gon": "TP. Hồ Chí Minh",
+                   "tp ho chi minh": "TP. Hồ Chí Minh", "hn": "Hà Nội"}
+        for k, target in aliases.items():
+            if f" {k} " in norm_comment:
+                for cand in (target, "TP.HCM"):
+                    add_hit(cand)
+        for lbl in by_label:
+            nl = norm_title(lbl)
+            pk = geo.province_key(lbl)
+            if (nl and f" {nl} " in norm_comment) or (len(pk) >= 5 and pk in pkey_comment):
+                add_hit(lbl)
+        # Người xem hỏi tên TỈNH CŨ trước sáp nhập (vd "Bình Dương", "Nam Định", "Hải Dương") -> ánh xạ sang tỉnh mới
+        if datatable.REGION_TABLE_VI in str(summary or "") and geo.has_map("vn"):
+            by_pkey = {geo.province_key(k): k for k in by_label}
+            for u in geo.load_map("vn")["countries"].values():
+                cand_names = [u.get("name", ""), u.get("full", ""), *(u.get("aliases") or [])]
+                target = next((c for c in cand_names if c in by_label), None) or next(
+                    (by_pkey[geo.province_key(c)] for c in cand_names if geo.province_key(c) in by_pkey), None)
+                if not target:
+                    continue
+                for mem in u.get("members") or ():
+                    nm = norm_title(mem)
+                    if nm and f" {nm} " in norm_comment and geo.province_key(mem) != geo.province_key(target):
+                        add_hit(target, f"{mem} cũ nay thuộc {target}")
+    if not hits:
+        return ""
+    lines = []
+    for lbl, note in hits[:4]:
+        v_str = fmt(by_label[lbl])
+        r = rank[lbl]
+        if lang.code() == "ko":
+            lines.append(f"- {lbl}: {v_str} ({world['year']}년, 전체 {n}곳 중 {r}위)")
+        else:
+            extra = f" ({note})" if note else ""
+            lines.append(f"- {lbl}{extra}: {v_str} — hạng {r}/{n} (năm {world['year']})")
+    header = lang.pick(vi="Tra cứu chính xác từ bảng gốc của video (máy đã tính sẵn thứ hạng):",
+                       ko="영상 원자료 조회 결과(기계가 계산한 정확한 순위·수치):")
+    return header + "\n" + "\n".join(lines)
+
+
 def draft_reply(comment: dict, video: dict, cfg: dict, run=None):
     """Nháp trả lời một câu hỏi CHỈ bằng số liệu của video. Con số nào không có trong nguồn (hoặc chính
     câu hỏi) -> bỏ nháp, để Du tự trả lời. Trả về chuỗi hoặc None."""
+    from .sources import datatable
     from .utils import digit_set
     if run is None:
         from .crew import _run_single_task as run
-    data = str(video.get("summary") or "")[:2500]
-    if not data.strip():
+    raw_summary = str(video.get("summary") or "")
+    if not raw_summary.strip():
         return None
+    lookup = lookup_table_context(comment.get("text", ""), raw_summary)
+    head = datatable.before_world_table(raw_summary).strip()[:2200] or raw_summary[:2200]
+    data = f"{head}\n\n{lookup}".strip() if lookup else raw_summary[:2500]
     reply_lang = lang.pick(vi='tiếng Việt, xưng "kênh"',
                            ko='TIẾNG HÀN lịch sự (해요체), xưng "저희 채널"; số viết kiểu Hàn đúng như trong số liệu')
     answer = str(run(
@@ -214,7 +298,7 @@ Viết câu trả lời {reply_lang}, tối đa 2 câu, thân thiện. CHỈ dù
         expected_output="Một đoạn văn ngắn, không markdown") or "").strip().strip('"')
     if not answer or NO_ANSWER in answer.upper().replace(" ", "_") or len(answer) > 600:
         return None
-    allowed = digit_set(data + " " + str(video.get("title") or "") + " " + comment["text"])
+    allowed = digit_set(raw_summary + " " + lookup + " " + str(video.get("title") or "") + " " + comment["text"])
     if not digit_set(answer) <= allowed:
         log.info("Bỏ nháp trả lời bình luận %s: có số không nằm trong nguồn", comment["id"])
         return None
@@ -354,6 +438,11 @@ def run(cfg: dict, con, dry_run: bool = False, fetch=None, llm=None, send=None, 
     by_video = {v["id"]: v for v in reels + videos}
     for c, verdict in zip(new, classify(new, cfg, llm)):
         c.update(verdict)
+        # Bình luận ngắn gõ tên tỉnh / quận / nước theo lời mời của bình luận đầu ("Nghệ An ạ", "해운대구는요?") -> câu hỏi tra số
+        if c["kind"] == "khac" and len(str(c.get("text") or "").split()) <= 8:
+            vid_summary = str((by_video.get(c["video_id"]) or {}).get("summary") or "")
+            if lookup_table_context(c.get("text", ""), vid_summary):
+                c["kind"] = "cau_hoi"
     replies = 0
     for c in new:
         if c["kind"] == "cau_hoi" and replies < MAX_REPLIES:

@@ -17,8 +17,8 @@ const textW = (text: string, size: number) =>
 
 /** Mép trái nhãn số (bản đồ châu Á): đặt quanh điểm Python chọn ở vùng biển trống, không tràn mép phải. */
 const tagLeft = (c: { label: string; value: string; x: number }) => {
-  const w = Math.max(c.label.length * 0.56 * 32, c.value.length * 0.62 * 46);
-  return Math.min(c.x - 60, 1050 - w);
+  const w = Math.max(c.label.length * 0.56 * 35, c.value.length * 0.62 * 50);
+  return Math.min(c.x - 60, 1046 - w);
 };
 
 const Label: React.FC<{ l: MapLabel; brand: Brand }> = ({ l, brand }) => (
@@ -128,25 +128,28 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
         const k = pop(tl, fillEnd + 0.1 + i * 0.15, 0.4);
         const left = tagLeft(c);
         return (
-          <div key={`c${i}`} style={{ position: "absolute", left, top: c.y - 52, transform: `scale(${k})`,
+          <div key={`c${i}`} style={{ position: "absolute", left, top: c.y - 54, transform: `scale(${k})`,
             transformOrigin: "left center", textShadow: "0 2px 10px rgba(0,0,0,0.9)" }}>
-            <div style={{ fontSize: 32, fontWeight: 800, color: c.color }}>{c.label}</div>
-            <div style={{ fontSize: 46, fontWeight: 800, color: c.color, lineHeight: 1 }}>{c.value}</div>
+            <div style={{ fontSize: 35, fontWeight: 800, color: c.color }}>{c.label}</div>
+            <div style={{ fontSize: 50, fontWeight: 800, color: c.color, lineHeight: 1 }}>{c.value}</div>
           </div>
         );
       })}
 
       {s.panel?.map((r, i) => {
         const k = pop(tl, fillEnd + 0.15 + i * 0.15, 0.4);
+        const narrow = (s.panelWidth ?? 620) < 500;
+        const step = narrow ? 80 : 95;
         return (
-          <div key={`p${i}`} style={{ position: "absolute", left: s.panelLeft ?? 60, top: (s.panelTop ?? 1066) + i * 92,
+          <div key={`p${i}`} style={{ position: "absolute", left: s.panelLeft ?? 60, top: (s.panelTop ?? 1066) + i * step,
             width: s.panelWidth ?? 620,
             transform: `translateX(${(1 - Math.min(k, 1)) * -40}px)`, opacity: Math.min(k, 1) }}>
-            <div style={{ fontSize: 30, fontWeight: 800, color: r.color, whiteSpace: "nowrap", overflow: "hidden",
+            <div style={{ fontSize: narrow ? 31 : 33, fontWeight: 800, color: r.color, whiteSpace: "nowrap", overflow: "hidden",
               textOverflow: "ellipsis" }}>{r.label}</div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 14 }}>
-              <span style={{ fontSize: 46, fontWeight: 800, color: r.color, lineHeight: 1.05 }}>{r.value}</span>
-              <span style={{ fontSize: 26, fontWeight: 600, color: brand.text }}>{r.pos}</span>
+            <div style={{ display: "flex", alignItems: "baseline", gap: narrow ? 10 : 14, whiteSpace: "nowrap" }}>
+              <span style={{ fontSize: narrow ? 46 : 50, fontWeight: 800, color: r.color, lineHeight: 1.05 }}>{r.value}</span>
+              <span style={{ fontSize: narrow ? 25 : 30, fontWeight: 700, color: brand.text, overflow: "hidden",
+                textOverflow: "ellipsis" }}>{r.pos}</span>
             </div>
           </div>
         );
@@ -161,12 +164,12 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
           <div style={{ position: "absolute", top: lg.y, left: side ? (lg.left ?? 60) : 0, right: side ? undefined : 0,
             width: side ? (lg.width ?? 620) : undefined,
             display: "flex", flexDirection: "column", alignItems: side ? "flex-start" : "center", gap: 6, opacity: k }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 26, fontWeight: 700, color: brand.text }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 29, fontWeight: 800, color: brand.text }}>
               <span>{lg.lo}</span>
-              <div style={{ display: "flex" }}>{lg.stops.map((c, i) => <div key={i} style={{ width: lg.stop ?? 34, height: 18, background: c }} />)}</div>
+              <div style={{ display: "flex" }}>{lg.stops.map((c, i) => <div key={i} style={{ width: lg.stop ?? 34, height: 20, background: c }} />)}</div>
               <span>{lg.hi}</span>
             </div>
-            <div style={{ fontSize: 24, fontWeight: 600, color: brand.muted }}>{lg.caption}</div>
+            <div style={{ fontSize: 27, fontWeight: 600, color: brand.muted }}>{lg.caption}</div>
           </div>
         );
       })()}
@@ -236,7 +239,7 @@ export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
             <div style={{ position: "absolute", left: BAR_X, top: (rowH - barH) / 2, width: w, height: barH, borderRadius: 8,
               background: it.strong ? `linear-gradient(90deg, ${it.fill}aa, ${it.fill})` : it.fill,
               opacity: it.strong ? 1 : 0.5, boxShadow: it.strong ? `0 0 30px ${it.fill}55` : undefined }} />
-            <div style={{ position: "absolute", left: BAR_X + w + 12, top: (rowH - 38) / 2, fontSize: 30, fontWeight: 800,
+            <div style={{ position: "absolute", left: BAR_X + w + 12, top: (rowH - 40) / 2, fontSize: 32, fontWeight: 800,
               color: it.ink }}>{it.shown[shownIdx]}</div>
             {ev && ev.item === i && (() => {
               const eStart = legT(ev.leg), k2 = Math.min(ramp(tl, eStart, eStart + 0.25), 1 - ramp(tl, eStart + 1.15, eStart + 1.4));
@@ -244,7 +247,7 @@ export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
               // Đặt SAU con số của thanh nếu đủ chỗ; không thì nép vào khe PHÍA TRÊN thanh, chữ nhỏ hơn — nước ta đang vượt
               // lên nên khe dưới là chỗ hai thanh đổi chỗ cắt nhau, khe trên đứng yên. (Bản cũ kẹp left <= 700: thanh dài thì
               // nhãn đè mất con số của chính nước đang vượt — chạy thử 02/12/2026.)
-              const after = BAR_X + w + 12 + textW(it.shown[shownIdx], 30) + 16;
+              const after = BAR_X + w + 12 + textW(it.shown[shownIdx], 32) + 16;
               const fitsAfter = after + textW(text, 30) + 28 <= 1066;
               const pos = fitsAfter
                 ? { left: after, top: (rowH - 46) / 2, fontSize: 30, padding: "4px 14px" }

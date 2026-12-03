@@ -27,7 +27,7 @@ export const FindingCard: React.FC<{ f: Finding; brand: Brand; t: number; openin
   const bg = (opening ? 1 : ramp(tl, 0, 0.35)) * out;
   const num = opening ? out : pop(tl, 0.15, 0.5);
   const txt = (opening ? 1 : ramp(tl, 0.45, 0.9)) * out;
-  const cta = !opening && f.cta ? ramp(tl, 1.0, 1.4) : 0;
+  const cta = !opening && f.cta ? ramp(tl, 0.35, 0.7) : 0;
   const long = f.text.length > 70;
   if (opening) {
     return (
@@ -67,8 +67,11 @@ export const FindingCard: React.FC<{ f: Finding; brand: Brand; t: number; openin
             textAlign: "center", wordBreak: "keep-all", opacity: txt, transform: `translateY(${(1 - txt) * 20}px)` }}>{f.text}</div>
         )}
         {cta > 0 && (
-          <div style={{ marginTop: 40, fontSize: 34, fontWeight: 700, color: brand.muted, opacity: cta, textAlign: "center",
-            wordBreak: "keep-all" }}>▶ {f.cta}</div>
+          <div style={{ marginTop: 36, padding: "12px 26px", borderRadius: 999, background: `${brand.accent}22`,
+            border: `2px solid ${brand.accent}99`, fontSize: 32, fontWeight: 700, color: brand.text, opacity: cta,
+            transform: `translateY(${(1 - cta) * 14}px)`, textAlign: "center", wordBreak: "keep-all" }}>
+            <span style={{ color: brand.accent, marginRight: 8 }}>🔔</span>{f.cta}
+          </div>
         )}
       </div>
     </AbsoluteFill>

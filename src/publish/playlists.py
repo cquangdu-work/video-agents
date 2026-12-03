@@ -14,6 +14,7 @@ không thêm trùng. Quota YouTube: tạo danh sách 50, thêm một video 50 đ
 """
 import argparse
 import logging
+import re
 
 import requests
 
@@ -23,10 +24,15 @@ from . import metadata
 log = logging.getLogger(__name__)
 API = "https://www.googleapis.com/youtube/v3"
 LONG = "tong-hop"
-# SERIES cố định (24/11/2026, Du chốt "phát triển sâu ngách"): ý tưởng có tiền tố tiêu đề này vào danh sách phát RIÊNG
-# (nếu cấu hình kênh có khoá đó), mô tả video mở bằng tên series + hashtag + link danh sách — người xem nhận ra, đi
-# tìm, xem tiếp cả series. Không có khoá trong cấu hình (kênh Việt) -> theo dạng video như cũ.
-SERIES = [("thang-nay", "이번 달 통계"), ("han-quoc", "한국 지도")]       # (khoá danh sách, tiền tố tiêu đề ý tưởng)
+# SERIES cố định (24/11/2026 kênh Hàn; 04/12/2026 thêm Bản đồ 34 tỉnh kênh Việt): ý tưởng có tiền tố tiêu đề này
+# tách thành danh sách phát RIÊNG (không trộn vào ban-do chung), mô tả mở bằng tên series + hashtag + link danh sách.
+# Các dạng cố định khác (ban-do, cuoc-dua, bieu-do) giữ nguyên danh sách phát đã có trên kênh và hiện huy hiệu tập (#N)
+# qua trường `badge` trong cấu hình kênh.
+SERIES = [
+    ("thang-nay", "이번 달 통계"),
+    ("han-quoc", "한국 지도"),
+    ("tinh-thanh", "Bản đồ Việt Nam:"),
+]
 PLAYLIST_URL = "https://www.youtube.com/playlist?list="
 
 
@@ -41,16 +47,53 @@ def series_of(idea_title, cfg: dict):
 
 
 def with_series(con, meta: dict, idea_title, cfg: dict) -> dict:
-    """Mô tả video mở bằng dòng series ("▶ 시리즈 「지도로 보는 한국」 #지도로보는한국") + link danh sách phát nếu đã có."""
+    """Mô tả video mở bằng dòng series + hashtag + link danh sách phát nếu đã có (hỗ trợ cả kênh Hàn lẫn kênh Việt)."""
     key = series_of(idea_title, cfg)
     if not key:
         return meta
     name = config(cfg)[key]["title"]
-    line = f"▶ 시리즈 「{name}」 #{name.replace(' ', '')}"
+    ko = lang.code() == "ko" or bool(re.search(r"[가-힣]", name))
+    if ko:
+        slug = re.sub(r"[^a-zA-Z0-9가-힣]", "", name)
+        line = f"▶ 시리즈 「{name}」" + (f" #{slug}" if slug else "")
+        more = "전체 보기"
+    else:
+        tag = metadata.to_hashtag(name)
+        line = f"▶ Loạt bài 「{name}」" + (f" {tag}" if len(tag) > 2 else "")
+        more = "Xem trọn bộ"
     pid = db.get_state(con, f"playlist_{key}")
     if pid:
-        line += f"\n전체 보기: {PLAYLIST_URL}{pid}"
+        line += f"\n{more}: {PLAYLIST_URL}{pid}"
     return metadata.prepend_line(meta, line)        # giữ trần 5.000 ký tự của mô tả
+
+
+def series_badge(con, script_id: int, cfg: dict) -> str:
+    """Nhãn huy hiệu tập trên góc phải video ('Bản đồ 34 tỉnh · #3' | '지도로 보는 한국 · #5'), hoặc '' nếu không thuộc
+    series / danh sách có `badge`. Dựng lại video cũ vẫn giữ nguyên số tập của chính nó."""
+    from ..learning import video_kind
+    if not script_id or not config(cfg):
+        return ""
+    row = con.execute("SELECT i.title, i.source_name FROM scripts s JOIN ideas i ON i.id = s.idea_id WHERE s.id = ?",
+                      (script_id,)).fetchone()
+    if not row:
+        return ""
+    s_key = series_of(row[0], cfg)
+    key = s_key or video_kind(row[0], row[1])
+    entry = config(cfg).get(key)
+    if not entry or (not s_key and not entry.get("badge")):
+        return ""
+    label = str(entry.get("badge") or entry["title"]).strip()
+    made = con.execute(
+        "SELECT v.script_id, i.title, i.source_name FROM videos v JOIN scripts s ON s.id = v.script_id"
+        " JOIN ideas i ON i.id = s.idea_id WHERE v.script_id IS NOT NULL AND COALESCE(v.status, '') != 'rejected'"
+        " ORDER BY v.id ASC").fetchall()
+    seen_scripts = []
+    for sid, title, src_name in made:
+        k_item = series_of(title, cfg) or video_kind(title, src_name)
+        if k_item == key and sid not in seen_scripts:
+            seen_scripts.append(sid)
+    ep = (seen_scripts.index(script_id) + 1) if script_id in seen_scripts else (len(seen_scripts) + 1)
+    return f"{label} · #{ep}"
 
 
 SUBSCRIBE_URL = "https://www.youtube.com/channel/{}?sub_confirmation=1"

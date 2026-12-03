@@ -477,9 +477,18 @@ def main():
             full_wav = build_audio(runs, wavs, durations, audio_dir)
             timed = narration_words(full_wav, spec, todo, audio_dir)
             from .render import web
+            badge, next_cta = "", ""
+            try:
+                from . import daily
+                from .publish import playlists
+                badge, next_cta = with_db(lambda c: (playlists.series_badge(c, args.script_id, cfg),
+                                                     daily.next_episode_cta(c, args.script_id, cfg)))
+            except Exception as exc:
+                log.info("Bỏ qua huy hiệu series / CTA tập kế (%s)", exc)
             props = web.build_story(spec, timed, args.script_id,
                                     render_clip=lambda sc, i: render_scene(sc, i),
-                                    caption_size=st.get("captions"), opening=st.get("opening"))
+                                    caption_size=st.get("captions"), opening=st.get("opening"),
+                                    series_badge=badge, next_cta=next_cta)
             final_spec_path.write_text(yaml.safe_dump(spec, allow_unicode=True, sort_keys=False), encoding="utf-8")
             # Chạy thử (--out) ghi video thô + .props.json ra cạnh file thử, KHÔNG đè data/render/web_<id>.props.json
             # của bản phát hành (video dài và gợi ý ảnh bìa TikTok đọc file đó — CLAUDE.md mục bài học)

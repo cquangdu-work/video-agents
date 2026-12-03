@@ -141,16 +141,18 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
         else:
             db.set_status(con, idea["id"], "rejected", reason=f"Điểm thấp ({s['total']})", scores=s)
     want = cfg["daily"]["shortlist"]
-    # agent Tăng trưởng (src/growth.py): ý tưởng cùng mảng + dạng với video ĐỘT BIẾN gần đây được cộng điểm
+    # agent Tăng trưởng (src/growth.py): ý tưởng cùng mảng + dạng với video ĐỘT BIẾN gần đây được cộng điểm;
+    # datatable.story_tension: cộng điểm cho bảng số có nghịch lý định lượng / vượt hạng, hạ chủ đề bão hoà ở kênh Hàn
     from . import growth, learning
-    from .sources.datatable import topic_family
+    from .sources.datatable import story_tension, topic_family
     grow = growth._data()
     from . import themes
     theme = themes.wanted(con, cfg)
     boost = lambda i: growth.IDEA_BOOST_POINTS * growth.boost_for(
         topic_family(i.get("source_name")), learning.video_kind(i.get("title"), i.get("source_name")), grow) \
         + (FRESH_POINTS if is_fresh(i) else 0) \
-        + (THEME_POINTS if theme and themes.matches(theme, i.get("title"), i.get("summary")) else 0)
+        + (THEME_POINTS if theme and themes.matches(theme, i.get("title"), i.get("summary")) else 0) \
+        + story_tension(i)
     selected = balance_families(sorted(selected, key=lambda i: -(i["score"] + boost(i))), want)
     # Kịch bản hụt chuẩn (thiếu số, quá ngắn) không được tính -> thử thêm ý tưởng kế
     # tiếp theo điểm, nhưng có trần để không đốt quota LLM vô hạn.

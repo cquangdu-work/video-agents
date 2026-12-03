@@ -7,7 +7,7 @@ import { Background } from "./components/Background";
 import { Captions } from "./components/Captions";
 import { ChartWorld } from "./components/ChartWorld";
 import { FindingCard } from "./components/FindingCard";
-import { BarChart, BigNumber, Clip, HookContext, LineChartTitle, LineSolo, PercentRing, Statement, Versus } from "./scenes/Generic";
+import { BannerContext, BarChart, BigNumber, Clip, HookContext, LineChartTitle, LineSolo, PercentRing, Statement, Versus } from "./scenes/Generic";
 import { BarRace, MapView } from "./scenes/MapRace";
 import { HeroLine } from "./scenes/HeroLine";
 import { Intro } from "./scenes/Intro";
@@ -71,8 +71,21 @@ const CornerLogo: React.FC<{ brand: StoryProps["brand"] }> = ({ brand }) => (
   </div>
 );
 
+// Huy hiệu loạt bài + số tập (#N) ở góc trên phải: cho người xem biết đây là một series định kỳ để bấm theo dõi.
+const SeriesBadge: React.FC<{ text: string; brand: StoryProps["brand"] }> = ({ text, brand }) => {
+  const [name, ep] = text.includes(" · ") ? text.split(" · ", 2) : [text, ""];
+  return (
+    <div style={{ position: "absolute", top: 72, right: 56, maxWidth: 460, padding: "8px 20px", borderRadius: 999,
+      background: `${brand.surface}e0`, border: `2px solid ${brand.accent}77`, display: "flex", alignItems: "center",
+      gap: 10, fontSize: 23, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", opacity: 0.94 }}>
+      <span style={{ color: brand.text, overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
+      {ep && <span style={{ color: brand.accent, flexShrink: 0 }}>{ep}</span>}
+    </div>
+  );
+};
+
 export const Story: React.FC<StoryProps> = ({ brand, scenes, words, source, sfx, world, hideCaptions, hideLogo,
-  captionSize, finding, opening }) => {
+  captionSize, finding, opening, seriesBadge, bannerHook }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
@@ -88,7 +101,9 @@ export const Story: React.FC<StoryProps> = ({ brand, scenes, words, source, sfx,
       {scenes.map((sc, i) => (
         <Sequence key={i} from={Math.round(sc.start * fps)} durationInFrames={Math.max(1, Math.round((sc.end - sc.start) * fps))}>
           <HookContext.Provider value={!!sc.hook}>
-            <SceneView scene={sc} brand={brand} />
+            <BannerContext.Provider value={sc.hook ? (bannerHook || "") : ""}>
+              <SceneView scene={sc} brand={brand} />
+            </BannerContext.Provider>
           </HookContext.Provider>
         </Sequence>
       ))}
@@ -97,6 +112,8 @@ export const Story: React.FC<StoryProps> = ({ brand, scenes, words, source, sfx,
       {finding && <FindingCard f={finding} brand={brand} t={t} withText={!!hideCaptions} />}
       {finding && opening ? <FindingCard f={finding} brand={brand} t={t} opening={opening} /> : null}
       {!hideLogo && !scenes.some((sc) => sc.kind === "intro") && <CornerLogo brand={brand} />}
+      {!hideLogo && seriesBadge && !scenes.some((sc) => sc.kind === "intro") &&
+        <SeriesBadge text={seriesBadge} brand={brand} />}
       {!hideCaptions && !(finding && opening && t < opening - 0.3) &&
         <Captions words={words} t={t} brand={brand} size={captionSize} />}
       {src && current?.kind !== "clip" && (

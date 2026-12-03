@@ -586,16 +586,23 @@ publish:
     # giới hạn token 7 ngày của chế độ Testing. Quay lại Testing thì đặt 7 để bot nhắc gia hạn.
     # Token hỏng vì lý do khác: bot tự gửi gói tự đăng và nhắc gửi /capquyen.
     oauth_token_days: null
-    # DANH SÁCH PHÁT tự động theo dạng video (src/publish/playlists.py, 21/11/2026). Xoá mục này = tắt.
+    # DANH SÁCH PHÁT tự động theo dạng video + SERIES cố định (src/publish/playlists.py; mở rộng kênh Việt 04/12/2026).
     playlists:
+      tinh-thanh:
+        title: "Bản đồ 34 tỉnh mới"
+        badge: "Bản đồ 34 tỉnh"
+        description: "34 tỉnh, thành phố Việt Nam sau sáp nhập qua số liệu chính thức của Cục Thống kê — tỉnh bạn đứng thứ mấy?"
       ban-do:
         title: "Việt Nam đứng thứ mấy thế giới? — Bản đồ số liệu"
+        badge: "Việt Nam thứ mấy?"
         description: "Bản đồ thế giới tô theo số liệu thật: Việt Nam đứng ở đâu so với các nước khác."
       cuoc-dua:
         title: "Cuộc đua số liệu"
+        badge: "Cuộc đua số liệu"
         description: "Các nước thay nhau vượt lên qua từng năm — cuộc đua dựng từ số liệu gốc."
       bieu-do:
         title: "Việt Nam và Hàn Quốc qua con số"
+        badge: "Việt – Hàn qua số"
         description: "Hai nước, cùng một chỉ số, mấy chục năm thay đổi — so sánh bằng số liệu của World Bank và KOSIS."
       bai-bao:
         title: "Khoa học qua con số"

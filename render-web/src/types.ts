@@ -159,4 +159,6 @@ export type StoryProps = {
   captionSize?: number; // cỡ chữ phụ đề (px) của phong cách đang thử nghiệm (src/style.py); thiếu = 80
   finding?: Finding | null;
   opening?: number; // giây thẻ mở đầu phủ khung đầu (núm "opening" của src/style.py); 0/thiếu = không
+  seriesBadge?: string; // huy hiệu loạt bài + tập (#N) góc trên phải (src/publish/playlists.series_badge)
+  bannerHook?: string; // câu mở đầu rút gọn đóng khung nổi ngay giây đầu (src/render/web.banner_hook_of)
 };

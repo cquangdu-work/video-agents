@@ -519,12 +519,15 @@ publish:
         description: "시도·시군구별 공식 통계(KOSIS)를 지도로 색칠했습니다. 우리 동네는 몇 위일까요?"
       ban-do:
         title: "세계 지도로 보는 숫자"
+        badge: "한국은 세계 몇 위?"
         description: "실제 데이터로 색칠한 세계 지도 — 한국은 세계 여러 나라 가운데 어디쯤일까요?"
       cuoc-dua:
         title: "숫자 순위 레이스"
+        badge: "순위 레이스"
         description: "해마다 순위가 뒤바뀌는 나라들 — 원본 데이터로 그린 순위 레이스."
       bieu-do:
         title: "한국과 일본, 숫자로 비교하기"
+        badge: "한·일 숫자 비교"
         description: "같은 지표로 본 한국과 일본의 수십 년 — 세계은행 데이터로 비교합니다."
       bai-bao:
         title: "과학 속 숫자"

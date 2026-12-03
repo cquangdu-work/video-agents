@@ -15,8 +15,9 @@ import logging
 import re
 
 from .. import db, lang
-from ..sources.datatable import (REGION_TABLE_KO, REGION_TABLE_VI, SCATTER_TABLE, SCATTER_TABLE_KO, SGG_TABLE_KO,
-                                 WORLD_TABLE, WORLD_TABLE_KO, home_rank, indicator_name)
+from ..sources.datatable import (NATIONAL_KO, NATIONAL_VI, REGION_TABLE_KO, REGION_TABLE_VI, SCATTER_TABLE,
+                                 SCATTER_TABLE_KO, SGG_TABLE_KO, WORLD_TABLE, WORLD_TABLE_KO, home_rank, indicator_name,
+                                 parse_world_table, ranks_desc)
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +75,66 @@ _TOP_KO = re.compile(r"^가장 높은 곳:\s*([^;\n]+?)\s+-?\d", re.M)
 _TITLE_TOP_VI = re.compile(r"—\s*cao nhất\s+([^,;\n]+)")
 _TITLE_TOP_KO = re.compile(r"—\s*1위\s+([^,;\n]+)")
 
+REGION_LOOKUP_TEMPLATES = {
+    "vi": [
+        "Trên bảng {n} tỉnh, thành mới ({refs}{top_bit}): tỉnh, thành phố nơi bạn sống đứng thứ mấy?"
+        " Gõ tên tỉnh bên dưới để kênh tra bảng gốc trả lời nhé 👇{src}",
+        "{top_lead}{refs} trên {n} tỉnh, thành phố sau sáp nhập. Muốn biết con số và hạng chính xác nơi bạn sống,"
+        " bình luận tên tỉnh bên dưới kênh lấy số gốc gửi ngay 👇{src}",
+        "Video mới điểm qua vài vị trí đầu cuối ({refs}). Bạn muốn tra hạng /{n} của tỉnh, thành nào?"
+        " Gõ tên tỉnh trong bình luận để kênh tra bảng gốc nhé 👇{src}",
+    ],
+    "ko": [
+        "전체 {n}곳 중 {refs}{top_bit} — {where_josa} 몇 위일까요? 궁금한 지역 이름을 댓글로 남겨 주시면"
+        " 원자료 순위와 수치를 바로 답글 드릴게요 👇{src}",
+        "{top_lead}{refs} ({n}곳 기준). 영상에 다 담지 못한 {where_plain} 순위가 궁금하시면 지역명을 댓글로 적어 주세요"
+        " — 공식 통계에서 찾아 알려 드립니다 👇{src}",
+        "지도 속 {n}곳 가운데 {where_josa} 어디쯤일까요? ({refs}) 지역 이름을 댓글로 남겨 주시면 원자료 수치를"
+        " 찾아 답글 달아 드릴게요 👇{src}",
+    ],
+}
+
+
+def _region_lookup_question(code: str, summary: str, title: str, vid: int, src: str) -> str:
+    """Câu mời người xem gõ tên tỉnh / 시도 / 시군구 để kênh tra hạng từ bảng gốc (04/12/2026 — agent Cộng đồng tự tra
+    hạng + giá trị chính xác). Chỉ bật khi bảng vùng có ≥ 5 đơn vị; bảng mẫu 1 dòng giữ câu mặc định."""
+    world = parse_world_table(summary)
+    if not world:
+        return ""
+    regions = [it for it in world["items"] if it["label"] not in (NATIONAL_VI, NATIONAL_KO)]
+    if len(regions) < 5:
+        return ""
+    rank = ranks_desc({it["label"]: it["value"] for it in regions})
+    n = len(regions)
+    if code == "vi":
+        hubs = [h for h in ("Hà Nội", "TP. Hồ Chí Minh", "TP.HCM", "Đà Nẵng") if h in rank][:2]
+        if not hubs:
+            hubs = sorted(rank, key=lambda k: rank[k])[:2]
+        refs = ", ".join(f"{h} hạng {rank[h]}/{n}" for h in hubs)
+        m = _TOP_VI.search(summary) or _TITLE_TOP_VI.search(title)
+        top = m.group(1).strip() if m else ""
+        top_bit = f", dẫn đầu là {top}" if top and top not in hubs else ""
+        top_lead = f"Dẫn đầu là {top}; " if top and top not in hubs else "Bảng xếp hạng mới: "
+        pick = REGION_LOOKUP_TEMPLATES["vi"][int(vid or 0) % len(REGION_LOOKUP_TEMPLATES["vi"])]
+        return pick.format(n=n, refs=refs, top_bit=top_bit, top_lead=top_lead, src=src)
+    sgg = SGG_TABLE_KO in summary
+    candidates = (("서울 강남구", "서울 관악구", "부산 해운대구", "경기 수원시", "세종시") if sgg
+                  else ("서울", "부산", "경기", "세종"))
+    hubs = [h for h in candidates if h in rank][:2]
+    if not hubs:
+        ordered = sorted(rank, key=lambda k: rank[k])
+        hubs = [ordered[0], ordered[-1]] if len(ordered) >= 2 else ordered[:1]
+    refs = ", ".join(f"{h} {rank[h]}위" for h in hubs)
+    m = _TOP_KO.search(summary) or _TITLE_TOP_KO.search(title)
+    top = m.group(1).strip() if m else ""
+    top_bit = f", 1위 {top}" if top and top not in hubs else ""
+    top_lead = f"1위 {top}, " if top and top not in hubs else ""
+    where_plain = "우리 동네" if sgg else "여러분 지역"
+    where_josa = lang.josa(where_plain, "은/는")
+    pick = REGION_LOOKUP_TEMPLATES["ko"][int(vid or 0) % len(REGION_LOOKUP_TEMPLATES["ko"])]
+    return pick.format(n=n, refs=refs, top_bit=top_bit, top_lead=top_lead,
+                       where_plain=where_plain, where_josa=where_josa, src=src)
+
 
 def _contextual_text(code: str, source: str, title: str, summary: str, vid: int = 0) -> str:
     """Câu hỏi mở lời gắn đúng loại dữ liệu của video (không gọi LLM, chỉ lấy nhãn tên đã kiểm trong tóm tắt)."""
@@ -83,11 +144,17 @@ def _contextual_text(code: str, source: str, title: str, summary: str, vid: int 
     src_str = str(source or "").strip()
     src = (f" (Số liệu: {src_str})" if code == "vi" else f" (출처: {src_str})") if src_str else ""
     if code == "vi" and REGION_TABLE_VI in s:
+        lookup = _region_lookup_question("vi", s, t, vid, src)
+        if lookup:
+            return lookup
         m = _TOP_VI.search(s) or _TITLE_TOP_VI.search(t)
         top = m.group(1).strip() if m else ""
         extra = f" Vị trí dẫn đầu của {top} có giống bạn đoán không?" if top else ""
         return f"Tỉnh, thành phố nơi bạn sống đang đứng thứ mấy trên bản đồ này?{extra} 👇{src}"
     if code == "ko" and (REGION_TABLE_KO in s or SGG_TABLE_KO in s):
+        lookup = _region_lookup_question("ko", s, t, vid, src)
+        if lookup:
+            return lookup
         where = "우리 동네" if SGG_TABLE_KO in s else "여러분 지역"
         m = _TOP_KO.search(s) or _TITLE_TOP_KO.search(t)
         top = m.group(1).strip() if m else ""

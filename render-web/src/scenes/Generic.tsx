@@ -31,16 +31,40 @@ const fitSize = (text: string, width: number, max: number) => Math.min(max, widt
 
 /** true khi đang vẽ cảnh MỞ ĐẦU (Story.tsx bọc cảnh có `hook`): chữ hiện đủ ngay khung đầu tiên. */
 export const HookContext = React.createContext(false);
+/** Câu mở đầu rút gọn cho cảnh đầu (Banner Hook): thay tiêu đề khô khan để người xem 35-65+ đọc được xung đột ngay khung 0. */
+export const BannerContext = React.createContext("");
 
 export const SceneTitle: React.FC<{ text: string; brand: Brand; tl: number }> = ({ text, brand, tl }) => {
   const hook = React.useContext(HookContext);
+  const banner = React.useContext(BannerContext);
   const k = hook ? 1 : ramp(tl, 0.0, 0.4, Easing.out(Easing.cubic));
+  if (hook) {
+    // Tiêu đề cảnh đầu khô khan (không số, không dấu '?') -> ưu tiên câu mở đầu rút gọn đã qua cổng kiểm chứng
+    const display = (banner && (!/\d|\?/.test(text) || text.length < 10)) ? banner : text;
+    const size = display.length > 44 ? 45 : display.length > 28 ? 50 : 56;
+    const tokens = display.split(/\s+/).filter(Boolean);
+    return (
+      <div style={{ position: "absolute", top: 138, left: 56, right: 56, display: "flex", justifyContent: "center",
+        zIndex: 3 }}>
+        <div style={{ padding: "11px 26px", borderRadius: 22, background: `${brand.surface}ee`,
+          border: `2.5px solid ${brand.accent}aa`, boxShadow: `0 12px 36px rgba(0,0,0,0.65), 0 0 28px ${brand.accent}22`,
+          textAlign: "center", fontSize: size, fontWeight: 800, lineHeight: 1.2, color: brand.text, maxWidth: 968 }}>
+          {tokens.map((w, i) => {
+            const hot = /\d|\?/.test(w);
+            return (
+              <span key={i} style={{ color: hot ? brand.accent : brand.text }}>
+                {w}{i < tokens.length - 1 ? " " : ""}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
   return (
-    <div style={{ position: "absolute", top: 196, left: 70, right: 70, textAlign: "center", fontSize: hook ? 62 : 56,
+    <div style={{ position: "absolute", top: 196, left: 70, right: 70, textAlign: "center", fontSize: 56,
       fontWeight: 800, lineHeight: 1.2, color: brand.text, opacity: k, transform: `translateY(${(1 - k) * 26}px)` }}>
       {text}
-      {hook && <div style={{ margin: "18px auto 0", height: 8, borderRadius: 4, background: brand.accent,
-        width: 260 }} />}
     </div>
   );
 };

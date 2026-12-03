@@ -378,13 +378,26 @@ def province_props(p: dict, colors: dict, region: str = "kr") -> dict:
         marks.append({"d": _path(big, to_xy), "color": line})
         in_seoul = sgg and units[code].get("province") == "KR-11"
         x, y = _px((to_in if in_seoul else to_xy)(*_centroid(rings)))        # 구 của Seoul: tên ghi trong ô phóng to
-        names.append({"text": display_name(code), "x": x, "y": _safe_y(y), "anchor": "middle",
-                      "size": 26 if sgg else 30, "color": line})
+        lbl_text = display_name(code)
+        lbl_size = 28 if sgg else 34
+        if not in_seoul:
+            half = _label_width(lbl_text, lbl_size) / 2
+            x = round(min(max(x, 40 + half), 1040 - half), 1)
+        names.append({"text": lbl_text, "x": x, "y": _safe_y(y), "anchor": "middle",
+                      "size": lbl_size, "color": line})
         r = rank[code]
         pos = lang.pick(vi=f"hạng {r}/{n}", ko=f"{n}곳 중 {r}위") + (lang.pick(vi=" (thấp nhất)", ko="(최하위)")
                                                                      if code == order[0] else "")
         ranks_shown += [r, n]
         panel.append({"label": data[code][0], "value": fmt(data[code][1]), "color": ink, "pos": pos})
+    # Hai vùng cao nhất / thấp nhất nằm sát nhau (vd Đồng Tháp - An Giang): tách dọc nhẹ để hai nhãn tên không đè nhau
+    if not locator and len(names) == 2 and not sgg:
+        gap = names[0]["size"] * 1.18
+        if abs(names[0]["y"] - names[1]["y"]) < gap and abs(names[0]["x"] - names[1]["x"]) < 200:
+            mid_y = (names[0]["y"] + names[1]["y"]) / 2
+            top_i, bot_i = (0, 1) if names[0]["y"] <= names[1]["y"] else (1, 0)
+            names[top_i]["y"] = _safe_y(mid_y - gap / 2)
+            names[bot_i]["y"] = _safe_y(mid_y + gap / 2)
     if isinstance(p.get("national"), (int, float)):
         panel.append({"label": lang.pick(vi="Cả nước", ko="전국"), "value": fmt(float(p["national"])),
                       "color": colors["text"], "pos": ""})
