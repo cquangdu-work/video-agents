@@ -26,14 +26,18 @@ CFG = {
 }
 
 
-def script(scenes=17, words_each=14, numbers=6):
+def script(scenes=17, words_each=14, numbers=6, opener=None):
     """Kịch bản giả: `numbers` con số khác nhau, rải CÁCH MỘT CẢNH (cảnh 0, 2, 4...) — kịch bản
-    đạt chuẩn không được đọc số liền nhau như đọc bảng (story.longest_number_run)."""
+    đạt chuẩn không được đọc số liền nhau như đọc bảng (story.longest_number_run).
+    opener: từ thứ hai của câu mở đầu — kịch bản của các ý tưởng khác nhau phải MỞ KHÁC nhau (cổng cuối của main
+    chặn cách mở lặp video gần đây)."""
     out = []
     for i in range(scenes):
         body = ["từ"] * words_each
         if i % 2 == 0 and i // 2 < numbers:
             body[0] = str(1000 + i // 2)
+        if i == 0 and opener:
+            body[1] = opener
         out.append({"voice": " ".join(body), "visual": "hình", "data_source": "nguồn"})
     if numbers and scenes > 1:                     # câu kết nhắc lại con số của hook (story.ending_problem)
         out[-1]["voice"] = " ".join(["1000"] + ["từ"] * (words_each - 1))
@@ -233,7 +237,7 @@ class StandardGateTest(unittest.TestCase):
             assert source_text == self.SOURCE                    # bài nguồn được tải TRƯỚC khi viết
             if idea["id"] in crash:
                 raise RuntimeError("Mọi model đều quá tải")
-            s = script(numbers=2 if idea["id"] in bad_ideas else 6)
+            s = script(numbers=2 if idea["id"] in bad_ideas else 6, opener=f"mở{chr(96 + idea['id'])}")
             if idea["id"] in keeps_inventing or (idea["id"] in invents and not feedback):
                 s["scenes"][-1]["voice"] = "Sai lầm 99% người mắc phải " + "từ " * 9
             return s
@@ -288,6 +292,17 @@ class StandardGateTest(unittest.TestCase):
         events = self.con.execute("SELECT source, kind, stage FROM learning_events ORDER BY id").fetchall()
         self.assertIn(("gate", "bia_so", "final"), [tuple(e) for e in events])
         self.assertEqual([e["kind"] for e in events if e["source"] == "outcome"], ["verified", "draft", "verified"])
+
+    def test_drafts_do_not_pay_for_a_second_source(self):
+        # bài báo: nguồn thứ hai đi qua tìm kiếm Google TRẢ PHÍ — chỉ kịch bản ĐẠT mới đáng tốn (03/12/2026)
+        from src import second_source
+        a, b, c, d, e = self.ids
+        checked = []
+        with mock.patch.object(second_source, "check",
+                               lambda idea, scale=1.0: checked.append(idea["id"]) or {"status": "none"}):
+            _, statuses, _ = self.run_agents(bad_ideas={a})
+        self.assertEqual(statuses, [(a, "draft"), (b, "verified"), (c, "verified")])
+        self.assertEqual(checked, [b, c])
 
     def test_no_extra_llm_calls_when_first_scripts_are_good(self):
         written, statuses, _ = self.run_agents(bad_ideas=set())
@@ -383,7 +398,7 @@ class StuckCandidateTest(StandardGateTest):
 
         def write(idea, cfg, feedback=None, source_text="", recent_hooks=None, **learned):
             written.append(idea["id"])
-            return script(numbers=6)
+            return script(numbers=6, opener=f"mở{chr(96 + idea['id'])}")
         patches = [
             mock.patch.object(crew, "score_ideas", lambda ideas, cfg: [
                 {"id": i["id"], "total": 30} for i in ideas]),

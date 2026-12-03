@@ -43,8 +43,23 @@ def writer_chain() -> list:
 
 
 _skip_until = {}          # model -> thời điểm (time.time) tới đó thì bỏ qua: quá tải / hết hạn mức ngày
-_daily_out = set()        # model MIỄN PHÍ đã hết hạn mức ngày -> bản "@paid" của nó mới được dùng (src/gemini_paid.py)
+# model MIỄN PHÍ đã hết hạn mức ngày -> "ngày hạn mức" lúc đó; bản "@paid" của nó chỉ được dùng trong CÙNG ngày hạn mức.
+# Lưu kèm ngày (03/12/2026): bot duyệt chạy liên tục nhiều ngày — tập cũ không bao giờ xoá nên từ hôm sau mọi lỗi 503
+# tạm thời của model đó đều tràn sang key trả phí.
+_daily_out = {}
 SKIP_OVERLOADED = 600     # giây bỏ qua một model vừa quá tải 3 lần liền
+
+
+def _quota_day(now: float = None) -> str:
+    """Ngày hạn mức Gemini: hồi lúc nửa đêm giờ Thái Bình Dương = 08:00 UTC (giờ mùa đông; mùa hè lệch 1 tiếng — chỉ
+    làm key trả phí được dùng sớm/muộn tối đa 1 tiếng)."""
+    from datetime import datetime, timedelta, timezone
+    t = datetime.fromtimestamp(now if now is not None else __import__("time").time(), timezone.utc)
+    return (t - timedelta(hours=8)).strftime("%Y-%m-%d")
+
+
+def _out_today(base: str) -> bool:
+    return _daily_out.get(base) == _quota_day()
 
 
 def _is_transient(exc: Exception) -> bool:
@@ -72,12 +87,22 @@ def _run_single_task(role: str, goal: str, description: str, expected_output: st
     # "Cầu dao" (19/11/2026): model vừa quá tải 3 lần / hết hạn mức ngày thì các lượt gọi SAU trong cùng
     # tiến trình bỏ qua nó luôn — trước đây lượt nào cũng chờ ~2 phút cho model đang 503 rồi mới lùi.
     # Model cuối chuỗi luôn được thử (đường lùi chót).
-    active = ([m for m in chain if _skip_until.get(m, 0) <= time.time()]
-              or [m for m in chain if not gemini_paid.split(m)[1]][-1:])     # đường lùi chót: model MIỄN PHÍ cuối
+    def usable(m: str) -> bool:
+        if _skip_until.get(m, 0) > time.time():
+            return False
+        base, paid = gemini_paid.split(m)
+        # key trả phí: chỉ sau khi CHÍNH model đó (miễn phí) hết hạn mức ngày HÔM NAY, còn trần lượt / còn tiền
+        return not paid or (_out_today(base) and gemini_paid.available())
+
+    active = [m for m in chain if _skip_until.get(m, 0) <= time.time()]
+    # Đường lùi chót: model MIỄN PHÍ cuối. Xét SAU khi bỏ các mục "@paid" chưa đủ điều kiện (03/12/2026): trước đây mọi
+    # model miễn phí đang tạm nghỉ vì 503 mà danh sách còn mục "@paid" -> không rỗng -> vòng lặp bỏ qua hết, báo lỗi
+    # mà chưa gọi model nào.
+    if not any(usable(m) for m in active):
+        active = [m for m in chain if not gemini_paid.split(m)[1]][-1:]
     for model in active:
         base, paid = gemini_paid.split(model)
-        # key trả phí: chỉ sau khi CHÍNH model đó (miễn phí) hết hạn mức ngày, còn trần lượt / còn tiền
-        if paid and (base not in _daily_out or not gemini_paid.available()):
+        if paid and not usable(model):      # xét lại tại chỗ: model miễn phí ngay trước có thể vừa hết hạn mức ngày
             continue
         if paid:
             log.warning("%s hết hạn mức miễn phí — dùng key trả phí (tín dụng Google AI Pro)", base)
@@ -105,7 +130,7 @@ def _run_single_task(role: str, goal: str, description: str, expected_output: st
                     log.warning("%s hết hạn mức ngày — chuyển model dự phòng", model)
                     _skip_until[model] = time.time() + 12 * 3600
                     if not paid:
-                        _daily_out.add(base)
+                        _daily_out[base] = _quota_day()
                     break
                 wait = 20 * (attempt + 1)
                 log.warning("%s quá tải (lần %d) — chờ %ds rồi thử lại", model, attempt + 1, wait)
@@ -282,19 +307,23 @@ def unsourced_numbers(script: dict, idea: dict, source_text: str) -> list:
     mắc phải..." — 11 con số còn lại đều có trong nguồn, riêng 99% là tự chế để câu view.
     Ở đây code tự đối chiếu, không nhờ LLM:
     - so theo chuỗi chữ số, bỏ dấu chấm/phẩy ("2.549,55" khớp "2,549.55");
-    - bỏ qua số 0 ở đuôi để chịu được quy đổi đơn vị ("540.000" khớp "54만", "5 triệu");
+    - quy đổi đơn vị so theo GIÁ TRỊ, tính cả từ bậc đi kèm ở hai phía ("540.000" khớp "54만", "20 triệu" khớp
+      "20,000,000", "1.300 tỷ" khớp "1.3 trillion"). Trước 03/12/2026 chỉ "bỏ số 0 ở đuôi" hai bên: nguồn có "2000"
+      hay "100" (bảng nào cũng có) là "2000%", "50000 lần", "1000000 người" bịa đều lọt;
     - số đếm thông thường từ 0 đến 10 (không kèm %) được miễn ("3 lý do", "2 nhóm").
     """
+    from .claims import compound_number_starts, is_per_base, scaled_value_keys
     from .utils import digit_set, number_values
     pool = f"{source_text} {idea.get('title', '')} {idea.get('summary', '')}"
     have = digit_set(pool)
-    loose = {h.rstrip("0") for h in have}
+    values = scaled_value_keys(pool)           # mọi giá trị của nguồn, có và không nhân từ bậc đi kèm
     # Làm tròn ĐÚNG về số nguyên của một số có trong nguồn cũng được ("gấp 86,4 lần" đọc thành "gấp 86
     # lần"); làm tròn sai thì vẫn bị bắt (12,6 thành "12 lần"). Không lấy từ bảng mọi nước (200 số lẻ
     # phủ gần hết số nguyên hai chữ số — cổng sẽ lỏng)
     from .sources.datatable import before_world_table
     have |= {str(round(v)) for v in number_values(before_world_table(pool)) if v != int(v)}
     voice = " ".join(str(s.get("voice", "")) for s in script.get("scenes", []))
+    compound = compound_number_starts(voice, values)     # "25 tỷ 900 triệu" = 259억 của nguồn
     out = []
     for m in re.finditer(r"\d[\d.,]*\d|\d", voice):
         raw = m.group(0)
@@ -302,7 +331,9 @@ def unsourced_numbers(script: dict, idea: dict, source_text: str) -> list:
         norm = re.sub(r"[.,]", "", raw)
         if not percent and raw.isdigit() and int(raw) <= 10:
             continue
-        if norm in have or (norm.rstrip("0") and norm.rstrip("0") in loose):
+        if norm in have or m.start() in compound or is_per_base(voice, m.start(), m.end()):
+            continue
+        if scaled_value_keys(voice[m.start():], first_only=True) & values:
             continue
         shown = raw + ("%" if percent else "")
         if shown not in out:
@@ -365,7 +396,9 @@ DATA_STORY = f"""
 def spoken_years(script: dict) -> set:
     """Các mốc năm (1900-2099) được nhắc trong lời đọc."""
     voice = " ".join(str(s.get("voice", "")) for s in script.get("scenes", []))
-    return set(re.findall(r"\b(?:19|20)\d{2}\b", voice))
+    # KHÔNG dùng \b: chữ Hàn là ký tự \w nên "2024년" không có ranh giới từ sau "4" -> kênh Hàn trước 03/12/2026 luôn
+    # ra tập rỗng (cổng MAX_SPOKEN_YEARS vô hiệu). Số 4 chữ số không dấu nhóm = năm (số đếm viết 1,950 / 1.950).
+    return set(re.findall(r"(?<![\d.,])(?:19|20)\d{2}(?![.,]?\d)", voice))
 
 
 MAX_NUMBER_RUN = 5      # câu có số đứng liền nhau tối đa (#16 đọc 21 câu số liền = đọc bảng;
@@ -499,7 +532,7 @@ def language_block(kind: str) -> str:
     return {"writer": KO_WRITER, "producer": KO_PRODUCER}.get(kind, "")
 
 
-def content_problems(script: dict, summary: str) -> list:
+def content_problems(script: dict, summary: str, source_text: str = "") -> list:
     """Lỗi NỘI DUNG mà code soát được với bảng số của ý tưởng (src/claims.py): so sánh sai, nêu nguyên
     nhân mà bảng không nói, "liên tục tăng" trái dãy số, hook "Vì sao…?" không trả lời được. Dùng chung
     cho Biên kịch (trả về viết lại), main (cổng cuối) và daily (kịch bản cũ đã lưu)."""
@@ -509,8 +542,10 @@ def content_problems(script: dict, summary: str) -> list:
     out += claims.script_trend_problems(script, summary)
     out += claims.wording_problems([s.get("voice", "") for s in script.get("scenes") or []
                                     if isinstance(s, dict)], summary)
+    # bậc đơn vị so với CẢ toàn văn bài nguồn (03/12/2026): tóm tắt RSS hay thiếu câu có số lớn -> "13억" (nguồn:
+    # "1.3 billion") lọt vì chỉ có trong toàn văn
     out += claims.scale_problems([str(s.get("voice", "")) for s in script.get("scenes") or [] if isinstance(s, dict)],
-                                 summary)
+                                 f"{summary or ''} {source_text or ''}")
     out += claims.advice_problems([s.get("voice", "") for s in script.get("scenes") or [] if isinstance(s, dict)])
     why = claims.why_hook_problem(script, summary)
     return out + ([why] if why else [])
@@ -648,7 +683,7 @@ AGENT KIỂM CHỨNG ĐÃ PHÁT HIỆN LỖI SỐ LIỆU Ở BẢN TRƯỚC — 
             and not claims.why_hook_problem({"scenes": [{"voice": text}]}, summary),
             bonus=hook_bonus, subject=story.subject_words(summary) if data_story else set())
         problems = script_problems(script, cfg, recent_openers, recent_endings=endings)
-        problems += content_problems(script, summary)
+        problems += content_problems(script, summary, source_text)
         if problems and log_problems:
             try:
                 log_problems(problems, "writer")

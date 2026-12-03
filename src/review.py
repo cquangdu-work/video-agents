@@ -74,7 +74,8 @@ def second_source_line(row: dict, cfg: dict):
     try:
         result = (json.loads(row.get("factcheck") or "{}") or {}).get("second_source")
         if not result:
-            idea = {k: row.get(k) for k in ("summary", "source_name")}
+            # đủ trường cho bài báo (second_source.check_article cần tiêu đề + tên miền gốc để tìm nguồn ĐỘC LẬP)
+            idea = {k: row.get(k) for k in ("title", "summary", "source_name", "source_url")}
             result = second_source.check(idea, second_source.scale_for(row.get("summary"), cfg))
         return second_source.review_line(result)
     except Exception as exc:

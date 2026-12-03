@@ -56,6 +56,9 @@ def problems(text: str, idea: dict, voices: list) -> list:
     out += claims.trend_problems(sentences, summary)
     out += claims.wording_problems(sentences, summary)
     out += claims.scale_problems(sentences, f"{idea.get('title', '')} {summary or ''} {' '.join(voices)}")
+    # cổng lời khuyên (03/12/2026): prompt bài viết yêu cầu câu hỏi mở ở cuối — câu hỏi khuyên trá hình về sức khoẻ /
+    # tài chính lên thẳng Facebook, Instagram, Naver (luật chính sách 3: AI không đưa lời khuyên chuyên môn)
+    out += claims.advice_problems(sentences)
     return out
 
 

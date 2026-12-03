@@ -50,6 +50,16 @@ class KoreanClaimsTest(unittest.TestCase):
         self.assertIn("so sánh mốc thời gian SAI", why)
         self.ok(claims.comparison_problems, "2024년 한국은 1980년 일본 수준에 못 미칩니다.")   # phủ định
 
+    def test_catch_up_pairs_years_by_position(self):
+        # năm thứ nhất thuộc tên THỨ HAI: KOR 2000 = 1,48 ≈ JPN 1990 = 1,54. Ghép theo thứ tự (trước 03/12/2026) thì
+        # tráo năm -> chặn câu ĐÚNG này và cho qua câu SAI bên dưới
+        self.ok(claims.comparison_problems, "한국은 일본 1990년 수준에 2000년 도달했습니다.")
+        self.assertIn("so sánh mốc thời gian SAI",
+                      self.bad(claims.comparison_problems, "한국은 일본 2000년 수준에 1990년 도달했습니다."))
+        self.ok(claims.comparison_problems, "한국의 2000년 수치는 일본의 1990년 수준입니다.")
+        self.ok(claims.comparison_problems, "한국은 2000년에 일본의 1990년 수준에 도달했습니다.")
+        self.ok(claims.comparison_problems, "2000년 한국은 1990년 일본과 같은 수준입니다.")
+
     def test_cause_trend_wording_overtake(self):
         self.assertIn("nguyên nhân/bối cảnh", self.bad(claims.cause_claims, "정부 정책 때문에 출산율이 떨어졌습니다."))
         self.ok(claims.cause_claims, "왜 이렇게 됐을까요?")

@@ -61,6 +61,18 @@ class CounterTest(PaidCase):
                                                "gemini/lite@paid"])
         self.assertTrue(gemini_paid.is_depleted("402 Payment Required: prepayment credits are depleted"))
 
+    def test_rate_limit_is_not_depleted(self):
+        """Lời báo 429 tiêu chuẩn của Gemini có chữ "billing" — không được tắt key trả phí cả ngày vì nó."""
+        msg = ("litellm.RateLimitError: 429 RESOURCE_EXHAUSTED. You exceeded your current quota, please check your plan"
+               " and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/"
+               "docs/rate-limits. request id 84024021")
+        self.assertFalse(gemini_paid.is_depleted(msg))
+        self.assertFalse(gemini_paid.is_depleted("timestamp 1764024020.402"))
+        self.assertTrue(gemini_paid.is_depleted("HTTP 402"))
+        self.assertTrue(gemini_paid.is_depleted('{"status": "PAYMENT_REQUIRED"}'))
+        self.assertTrue(gemini_paid.is_depleted("The billing account is disabled"))
+        self.assertTrue(gemini_paid.is_depleted(RuntimeError("429 Your prepayment credits are depleted")))
+
 
 class FakeCrewAI:
     """Giả crewai: mỗi lần kickoff trả lời theo (model, có key trả phí?)."""
@@ -135,6 +147,27 @@ class CrewFallbackTest(PaidCase):
         self.assertEqual(out, "gemini/lite|None")
         self.assertFalse(gemini_paid.available())
         self.assertEqual(len(self.sent), 1)
+
+    def test_all_free_models_resting_still_tries_the_last_free_model(self):
+        """Mọi model miễn phí đang tạm nghỉ vì 503, mục "@paid" chưa đủ điều kiện: vẫn phải gọi đường lùi chót."""
+        import time as _t
+        for m in ("gemini/strong", "gemini/lite", "gemini/lite2"):
+            crew._skip_until[m] = _t.time() + 600
+        out, calls = self.run_with(lambda model, key: f"{model}|{key}")
+        self.assertEqual(out, "gemini/lite2|None")
+        self.assertEqual(gemini_paid.used(), 0)
+
+    def test_yesterdays_daily_limit_does_not_open_the_paid_key_today(self):
+        """Bot duyệt chạy nhiều ngày: model hết hạn mức HÔM QUA, hôm nay chỉ quá tải 503 -> không dùng key trả phí."""
+        crew._daily_out["gemini/strong"] = "2000-01-01"
+
+        def answer(model, key):
+            if model == "gemini/strong" and key is None:
+                raise RuntimeError("503 UNAVAILABLE overloaded")
+            return f"{model}|{key}"
+        out, calls = self.run_with(answer)
+        self.assertEqual(out, "gemini/lite|None")
+        self.assertNotIn("PAIDKEY", [k for _, k in calls])
 
 
 class TtsPaidTest(PaidCase):

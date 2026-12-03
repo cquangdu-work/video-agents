@@ -19,6 +19,7 @@ Chưa có key -> mọi thứ chạy như trước.
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,7 +32,11 @@ SUFFIX = "@paid"
 # đây là lớp phía code để dây chuyền tự dừng dùng key trả phí trước khi chạm các trần đó.
 DEFAULT_DAILY_MAX = 40
 DEFAULT_MONTHLY_MAX = 300
-DEPLETED = ("402", "prepayment", "credits are depleted", "billing", "PAYMENT_REQUIRED")
+# Dấu hiệu HẾT TIỀN thật. KHÔNG có chữ "billing" trơn: lời báo 429 (quá tải phút / hết hạn mức) tiêu chuẩn của Gemini
+# là "You exceeded your current quota, please check your plan and billing details" — khớp "billing" từng tắt oan key
+# trả phí cả ngày (kiểm tra 03/12/2026). "402" phải đứng riêng (không phải mảnh của mã / mốc giờ).
+DEPLETED = re.compile(r"(?<![\w.])402(?![\w.])|PAYMENT_REQUIRED|prepayment|credits are depleted"
+                      r"|billing account (?:is |has been )?(?:disabled|closed|not active|inactive|suspended)", re.I)
 
 
 def key() -> str:
@@ -70,8 +75,16 @@ def _update(fn):
 
 
 def _read() -> dict:
+    """Đọc file đếm với khoá ĐỌC: _update ghi đè tại chỗ (truncate rồi write) — đọc không khoá đúng lúc đó ra "{}" và
+    tưởng hôm nay chưa gọi lượt nào (vượt trần)."""
     try:
-        return json.loads(path().read_text(encoding="utf-8") or "{}")
+        with open(path(), encoding="utf-8") as f:
+            try:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_SH)
+            except ImportError:
+                pass
+            return json.loads(f.read() or "{}")
     except (OSError, ValueError):
         return {}
 
@@ -130,8 +143,8 @@ def record(kind: str, now: datetime = None) -> None:
 
 
 def is_depleted(text) -> bool:
-    s = str(text or "")
-    return any(k in s for k in DEPLETED)
+    """Lời báo lỗi của key trả phí có phải "hết số dư / thanh toán hỏng" không (429 quá tải thường thì KHÔNG)."""
+    return bool(DEPLETED.search(str(text or "")))
 
 
 def mark_depleted(now: datetime = None, notify: bool = True) -> None:

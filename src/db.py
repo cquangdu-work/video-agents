@@ -278,8 +278,11 @@ def insert_raw_ideas(con, items, sim_threshold: float = 0.55) -> int:
             )
             existing.append(it["title"])
             added += 1
-        except sqlite3.IntegrityError:   # trùng source_url
-            continue
+        except sqlite3.IntegrityError:   # trùng source_url: ý tưởng đã có trong kho
+            pass
+        # trạng thái nguồn gắn với ý tưởng (vd mốc tháng KOSIS đã ra ý tưởng): chỉ ghi khi ý tưởng ĐÃ ở trong kho
+        for key, value in (it.get("state") or {}).items():
+            set_state(con, key, value)
     con.commit()
     return added
 

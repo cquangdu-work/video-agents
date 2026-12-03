@@ -371,11 +371,15 @@ WHY_HOOK = re.compile(r"^\W*(vì\s+sao|tại\s+sao|lý\s+do\s+(gì|nào))\b", re
 # Ca thật: bài viết kèm video #19 kênh Hàn ghi "13억 년 전" (1,3 tỷ năm) trong khi nguồn ghi "13 billion years ago"
 # (= 130억) — sai 10 lần mà cổng chống bịa số vẫn cho qua: nó so CHUỖI CHỮ SỐ ("13" có trong nguồn), không so đơn vị
 # đi kèm. Ở đây code quy cả hai bên ra giá trị thật rồi so.
-SCALE_WORDS = [("nghìn tỷ", 1e12), ("ngàn tỷ", 1e12), ("trillion", 1e12), ("billion", 1e9), ("million", 1e6),
-               ("thousand", 1e3), ("tỷ", 1e9), ("triệu", 1e6), ("nghìn", 1e3), ("ngàn", 1e3),
-               ("조", 1e12), ("억", 1e8), ("만", 1e4), ("bn", 1e9), ("mn", 1e6)]
-_SCALED = re.compile(r"(\d[\d.,]*\d|\d)\s*(" + "|".join(re.escape(w) for w, _ in SCALE_WORDS) + r")(?![a-zà-ỹ])",
-                     re.I)
+# Thứ tự: từ GHÉP đứng trước từ đơn cùng chữ đầu ("천만" trước "천", "nghìn tỷ" trước "nghìn") — regex thử lần lượt.
+# 03/12/2026 thêm 십만/백만/천만/십억/백억/천억/천 ("5천만 명" trước đó không được nhận) và cách viết "tỉ".
+SCALE_WORDS = [("nghìn tỷ", 1e12), ("ngàn tỷ", 1e12), ("nghìn tỉ", 1e12), ("ngàn tỉ", 1e12),
+               ("trillion", 1e12), ("billion", 1e9), ("million", 1e6),
+               ("thousand", 1e3), ("tỷ", 1e9), ("tỉ", 1e9), ("triệu", 1e6), ("nghìn", 1e3), ("ngàn", 1e3),
+               ("천억", 1e11), ("백억", 1e10), ("십억", 1e9), ("천만", 1e7), ("백만", 1e6), ("십만", 1e5),
+               ("조", 1e12), ("억", 1e8), ("만", 1e4), ("천", 1e3), ("bn", 1e9), ("mn", 1e6)]
+_SCALED = re.compile(r"(\d[\d.,]*\d|\d)(?:\s*-\s*|\s*)(" + "|".join(re.escape(w) for w, _ in SCALE_WORDS)
+                     + r")(?![a-zà-ỹ])(?!\s+lệ\b)", re.I)        # "13-billion-year-old"; "2 tỷ lệ" không phải 2 tỷ
 
 
 def _scaled_values(text: str, own_style: bool = False) -> list:
@@ -395,6 +399,61 @@ def _scaled_values(text: str, own_style: bool = False) -> list:
             return number_values(tok)
     return [(m.group(0), {n * scale[m.group(2).lower()] for n in nums(m.group(1))})
             for m in _SCALED.finditer(str(text or ""))]
+
+
+_NUMBER = re.compile(r"\d[\d.,]*\d|\d")
+
+
+def scaled_value_keys(text: str, first_only: bool = False) -> set:
+    """Khoá so sánh (chuỗi "%.10g") của mọi giá trị số trong văn bản: giá trị trơn VÀ giá trị đã nhân từ bậc đi
+    liền sau ("54만" -> 54 và 540000; "1.3 billion" -> 1.3 và 1300000000). first_only: chỉ con số ở ĐẦU `text` (cổng
+    chống bịa số gọi cho từng số của lời đọc). Dùng cho crew.unsourced_numbers: quy đổi đơn vị hợp lệ thì GIÁ TRỊ
+    bằng nhau, thay cho luật cũ "bỏ số 0 ở đuôi" quá lỏng."""
+    from .utils import number_values
+    scale = {w.lower(): v for w, v in SCALE_WORDS}
+    text = str(text or "")
+    keys = set()
+    for m in _NUMBER.finditer(text):
+        if first_only and m.start() != 0:
+            break
+        vals = number_values(m.group(0))
+        s = _SCALED.match(text, m.start())
+        if s and s.group(1) == m.group(0):
+            vals = vals | {v * scale[s.group(2).lower()] for v in vals}
+        keys |= {f"{v:.10g}" for v in vals}
+        if first_only:
+            break
+    return keys
+
+
+def compound_number_starts(text: str, keys: set) -> set:
+    """Vị trí bắt đầu của các con số thuộc một SỐ GHÉP có giá trị khớp nguồn: "25 tỷ 900 triệu" (= 259억),
+    "1억 2천만" (= 120 triệu). Cổng chống bịa số xét từng mảnh thì "900" không có trong nguồn dù cả số đúng."""
+    from .utils import number_values
+    scale = {w.lower(): v for w, v in SCALE_WORDS}
+    found = list(_SCALED.finditer(str(text or "")))
+    ok = set()
+    for a, b in zip(found, found[1:]):
+        big, small = scale[a.group(2).lower()], scale[b.group(2).lower()]
+        if text[a.end():b.start()].strip() or small >= big:
+            continue
+        totals = {f"{x * big + y * small:.10g}" for x in number_values(a.group(1)) for y in number_values(b.group(1))}
+        if totals & keys:
+            ok |= {a.start(), b.start()}
+    return ok
+
+
+# "cứ 100 người thì 23 người", "1,000명당", "인구 10만 명당": mẫu số tròn của cách nói tỷ lệ (đổi từ %), không phải số liệu
+PER_BASE = {"100", "1000", "10000", "100000"}
+PER_BEFORE = re.compile(r"(?:cứ|mỗi|trên|per|every|out of|인구)\s*$", re.I)
+PER_AFTER = re.compile(r"^\s*(?:명|người|가구|hộ|dân|people|adults?)?\s*(?:중|당)")
+
+
+def is_per_base(text: str, start: int, end: int) -> bool:
+    """Con số ở text[start:end] là mẫu số tròn (100 / 1.000 / 10.000 / 100.000) của cách nói "cứ N người"."""
+    if re.sub(r"[.,]", "", text[start:end]) not in PER_BASE:
+        return False
+    return bool(PER_BEFORE.search(text[max(0, start - 12):start]) or PER_AFTER.match(text[end:end + 12]))
 
 
 def scale_problems(texts, source: str) -> list:

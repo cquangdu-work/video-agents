@@ -19,7 +19,6 @@ from .claims import RATIO_TOLERANCE, TOLERANCE, _short, data_table
 from .sources.datatable import parse_vn_number, vn_number
 
 NOW = re.compile(r"(현재|지금|오늘날|요즘|최근|최신)")
-SEPARATOR = re.compile(r"[;:]|(?:,\s)|반면|하지만|그러나|한편")
 # đuôi động từ đổi theo cách chia: 미치다 -> 미칩니다 / 미쳐 / 미쳤다
 NEGATED = re.compile(r"(못\s*미[치칩쳐쳤]|미치지\s*못|못했|못한|못합|아직|않았|않는다|않습)")
 CATCH_UP = re.compile(r"(수준|같은|같다|맞먹|비슷|따라잡|도달|이르렀)")
@@ -65,14 +64,43 @@ def _known_pairs(summary: str) -> set:
     return known
 
 
+YEAR_BEFORE_NAME = re.compile(r"년?\s*")                 # "2024년 한국"
+NAME_BEFORE_YEAR = re.compile(r"(?:의|은|는|이|가)?\s*")   # "일본의 1990년", "한국은 2024년에"
+
+
+def _pair_years(text, mentions, years, order) -> dict:
+    """Năm nào đi với tên nào, theo VỊ TRÍ dính liền chứ không theo thứ tự xuất hiện (03/12/2026). Câu Hàn tự nhiên
+    "한국은 일본 1990년 수준에 2024년 도달" có năm thứ nhất thuộc tên THỨ HAI — ghép theo thứ tự thì tráo năm: chặn câu
+    đúng, cho qua câu sai. Ưu tiên "năm + tên" ("2024년 한국"), rồi "tên(의/은/는) + năm"; năm còn lại thuộc tên còn lại."""
+    got = {}
+    for pos, y in years:
+        after = next((lab for s, _, lab in mentions if s > pos + 4 and YEAR_BEFORE_NAME.fullmatch(text[pos + 4:s])),
+                     None)
+        if after and after not in got:
+            got[after] = (pos, y)
+    for pos, y in years:
+        if (pos, y) in got.values():
+            continue
+        before = next((lab for _, e, lab in mentions if e <= pos and NAME_BEFORE_YEAR.fullmatch(text[e:pos])), None)
+        if before and before not in got:
+            got[before] = (pos, y)
+    rest_years = [p for p in years if p not in got.values()]
+    rest_names = [lab for lab in order if lab not in got]
+    if len(rest_years) == 1 and len(rest_names) == 1:
+        got[rest_names[0]] = rest_years[0]
+    if len(got) != 2:                                    # không đọc được vị trí: thứ tự xuất hiện như trước
+        return {order[0]: years[0][1], order[1]: years[1][1]}
+    return {lab: y for lab, (_, y) in got.items()}
+
+
 def _check_catch_up(text, mentions, labels, table, known) -> str:
     if not CATCH_UP.search(text) or NEGATED.search(text):
         return ""
     years = _years(text)
     order = [lab for lab in dict.fromkeys(lab for _, _, lab in mentions)]
     got = {}
-    if len(years) == 2:                              # năm thứ nhất đi với tên thứ nhất (cả "2024년 한국",
-        got = {order[0]: years[0][1], order[1]: years[1][1]}     # lẫn "한국의 2024년 수치")
+    if len(years) == 2:                              # "2024년 한국 … 1990년 일본", "한국의 2024년 수치",
+        got = _pair_years(text, mentions, years, order)          # "한국은 일본 1990년 수준에 2024년 도달"
     elif len(years) == 1 and NOW.search(text):       # "현재 한국은 1990년 일본 수준": tên không có năm = năm mới nhất
         pos, y = years[0]
         near = min(mentions, key=lambda m: abs(m[0] - pos))[2]

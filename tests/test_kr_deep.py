@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import sqlite3
 import unittest
 from datetime import date
 from pathlib import Path
@@ -148,7 +149,30 @@ class MonthlyTest(unittest.TestCase):
             w = datatable.parse_world_table(item["summary"])
         self.assertEqual((w["unit"], w["period"]), ("전년 동월 대비 %", "2026년 8월"))
         self.assertAlmostEqual(w["items"][0]["value"], 13.0)
+        # mốc tháng chưa ghi khi ý tưởng chưa vào kho (03/12/2026) -> lượt sau dựng lại được
+        self.assertIsNotNone(self.run_with({**months, 202508: 1.0, 202608: 1.13}))
+        self.state.update(item["state"])                       # db.insert_raw_ideas ghi sau khi nạp xong
         self.assertIsNone(self.run_with({**months, 202508: 1.0, 202608: 1.13}))
+
+    def test_two_series_of_one_table_get_different_urls(self):
+        # "출생아 수" và "혼인 건수" cùng bảng DT_1B8000G: trước 03/12/2026 cùng địa chỉ -> ý tưởng thứ hai bị loại
+        births = kosis.page_url(self.T, 202608, pick=True)
+        marriages = kosis.page_url(dict(self.T, name="혼인 건수", pick={"A": "혼인건수(건)"}), 202608, pick=True)
+        self.assertNotEqual(births, marriages)
+        sido = {"org": "101", "tbl": "DT_1YL20631", "item": "고령인구비율"}
+        self.assertEqual(kosis.page_url(sido, 2024, level=True),     # bản 시도 giữ địa chỉ cũ
+                         "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1YL20631#nam-2024")
+        self.assertNotEqual(kosis.page_url(dict(sido, level="sgg"), 2024, level=True),
+                            kosis.page_url(sido, 2024, level=True))
+
+    def test_month_marker_is_written_only_when_the_idea_is_stored(self):
+        from src import db
+        con = sqlite3.connect(":memory:"); con.row_factory = sqlite3.Row
+        con.executescript(db._SCHEMA)
+        item = {"title": "이번 달 통계", "summary": "s", "url": "u1", "source": kosis.SOURCE_NAME, "lang": "ko",
+                "state": {"kosis_seen_x": "202608"}}
+        self.assertEqual(db.insert_raw_ideas(con, [item]), 1)
+        self.assertEqual(db.get_state(con, "kosis_seen_x"), "202608")
 
     def test_yoy_table_not_used_as_raw_values_by_claims(self):
         self.run_with({202507: 1.0, 202607: 1.1})

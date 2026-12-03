@@ -99,7 +99,7 @@ LABEL_AT_KO = {"KOR": (138.5, 24.5), "JPN": (141.0, 14.5)}
 
 # Bản đồ 17 시도 (24/11/2026): Dokdo thuộc 경상북도 (KR-47) -> cùng màu 경북, có tên; chữ "동해" ở vùng biển giữa
 # bờ Gangwon và Ulleungdo. Toạ độ chữ đặt ở vùng biển trống (đã dựng thử).
-KR_DOKDO = ("KR-47", [(131.87, 37.24)], (131.87, 36.98), "center")
+KR_DOKDO = ("KR-47", [(131.87, 37.24)], (131.87, 36.98), "middle")   # SVG textAnchor: "middle" ("center" không hợp lệ -> trình duyệt lùi về "start", chữ lệch phải)
 KR_SEAS = [("동해", (130.3, 38.1))]
 SEOUL_BBOX = (126.76, 37.41, 127.19, 37.72)      # ô phóng to Seoul trên bản đồ 시군구 (25 구 quá nhỏ ở cỡ cả nước)
 

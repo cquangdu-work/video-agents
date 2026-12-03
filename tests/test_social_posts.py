@@ -38,6 +38,10 @@ class FbPostTextTest(unittest.TestCase):
         self.assertTrue(any("không có trong nguồn" in p for p in bad))
         self.assertTrue(any("link" in p for p in fb_post.problems(GOOD + " https://x.com", IDEA, VOICES)))
         self.assertTrue(any("độ dài" in p for p in fb_post.problems("Ngắn quá.", IDEA, VOICES)))
+        # câu hỏi mở cuối bài không được thành lời khuyên (03/12/2026: bài viết từng không qua cổng lời khuyên)
+        advice = GOOD.replace("Bạn nghĩ nơi bạn sống đã xanh hơn so với 10 năm trước chưa?",
+                              "Vì vậy bạn nên trồng thêm cây quanh nhà.")
+        self.assertTrue(any(p.startswith("lời khuyên") for p in fb_post.problems(advice, IDEA, VOICES)))
 
     def test_draft_retries_then_gives_up(self):
         answers = iter([GOOD.replace("47,2%", "99%"), GOOD + "\n#rung #moitruong"])

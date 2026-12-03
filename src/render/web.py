@@ -244,7 +244,8 @@ ICON_KEYWORDS_KO = [
     (r"임금|달러|지출|물가", "coins"), (r"세계|글로벌|국제", "globe"), (r"격차|차이|배", "arrow-left-right"),
     (r"년간|기간|세월", "hourglass"), (r"목표", "target"),
 ]
-_YEAR = re.compile(r"\b(1[89]\d\d|20\d\d)\b")
+# không dùng \b phía sau: "2024년" (chữ Hàn là ký tự \w) không có ranh giới từ -> kênh Hàn không bao giờ bắt được năm
+_YEAR = re.compile(r"(?<![\w.,])(1[89]\d\d|20\d\d)(?=년|[^\w.,]|[.,](?!\d)|$)")
 
 
 def pick_icon(*texts):

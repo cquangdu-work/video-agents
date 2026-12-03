@@ -27,6 +27,21 @@ SOURCE_NAME = KOSIS_SOURCE
 META_URL = "https://kosis.kr/openapi/statisticsData.do"
 DATA_URL = "https://kosis.kr/openapi/Param/statisticsParameterData.do"
 PAGE = "https://kosis.kr/statHtml/statHtml.do?orgId={org}&tblId={tbl}#nam-{end}"
+
+
+def page_url(t: dict, end, level: bool = False, pick: bool = False) -> str:
+    """Địa chỉ nguồn = khoá chống trùng của ý tưởng (ideas.source_url UNIQUE). Phải KHÁC nhau cho mọi ý tưởng khác nhau
+    (03/12/2026): trước đây "출생아 수" và "혼인 건수" (cùng bảng DT_1B8000G) ra cùng một địa chỉ -> ý tưởng thứ hai bị
+    loại vì trùng; bản đồ 시군구 trùng địa chỉ bản 시도 của cùng bảng -> một khi bản 시도 thành video thì bản 시군구
+    không bao giờ vào kho. Bản 시도 / bảng không lọc mục giữ NGUYÊN địa chỉ cũ (ý tưởng cũ không bị nạp lại)."""
+    url = PAGE.format(org=t["org"], tbl=t["tbl"], end=end)
+    if level and t.get("level") == "sgg":
+        url += "-sgg"
+    if pick and (t.get("item") or t.get("pick")):
+        import hashlib
+        tag = f"{t.get('item') or ''}|{sorted((t.get('pick') or {}).items())}"
+        url += "-" + hashlib.sha1(tag.encode("utf-8")).hexdigest()[:8]
+    return url
 TIMEOUTS = (60, 90)
 RETRY_PAUSE = 10
 TOTAL_NAMES = {"계", "합계", "총계"}
@@ -388,7 +403,7 @@ def build_province_map(t: dict, today: date = None):
     return {
         "title": f"한국 지도: {year}년 {level}별 {name} — 1위 {nm[top]}, 최하위 {nm[bottom]}",
         "summary": "\n".join(lines),
-        "url": PAGE.format(org=t["org"], tbl=t["tbl"], end=year),
+        "url": page_url(t, year, level=True),
         "source": SOURCE_NAME,
         "lang": lang.code(),
     }
@@ -526,14 +541,16 @@ def build_monthly_map(t: dict, today: date = None, force: bool = False):
         lines.append(series_line(f"전국 {m}월", same))           # 같은 달 10년 -> biểu đồ đường
     lines.append(region_table_line(y, {nm[c]: v for c, v in table.items()}, None if yoy_map else nat.get(latest),
                                    unit="전년 동월 대비 " + map_unit if yoy_map else unit, period=f"{y}년 {m}월"))
-    _seen(key, str(latest))
     head = (f"전국 {val(nat[latest])}" if latest in nat else f"1위 {nm[top]}")
     return {
         "title": f"이번 달 통계: {y}년 {m}월 {name} — {head}",
         "summary": "\n".join(lines).replace(" ()", ""),
-        "url": PAGE.format(org=t["org"], tbl=t["tbl"], end=latest),
+        "url": page_url(t, latest, pick=True),
         "source": SOURCE_NAME,
         "lang": lang.code(),
+        # mốc "tháng đã ra ý tưởng" chỉ ghi khi ý tưởng đã VÀO KHO (db.insert_raw_ideas) — trước 03/12/2026 ghi ngay ở
+        # đây, ý tưởng bị loại khi nạp (trùng địa chỉ) là mất hẳn số liệu tháng đó
+        "state": {key: str(latest)},
     }
 
 

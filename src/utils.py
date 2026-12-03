@@ -21,8 +21,32 @@ def norm_title(title: str) -> str:
     return " ".join(s.split())
 
 
+_STOPWORDS_KO = {"대한", "위한", "있는", "없는", "하는", "되는", "그리고", "통해", "얼마나", "어떻게", "무엇"}
+# trợ từ dính đuôi danh từ Hàn ("한국의", "일본과", "인구가") — dài trước, ngắn sau
+_JOSA = ("으로", "에서", "에게", "보다", "까지", "부터", "의", "은", "는", "을", "를", "이", "가", "에", "와", "과", "로")
+_HANGUL = re.compile(r"[가-힣]")
+
+
+def _ko_stem(w: str) -> str:
+    for j in _JOSA:
+        if w.endswith(j) and len(w) - len(j) >= 2:
+            return w[:-len(j)]
+    return w
+
+
 def title_tokens(title: str) -> set:
-    return {w for w in norm_title(title).split() if w not in _STOPWORDS and len(w) > 2}
+    """Từ khoá của tiêu đề. Chữ Hàn: GIỮ từ 2 âm tiết (한국, 일본, 인구, 수명...) và bỏ trợ từ dính đuôi — trước
+    03/12/2026 luật "dài hơn 2 ký tự" xoá gần hết danh từ Hàn: hai tiêu đề giống hệt nhau có độ giống 0, chống trùng ý
+    tưởng / chống chép tiêu đề kênh lớn / khớp video TikTok đều vô hiệu ở kênh Hàn."""
+    out = set()
+    for w in norm_title(title).split():
+        if _HANGUL.search(w):
+            w = _ko_stem(w)
+            if len(w) >= 2 and w not in _STOPWORDS_KO:
+                out.add(w)
+        elif w not in _STOPWORDS and len(w) > 2:
+            out.add(w)
+    return out
 
 
 def similarity(a: str, b: str) -> float:
@@ -61,12 +85,34 @@ def number_values(text: str) -> set:
     So theo GIÁ TRỊ thì "4,9" khớp "4,90"; so chuỗi chữ số ("49" với "490") thì không."""
     out = set()
     for tok in re.findall(r"\d[\d.,]*\d|\d", str(text)):
-        for cand in (tok.replace(".", "").replace(",", "."), tok.replace(",", "")):
+        # Dấu NHÓM NGHÌN chỉ hợp lệ khi theo sau là ĐÚNG 3 chữ số (03/12/2026): trước đây "1.3" cũng được đọc kiểu Việt
+        # thành 13 và "1,3" đọc kiểu Anh thành 13 -> "130억" khớp "1.3 billion", "13 tỷ" khớp "1,3 tỷ" (sai 10 lần
+        # mà cổng bậc đơn vị cho qua).
+        if _groups_ok(tok, "."):
             try:
-                out.add(float(cand))
+                out.add(float(tok.replace(".", "").replace(",", ".")))      # kiểu Việt: 2.462 / 4,9
+            except ValueError:
+                pass
+        if _groups_ok(tok, ","):
+            try:
+                out.add(float(tok.replace(",", "")))                        # kiểu Anh / Hàn: 2,462 / 4.9
             except ValueError:
                 pass
     return out
+
+
+def _groups_ok(tok: str, sep: str) -> bool:
+    """`sep` dùng làm dấu nhóm nghìn trong `tok` có hợp lệ không: mọi nhóm sau dấu đều đúng 3 chữ số (phần thập phân —
+    sau dấu còn lại — không tính). Không có `sep` thì luôn hợp lệ."""
+    if sep not in tok:
+        return True
+    dec = "," if sep == "." else "."
+    if tok.count(dec) > 1:
+        return False
+    whole, _, frac = tok.partition(dec)
+    if sep in frac:                       # "1,234.5" đọc kiểu Việt: dấu nghìn nằm SAU dấu thập phân -> không hợp lệ
+        return False
+    return all(len(g) == 3 for g in whole.split(sep)[1:])
 
 
 def spec_values(params: dict) -> list:

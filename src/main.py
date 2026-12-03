@@ -266,7 +266,7 @@ def _script_one(crew, idea: dict, source_text: str, cfg: dict, recent_hooks: lis
     # (bắt kiểu hook "99% người..." tự chế), từng câu so sánh phải khớp bảng số (bắt kiểu "Hàn Quốc
     # 2025 mới đạt mức Việt Nam có từ 1990" — sai mà mọi con số đều có trong nguồn, ca thật #46)
     unsourced = crew.unsourced_numbers(script, idea, source_text)
-    wrong_cmp = crew.content_problems(script, idea.get("summary"))
+    wrong_cmp = crew.content_problems(script, idea.get("summary"), source_text)
     if not fc.get("pass") or unsourced or wrong_cmp:
         feedback = "\n".join(
             [f"- SAI: {v.get('claim', '')} -> {v.get('note', '')}"
@@ -283,9 +283,12 @@ def _script_one(crew, idea: dict, source_text: str, cfg: dict, recent_hooks: lis
                                    recent_hooks=recent_hooks, **learned)
         fc = crew.fact_check(script, idea, source_text, cfg)
         unsourced = crew.unsourced_numbers(script, idea, source_text)
-        wrong_cmp = crew.content_problems(script, idea.get("summary"))
-    # Cổng cuối: chỉ lỗi CHẶN (lỗi "nhắc" như câu kết chưa quay lại hook chỉ dùng khi viết lại)
-    problems = crew.script_problems(script, cfg, include_soft=False)
+        wrong_cmp = crew.content_problems(script, idea.get("summary"), source_text)
+    # Cổng cuối: chỉ lỗi CHẶN (lỗi "nhắc" như câu kết chưa quay lại hook chỉ dùng khi viết lại). Truyền cả cách mở của
+    # các video gần đây (03/12/2026): trước đây cổng cuối bỏ quên, bản viết lại lặp cách mở vẫn được "verified"
+    from . import story
+    openers = [story.opener(h) for h in (recent_hooks or [])]
+    problems = crew.script_problems(script, cfg, openers, include_soft=False)
     if unsourced:
         problems.append("con số không có trong bài nguồn: " + ", ".join(unsourced))
     problems += [f"nội dung — {p}" for p in wrong_cmp]
@@ -294,14 +297,18 @@ def _script_one(crew, idea: dict, source_text: str, cfg: dict, recent_hooks: lis
         fc["standard_problems"] = problems
         log.warning("Kịch bản cho “%s” hụt chuẩn (%s) — giữ ở trạng thái nháp, không dựng",
                     idea["title"][:50], "; ".join(problems))
+    status = "verified" if fc.get("pass") and not problems else "draft"
     # Nguồn thứ hai (Our World in Data cho số liệu World Bank) — lưu kèm hồ sơ kiểm chứng để Du
-    # xem lúc duyệt; không chặn kịch bản (hai cơ quan thống kê có thể ước tính khác nhau đôi chút)
-    try:
-        from . import second_source
-        fc["second_source"] = second_source.check(idea, second_source.scale_for(idea.get("summary"), cfg))
-    except Exception as exc:
-        log.warning("Kiểm chứng nguồn thứ hai lỗi (bỏ qua): %s", exc)
-    return script, fc, "verified" if fc.get("pass") and not problems else "draft"
+    # xem lúc duyệt; không chặn kịch bản (hai cơ quan thống kê có thể ước tính khác nhau đôi chút).
+    # Chỉ cho kịch bản ĐẠT (03/12/2026): bài báo đi qua tìm kiếm Google TRẢ PHÍ — kịch bản nháp không bao giờ được dựng.
+    # Nháp được chọn lại về sau thì review.second_source_line đối chiếu lúc gửi duyệt.
+    if status == "verified":
+        try:
+            from . import second_source
+            fc["second_source"] = second_source.check(idea, second_source.scale_for(idea.get("summary"), cfg))
+        except Exception as exc:
+            log.warning("Kiểm chứng nguồn thứ hai lỗi (bỏ qua): %s", exc)
+    return script, fc, status
 
 
 def main():
