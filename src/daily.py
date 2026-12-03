@@ -450,6 +450,18 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
             problems.append(f"Bước ý tưởng/kịch bản lỗi ({tail.splitlines()[0]})" + (f"\n→ {hint}" if hint else ""))
 
     candidates = pick_candidates(con, cfg)
+    if skip_ideas and not dry_run and not [c for c in candidates if not clashes(c, todays_mix(con, cfg))]:
+        # LƯỢT BÙ CHIỀU (--skip-ideas) mà ngày còn thiếu video và KHÔNG còn kịch bản nào dựng được -> viết mới ngay
+        # (03/12/2026: kênh Hàn sáng 0/4 kịch bản qua cổng, lượt 18:40 im lặng vì chỉ dựng kịch bản đã có — ngày chỉ ra
+        # 1 video). Hạn mức model hồi lúc 17:00 giờ Hàn, trước cả hai lượt bù.
+        log.info("Lượt bù: không còn kịch bản nào dựng được — viết kịch bản mới")
+        ok, tail = runner("Săn ý tưởng + viết kịch bản (lượt bù)", "ideas",
+                          ["-m", "src.main", "--no-telegram"], log_file)
+        if not ok:
+            hint = explain(tail)
+            problems.append(f"Bước ý tưởng/kịch bản (lượt bù) lỗi ({tail.splitlines()[0]})"
+                            + (f"\n→ {hint}" if hint else ""))
+        candidates = pick_candidates(con, cfg)
     if dry_run:
         print(f"Cần {want - already} video. Ứng viên theo thứ tự ưu tiên:")
         for c in candidates:

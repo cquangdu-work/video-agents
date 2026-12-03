@@ -238,7 +238,9 @@ daily:
   # Biên kịch 4-9/20 lượt gọi, TTS 1 lượt/video. Hai video cùng ngày phải KHÁC mảng và KHÁC dạng (daily.clashes),
   # đăng 12:00 + 19:00; bài viết ảnh Facebook/Instagram vẫn 1 bài/ngày (posts_per_day). Lùi về 1: sửa videos_per_day.
   shortlist: 3
-  extra_script_tries: 1
+  # 03/12/2026: 1 -> 3. Tỷ lệ kịch bản Hàn qua cổng chỉ 25-75%/ngày (đo 26/11-03/12) — 4 lần thử thường không đủ 2 bản
+  # đạt (01/12, 03/12 chỉ ra 1 video). Vòng viết dừng ngay khi đủ bản đạt: ngày tốt không tốn thêm lượt gọi.
+  extra_script_tries: 3
   videos_per_day: 2
   posts_per_day: 1
   cadence_since: "2026-11-25"   # báo cáo tuần so trước/sau ngày đổi nhịp (growth.cadence_lines, luật lùi sau 2 tuần)

@@ -289,6 +289,15 @@ class RunTest(DailyCase):
         self.assertIn("chưa có video", self.msgs[0])
         self.assertIn("Bước ý tưởng/kịch bản lỗi", self.msgs[0])
 
+    def test_afternoon_retry_writes_new_scripts_only_when_nothing_is_left(self):
+        # ca thật 03/12/2026 kênh Hàn: sáng 0/4 kịch bản qua cổng, lượt bù 18:40 không có gì để dựng -> ngày 1 video
+        self.assertEqual(daily.run_daily(skip_ideas=True, runner=self.runner()), 0)
+        self.assertEqual(self.ran, [("ideas", "-")])
+        self.ran.clear()
+        self.script(1, 26.5)                             # còn kịch bản đạt: lượt bù chỉ dựng, không viết thêm
+        self.assertEqual(daily.run_daily(skip_ideas=True, runner=self.runner()), 1)
+        self.assertNotIn(("ideas", "-"), self.ran)
+
     def test_two_videos_a_day_keep_spare_attempts(self):
         # kênh Hàn 2 video/ngày, max_attempts 2: trước 03/12/2026 trần là 2 lượt cho CẢ ngày -> hỏng 2 kịch bản đầu
         # là thôi, dù kịch bản thứ 3 tốt. Giờ max_attempts tính cho mỗi video cần làm (2 x 2 = 4 lượt)
