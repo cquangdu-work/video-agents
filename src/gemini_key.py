@@ -27,7 +27,7 @@ def probe(key: str, post=None) -> str:
     try:
         r = (post or requests.post)(
             f"https://generativelanguage.googleapis.com/v1beta/models/{PROBE_MODEL}:generateContent",
-            params={"key": key}, timeout=30, json={"contents": [{"parts": [{"text": "1"}]}],
+            headers={"x-goog-api-key": key}, timeout=30, json={"contents": [{"parts": [{"text": "1"}]}],
                                                    "generationConfig": {"maxOutputTokens": 1}})
     except requests.RequestException:
         return "error"
@@ -44,15 +44,24 @@ def probe(key: str, post=None) -> str:
     return "error"
 
 
-def ensure(notify: bool = True, post=None) -> str:
-    """Bảo đảm GEMINI_API_KEY của tiến trình này dùng được. -> "primary" | "fallback" | "skip"."""
-    if os.getenv("GEMINI_KEY_CHECKED"):              # tiến trình cha đã kiểm (bước con của daily)
+_PRIMARY = {}            # khoá chính ban đầu của tiến trình (trước khi bị đổi sang dự phòng)
+
+
+def ensure(notify: bool = True, post=None, force: bool = False) -> str:
+    """Bảo đảm GEMINI_API_KEY của tiến trình này dùng được. -> "primary" | "fallback" | "skip".
+    force: kiểm lại dù đã kiểm (bot duyệt chạy nhiều ngày gọi mỗi ngày một lần — 03/12/2026: trước đây chỉ kiểm lúc
+    khởi động, khoá chính bị chặn sau đó thì bot dùng khoá hỏng mãi; khoá chính dùng được lại thì vẫn ở khoá dự phòng)."""
+    if os.getenv("GEMINI_KEY_CHECKED") and not force:    # tiến trình cha đã kiểm (bước con của daily)
         return "skip"
     os.environ["GEMINI_KEY_CHECKED"] = "1"
-    key, fallback = os.getenv("GEMINI_API_KEY"), os.getenv("GEMINI_API_KEY_FALLBACK")
+    current, fallback = os.getenv("GEMINI_API_KEY"), os.getenv("GEMINI_API_KEY_FALLBACK")
+    if _PRIMARY.get("key") is None or current not in (_PRIMARY["key"], fallback):
+        _PRIMARY["key"] = current                         # lần đầu, hoặc khoá được đổi từ bên ngoài
+    key = _PRIMARY["key"]
     if not key or not fallback or key == fallback:
         return "skip"
     if probe(key, post) != "blocked":
+        os.environ["GEMINI_API_KEY"] = key               # khoá chính dùng được (lại): quay về khoá chính
         return "primary"
     if probe(fallback, post) == "blocked":
         log.error("Cả khoá Gemini chính lẫn dự phòng đều bị Google chặn")

@@ -73,6 +73,21 @@ def _update(fn):
         return out
 
 
+def _read() -> dict:
+    """Chỉ ĐỌC file đếm (khoá đọc): used() / breakdown() trước 03/12/2026 đi qua _update — mỗi lần hỏi là một lần khoá
+    ghi + xoá trắng + ghi lại file."""
+    try:
+        with open(path(), encoding="utf-8") as f:
+            try:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_SH)
+            except ImportError:
+                pass
+            return json.loads(f.read() or "{}")
+    except FileNotFoundError:
+        return {}
+
+
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -115,7 +130,7 @@ def spend(kind: str, n: int = 1, now: datetime = None) -> None:
 
 def used(now: datetime = None) -> int:
     try:
-        return int(_update(lambda data: data.get(quota_day(now), 0)))
+        return int(_read().get(quota_day(now), 0))
     except Exception as exc:
         log.warning("Không đọc được bộ đếm hạn mức YouTube: %s", exc)
         return 0
@@ -128,7 +143,7 @@ def can_upload(now: datetime = None) -> bool:
 def breakdown(days: int = 7, now: datetime = None) -> list:
     """[(ngày, tổng, {việc: đơn vị})] của `days` ngày hạn mức gần nhất (mới nhất cuối)."""
     try:
-        data = _update(lambda d: json.loads(json.dumps(d)))
+        data = _read()
     except Exception as exc:
         log.warning("Không đọc được bộ đếm hạn mức YouTube: %s", exc)
         return []

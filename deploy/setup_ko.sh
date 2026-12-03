@@ -47,7 +47,10 @@ echo "== 3/4 .env của kênh Hàn =="
 if [[ ! -f "$KO/.env" ]]; then
     # chép khoá dùng chung (Gemini, YouTube API/OAuth client, KOSIS...), bỏ thứ phải RIÊNG
     # (giữ FACEBOOK_APP_ID/SECRET: cùng app Meta, kênh Hàn dùng để kết nối Trang liên kết Instagram)
-    grep -v -E '^(TELEGRAM_BOT_TOKEN|TIKTOK_|CHANNEL_CONFIG)=' "$VI/.env" > "$KO/.env"
+    # (03/12/2026: mẫu cũ '^(…|TIKTOK_|…)=' không khớp TIKTOK_CLIENT_KEY= và quên FACEBOOK_PAGE_ID= -> cài mới là kênh
+    # Hàn trỏ nhầm Trang Facebook tiếng Việt). Tạo file với quyền 600 ngay từ đầu (umask 077).
+    (umask 077 && grep -v -E '^(TELEGRAM_BOT_TOKEN|TIKTOK_[A-Z0-9_]*|FACEBOOK_PAGE_ID|CHANNEL_CONFIG)=' \
+        "$VI/.env" > "$KO/.env")
     {
         echo ""
         echo "# --- kênh tiếng Hàn (deploy/setup_ko.sh) ---"
@@ -66,21 +69,8 @@ grep -q '^CHANNEL_CONFIG=config/channel_ko.yaml' "$KO/.env" || { echo "LỖI: .e
 echo "== 4/4 Lịch chạy (systemd cấp người dùng, tên có -ko) =="
 UNIT_DIR="$HOME/.config/systemd/user"
 mkdir -p "$UNIT_DIR"
-mk() {  # mk <file mẫu> <tên mới> [sed thêm]
-    sed -e "s#@REPO@#$KO#g" -e "s#video-agents:#video-agents-ko:#" ${3:+-e "$3"} "$VI/deploy/$1" > "$UNIT_DIR/$2"
-}
-# Giờ LỆCH kênh Việt (06:00 / 17:40 / CN 21:00) để hai bản không dựng video cùng lúc (RAM của VM)
-mk video-agents-daily.service        video-agents-ko-daily.service
-mk video-agents-daily.timer          video-agents-ko-daily.timer        "s#06:00:00#07:30:00#"
-mk video-agents-daily-retry.service  video-agents-ko-daily-retry.service
-mk video-agents-daily-retry.timer    video-agents-ko-daily-retry.timer  "s#17:40:00#18:40:00#"
-mk video-agents-weekly.service       video-agents-ko-weekly.service
-mk video-agents-weekly.timer         video-agents-ko-weekly.timer       "s#21:00:00#22:30:00#"
-mk video-agents-review.service       video-agents-ko-review.service
-# Video dài hằng tuần (Du bật 21/11/2026): thứ Bảy 11:30 — kênh Việt 09:30 dựng mất ~27 phút (đo 21/11)
-mk video-agents-longform.service     video-agents-ko-longform.service
-mk video-agents-longform.timer       video-agents-ko-longform.timer     "s#09:30:00#11:30:00#"
-# timer gọi đúng service cùng tên (-ko-) vì systemd ghép theo tên file
+# Giờ LỆCH kênh Việt (06:00 / 17:40 / CN 21:00 / T7 09:30): xem deploy/render_units.sh
+bash "$VI/deploy/render_units.sh" ko "$KO" "$UNIT_DIR" "$VI"
 systemctl --user daemon-reload
 echo
 echo "Xong phần cài. CHƯA bật lịch chạy. Khi đã có bot Telegram mới (TELEGRAM_BOT_TOKEN trong $KO/.env):"

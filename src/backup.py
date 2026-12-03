@@ -11,6 +11,7 @@ Khôi phục: tắt bot + timer (cuối deploy/setup_vm.sh), chép file .db đè
 bật lại.
 """
 import logging
+import os
 import sqlite3
 import zipfile
 from datetime import datetime, timezone
@@ -32,13 +33,18 @@ def snapshot(now: datetime = None, keep: int = KEEP) -> Path:
     out_dir = backup_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"pipeline-{now:%Y%m%d}.db"
-    src = sqlite3.connect(str(db.DB_PATH))
-    dst = sqlite3.connect(str(out))
+    # Ghi ra file tạm rồi đổi tên (03/12/2026): sập giữa chừng không để lại bản sao lưu dở dang đè lên bản tốt cùng
+    # ngày. Chép từng 100 trang, nghỉ ngắn giữa các đợt: bot duyệt / daily vẫn ghi được DB trong lúc sao lưu.
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    src = sqlite3.connect(str(db.DB_PATH), timeout=30)
+    dst = sqlite3.connect(str(tmp))
     try:
-        src.backup(dst)
+        src.backup(dst, pages=100, sleep=0.05)
     finally:
         dst.close()
         src.close()
+    os.replace(tmp, out)
     for old in sorted(out_dir.glob("pipeline-*.db"))[:-keep]:
         old.unlink(missing_ok=True)
     log.info("Sao lưu DB -> %s", out)
@@ -69,12 +75,12 @@ def send_weekly(now: datetime = None) -> bool:
     if size > 45 * 1024 * 1024:
         log.warning("Gói sao lưu %.1f MB quá lớn cho Telegram — chỉ giữ trên VM", size / 1e6)
         return False
-    tg.send_document(out, caption=lang.pick(
+    sent = tg.send_document(out, caption=lang.pick(
         vi=f"💾 Sao lưu tuần ({size / 1e6:.1f} MB): DB + những gì các agent đã học. Giữ tin này; khôi phục: xem"
            " src/backup.py.",
         ko=f"💾 Sao lưu tuần kênh Hàn ({size / 1e6:.1f} MB): DB + những gì các agent đã học. Giữ tin này; khôi phục:"
            " xem src/backup.py."))
-    return True
+    return bool(sent)        # Telegram từ chối / mất mạng -> False (báo cáo tuần không ghi "đã gửi sao lưu" sai)
 
 
 def cleanup_old_renders(con=None, keep_days: int = 21, now: datetime = None, root: Path = None) -> int:

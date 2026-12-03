@@ -75,9 +75,7 @@ def _data() -> dict:
 
 
 def _save(craft: dict) -> None:
-    d = store.load_learned()            # file hỏng thì báo lỗi, không ghi đè mất những thứ đã học
-    d["craft"] = craft
-    store.save_learned(d)
+    store.set_learned("craft", craft)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
 
 
 def profile() -> str:
@@ -94,12 +92,40 @@ def profile() -> str:
 
 
 # ------------------------------------------------------------------ đọc nguồn
+def public_url(url: str) -> str:
+    """Chỉ cho đọc địa chỉ http(s) trỏ ra Internet công cộng (03/12/2026): link do Du / báo cáo Deep Research / kết quả
+    tìm kiếm đưa vào, đọc bằng requests hoặc Chromium chạy --no-sandbox trên VM — không được chạm 127.0.0.1, mạng nội
+    bộ 10.x / 192.168.x, hay địa chỉ metadata của máy đám mây (169.254.169.254: lộ thông tin / khoá của VM)."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+    u = urlparse(str(url or ""))
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError(f"chỉ đọc link http(s): {str(url)[:80]}")
+    try:
+        infos = socket.getaddrinfo(u.hostname, None)
+    except socket.gaierror as exc:
+        raise ValueError(f"không phân giải được {u.hostname}: {exc}") from exc
+    for info in infos:
+        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
+            raise ValueError(f"địa chỉ nội bộ bị chặn: {u.hostname}")
+    return url
+
+
 def _get(url: str) -> bytes:
     import requests
-    r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0 (compatible; video-agents/1.0)",
-                                               "Accept-Language": "en-US,en;q=0.8"})
-    r.raise_for_status()
-    return r.content
+    from urllib.parse import urljoin
+    # tự đi theo chuyển hướng để kiểm từng chặng (chuyển hướng sang địa chỉ nội bộ cũng bị chặn)
+    for _ in range(6):
+        r = requests.get(public_url(url), timeout=30, allow_redirects=False,
+                         headers={"User-Agent": "Mozilla/5.0 (compatible; video-agents/1.0)",
+                                  "Accept-Language": "en-US,en;q=0.8"})
+        if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("Location"):
+            url = urljoin(url, r.headers["Location"])
+            continue
+        r.raise_for_status()
+        return r.content
+    raise RuntimeError("chuyển hướng quá nhiều lần")
 
 
 def _browser() -> str:
@@ -118,7 +144,7 @@ def _render(url: str) -> bytes:
     Chromium của Remotion (headless_shell) treo với các trang này -> dùng bản Chromium của hệ thống."""
     import subprocess
     out = subprocess.run([_browser(), "--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=10000",
-                          "--dump-dom", url], capture_output=True, timeout=180).stdout
+                          "--dump-dom", public_url(url)], capture_output=True, timeout=180).stdout
     if not out:
         raise RuntimeError("Chromium không trả về trang")
     return out
@@ -585,7 +611,7 @@ def _gemini_call(body: dict, post=None, timeout: int = 300, key: str = None, par
     for attempt, wait in enumerate((20, 60, None)):
         try:
             r = post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                     params={"key": key or os.getenv("GEMINI_API_KEY")}, json=body, timeout=timeout)
+                     headers={"x-goog-api-key": key or os.getenv("GEMINI_API_KEY") or ""}, json=body, timeout=timeout)
             if getattr(r, "status_code", 200) in (500, 503) and wait:
                 log.info("Học nghề: Gemini quá tải (%s) — chờ %s giây", r.status_code, wait)
                 time.sleep(wait)
@@ -625,8 +651,10 @@ def gemini(parts: list, video: bool = False, post=None, timeout: int = 300, tool
 
 def scrub(exc) -> str:
     """Lời báo lỗi HTTP chứa cả địa chỉ gọi, trong đó có khoá API (?key=…) — che đi trước khi ghi log (29/11/2026: log
-    lượt chạy thử trên VM in ra phần đầu khoá Gemini)."""
-    return re.sub(r"key=[^&\s)]+", "key=***", str(exc))[:200]
+    lượt chạy thử trên VM in ra phần đầu khoá Gemini). Bộ che chung src/redact.py (03/12/2026: thêm apiKey=,
+    access_token=, client_secret=, token Meta / Google / Telegram; không phân biệt hoa thường)."""
+    from .redact import scrub as _scrub
+    return _scrub(exc)[:200]
 
 
 def _norm(s: str) -> list:
@@ -1469,10 +1497,15 @@ def main():
     ap = argparse.ArgumentParser(description="Agent Học nghề YouTube")
     ap.add_argument("--dry-run", action="store_true", help="Đọc + trích, in ra; không ghi DB, không gửi Telegram")
     ap.add_argument("--show", action="store_true", help="In bảng đồng thuận + bài học mới nhất")
+    ap.add_argument("--queue", action="store_true", help="Đọc ngay các link Du gửi (/hocnghe them) rồi báo Du — bot duyệt"
+                                                         " gọi trong tiến trình riêng (src/isolate.py)")
     args = ap.parse_args()
     from .main import load_config
     con = db.connect()
     try:
+        if args.queue:
+            process_queue(con)
+            return
         if args.show:
             print(status_text(con))
             print(writer_block() + producer_block() + metadata_block())

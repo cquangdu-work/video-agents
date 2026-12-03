@@ -233,24 +233,20 @@ def add_rule(text: str) -> list:
     """Du dạy một luật (Telegram /hoc …). Trùng thì bỏ qua; giữ tối đa MAX_RULES luật mới nhất.
     (Đọc file KHÔNG qua _safe: file hỏng thì báo lỗi chứ không ghi đè mất những thứ đã học.)"""
     text = " ".join(str(text or "").split())[:300]
-    data = store.load_learned()
-    current = [r for r in data.get("du_rules") or [] if isinstance(r, dict) and r.get("text")]
-    if text and all(r["text"].lower() != text.lower() for r in current):
-        current.append({"text": text, "at": _now()[:10]})
-    data["du_rules"] = current[-MAX_RULES:]
-    store.save_learned(data)
+    with store.editing() as data:                    # đọc-sửa-ghi trong khoá (weekly có thể đang ghi file này)
+        current = [r for r in data.get("du_rules") or [] if isinstance(r, dict) and r.get("text")]
+        if text and all(r["text"].lower() != text.lower() for r in current):
+            current.append({"text": text, "at": _now()[:10]})
+        data["du_rules"] = current[-MAX_RULES:]
     return data["du_rules"]
 
 
 def remove_rule(index: int):
     """Bỏ luật số `index` (đánh số từ 1 như /luat in ra). Trả về luật đã bỏ, hoặc None."""
-    data = store.load_learned()
-    current = [r for r in data.get("du_rules") or [] if isinstance(r, dict) and r.get("text")]
-    if not 1 <= index <= len(current):
-        return None
-    gone = current.pop(index - 1)
-    data["du_rules"] = current
-    store.save_learned(data)
+    with store.editing() as data:
+        current = [r for r in data.get("du_rules") or [] if isinstance(r, dict) and r.get("text")]
+        gone = current.pop(index - 1) if 1 <= index <= len(current) else None
+        data["du_rules"] = current
     return gone
 
 
@@ -416,9 +412,7 @@ def update_preferences(con, rows: list, now: datetime = None, key: str = "prefer
         prefs[ftype] = {k: {"n": len(vs), "mean": round(sum(vs) / len(vs), 3),
                             "score": round((sum(vs) + SHRINK * mean) / (len(vs) + SHRINK), 3)}
                         for k, vs in groups.items()}
-    data = store.load_learned()
-    data[key] = prefs
-    store.save_learned(data)
+    store.set_learned(key, prefs)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
     return prefs
 
 

@@ -107,7 +107,9 @@ def _exchange_and_save(code: str, verifier: str, redirect: str) -> Path:
         "redirect_uri": redirect})
     body = r.json()
     if "refresh_token" not in body:
-        raise YouTubeAuthError(f"Không nhận được refresh token: {body.get('error_description', body)}")
+        # KHÔNG đưa nguyên body vào lời báo lỗi: có thể chứa access_token sống, lời báo lỗi đi thẳng lên Telegram
+        why = body.get("error_description") or body.get("error") or f"trả về các trường {', '.join(sorted(body))}"
+        raise YouTubeAuthError(f"Không nhận được refresh token: {why}")
     TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
     TOKEN_PATH.write_text(json.dumps({
         "refresh_token": body["refresh_token"], "scope": body.get("scope", ""),
@@ -380,10 +382,15 @@ def upload(path: Path, title: str, description: str, tags: list, yt_cfg: dict,
         if attempt == max_retries:
             raise YouTubeUploadError("Upload thất bại sau nhiều lần thử")
         time.sleep(min(2 ** attempt, 30))
-        # Hỏi YouTube đã nhận tới đâu: trả 308 kèm header Range: bytes=0-N
-        q = requests.put(session, timeout=60,
-                         headers={"Authorization": f"Bearer {token}",
-                                  "Content-Length": "0", "Content-Range": f"bytes */{size}"})
+        # Hỏi YouTube đã nhận tới đâu: trả 308 kèm header Range: bytes=0-N. Mạng còn chập chờn thì lần hỏi này cũng đứt
+        # (03/12/2026: trước đây nằm ngoài try -> cả phiên upload hỏng ngay ở lần đứt đầu tiên) -> lượt sau hỏi lại
+        try:
+            q = requests.put(session, timeout=60,
+                             headers={"Authorization": f"Bearer {token}",
+                                      "Content-Length": "0", "Content-Range": f"bytes */{size}"})
+        except requests.RequestException as exc:
+            log.warning("Hỏi tiến độ upload lỗi (lần %d): %s", attempt + 1, type(exc).__name__)
+            continue
         if q.status_code in (200, 201):          # hoá ra lần trước đã xong
             resp = q
             break

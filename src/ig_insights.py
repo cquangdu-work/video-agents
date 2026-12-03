@@ -34,9 +34,7 @@ def _data() -> dict:
 
 
 def _save(d: dict) -> None:
-    data = store.load_learned()
-    data[STORE_KEY] = d
-    store.save_learned(data)
+    store.set_learned(STORE_KEY, d)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
 
 
 def _vn(n) -> str:
@@ -76,7 +74,7 @@ def watch_seconds(raw, duration):
 def collect(con, now: datetime, get=None) -> list:
     from .fb_insights import _duration
     rows = con.execute("SELECT id, script_id, title, file, instagram_id, instagram_due FROM videos"
-                       " WHERE instagram_id IS NOT NULL").fetchall()
+                       " WHERE instagram_id IS NOT NULL AND instagram_id != 'published'").fetchall()   # "published": đã đăng, không đọc được mã bài
     out = []
     for r in rows:
         age = (now - datetime.fromisoformat(str(r["instagram_due"]).replace("Z", "+00:00"))).total_seconds() / 86400 \

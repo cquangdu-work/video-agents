@@ -181,9 +181,10 @@ class TtsPaidTest(PaidCase):
         tts._paid_ok.add(True); self.addCleanup(tts._paid_ok.add, True)
         self.keys = []
 
-        def fake(url, params=None, **kw):
-            self.keys.append(params["key"])
-            return OK if params["key"] == "PAIDKEY" else DAY_LIMIT
+        def fake(url, headers=None, **kw):
+            key = headers["x-goog-api-key"]                  # khoá ở header, không ở địa chỉ (03/12/2026)
+            self.keys.append(key)
+            return OK if key == "PAIDKEY" else DAY_LIMIT
         p = mock.patch.object(tts.requests, "post", side_effect=fake); p.start(); self.addCleanup(p.stop)
 
     def test_free_tts_out_for_the_day_reads_with_paid_key(self):

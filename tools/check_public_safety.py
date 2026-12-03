@@ -15,7 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 FORBIDDEN_PATHS = re.compile(
-    r"(^|/)\.env(\..+)?$|(^|/)\.secrets/|(^|/).*_token\.json$|(^|/)id_(rsa|ed25519)$",
+    r"(^|/)\.env(\..+)?$|(^|/)\.secrets/|(^|/).*_token\.json$|(^|/)id_(rsa|ed25519)$"
+    # 03/12/2026: DB (kho ý tưởng, trạng thái, mã kênh), khoá / chứng chỉ, những gì kênh tự học (số liệu kênh)
+    r"|\.(db|sqlite3?|pem|key|p12)$|(^|/)data/learned\.yaml$",
     re.I,
 )
 ALLOWED_ENV_EXAMPLES = {".env.example"}
@@ -24,9 +26,27 @@ SECRET_PATTERNS = [
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("Gemini AQ key", re.compile(r"\bAQ\.[0-9A-Za-z._-]{25,}\b")),
     ("Google OAuth secret", re.compile(r"\bGOCSPX-[0-9A-Za-z_-]{20,}\b")),
+    ("Google OAuth access token", re.compile(r"\bya29\.[0-9A-Za-z_-]{30,}")),
+    ("Google OAuth refresh token", re.compile(r"\b1//0[0-9A-Za-z_-]{30,}")),
+    ("Meta (Facebook/Instagram) token", re.compile(r"\bEAA[A-Za-z0-9]{40,}")),
+    ("TikTok token", re.compile(r"\b(?:act|rft)\.[A-Za-z0-9!*._-]{30,}")),
     ("Telegram bot token", re.compile(r"\b\d{8,12}:[A-Za-z0-9_-]{34,36}\b")),
     ("Private key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    ("SSH tới máy cụ thể", re.compile(r"\b(?:ssh|scp)\s+(?:-\S+\s+)*\w+@(?:\d{1,3}\.){3}\d{1,3}\b")),
 ]
+# .env.example chỉ được có tên biến + chỗ trống / chữ mẫu, không có giá trị thật của biến bí mật
+ENV_SECRET_LINE = re.compile(r"^\s*([A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*)\s*=\s*(\S+)")
+ENV_PLACEHOLDER = re.compile(r"^(?:[\"']?[\"']?|.*(?:\.\.\.|<|your|xxx|dien|điền|vd|example).*)$", re.I)
+
+
+def scan_env_example(rel_path: str, content: str) -> list:
+    """Biến bí mật trong .env.example phải để trống (hoặc chữ mẫu)."""
+    out = []
+    for i, line in enumerate(content.splitlines(), 1):
+        m = ENV_SECRET_LINE.match(line)
+        if m and not ENV_PLACEHOLDER.match(m.group(2).split("#")[0].strip()):
+            out.append(f"{rel_path}:{i}: {m.group(1)} trong file mẫu có giá trị — để trống")
+    return out
 
 BINARY_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".wav", ".mp4", ".ogg", ".zip", ".ico", ".woff", ".woff2"}
 
@@ -65,6 +85,8 @@ def scan_repo(root: Path = ROOT, paths: list = None) -> list:
             continue
         for msg, _ in scan_text(norm, text):
             problems.append(msg)
+        if name in ALLOWED_ENV_EXAMPLES:
+            problems += scan_env_example(norm, text)
     return problems
 
 

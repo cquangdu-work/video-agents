@@ -9,9 +9,12 @@ import html
 import json
 import logging
 import os
+import re
 from pathlib import Path
 
 import requests
+
+from .redact import scrub
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +34,11 @@ def _call(method: str, files: dict = None, http_timeout: int = 20, **params):
         return None
     url = f"https://api.telegram.org/bot{token}/{method}"
     params = {k: v for k, v in params.items() if v is not None}
+    # chữ gửi Du cũng qua bộ che khoá (src/redact.py): nhiều chỗ gửi nguyên lời báo lỗi {exc}, trong đó có thể có địa chỉ
+    # gọi kèm ?key= / ?access_token=
+    for k in ("text", "caption"):
+        if isinstance(params.get(k), str):
+            params[k] = scrub(params[k])
     try:
         if files:
             # Gửi file phải dùng multipart -> các tham số dạng object phải tự đóng JSON
@@ -69,12 +77,41 @@ def send_message(text: str, buttons: list = None, as_html: bool = False,
     if not chat_id():
         log.warning("Thiếu TELEGRAM_CHAT_ID — không gửi được")
         return None
-    res = _call("sendMessage", chat_id=chat_id(), text=text[:MESSAGE_MAX - 96],
+    limit = MESSAGE_MAX - 96
+    res = _call("sendMessage", chat_id=chat_id(), text=cut_html(text, limit) if as_html else text[:limit],
                 disable_web_page_preview=True,
                 parse_mode="HTML" if as_html else None,
                 reply_markup=keyboard(buttons) if buttons else None,
                 reply_to_message_id=reply_to)
+    if res is None and as_html:
+        # Telegram từ chối HTML (thẻ lạ trong chữ do model viết...): gửi lại dạng chữ thường — thà mất định dạng còn hơn
+        # mất tin (gói đăng thủ công / TikTok)
+        plain = html.unescape(re.sub(r"<[^>]+>", "", text))
+        res = _call("sendMessage", chat_id=chat_id(), text=plain[:limit], disable_web_page_preview=True,
+                    reply_markup=keyboard(buttons) if buttons else None, reply_to_message_id=reply_to)
     return res["message_id"] if res else None
+
+
+_TAG = re.compile(r"<(/?)([a-zA-Z-]+)[^>]*>")
+
+
+def cut_html(text: str, limit: int) -> str:
+    """Cắt tin HTML về `limit` ký tự mà không làm đứt thẻ / ký tự thoát (03/12/2026: cắt thô "[:4000]" giữa
+    <code>…</code> của mô tả dài -> Telegram trả 400, tin gói đăng bị rớt). Thẻ còn mở thì đóng lại."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 40]                                   # chừa chỗ cho các thẻ đóng
+    cut = re.sub(r"<[^>]*$", "", cut)                         # thẻ bị cắt dở
+    cut = re.sub(r"&[#a-zA-Z0-9]*$", "", cut)                 # ký tự thoát bị cắt dở (&amp; -> &am)
+    stack = []
+    for m in _TAG.finditer(cut):
+        name = m.group(2).lower()
+        if m.group(1):
+            if name in stack:
+                stack = stack[:len(stack) - 1 - stack[::-1].index(name)]
+        else:
+            stack.append(name)
+    return cut + "…" + "".join(f"</{t}>" for t in reversed(stack))
 
 
 def split_text(text: str, limit: int = MESSAGE_MAX - 96) -> list:

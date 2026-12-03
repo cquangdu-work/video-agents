@@ -2,10 +2,11 @@
 import logging
 
 import feedparser
+import requests
 
 log = logging.getLogger(__name__)
 
-API = "http://export.arxiv.org/api/query?search_query={query}&sortBy=submittedDate&sortOrder=descending&max_results={n}"
+API = "https://export.arxiv.org/api/query?search_query={query}&sortBy=submittedDate&sortOrder=descending&max_results={n}"
 
 
 def fetch_arxiv(cfg: dict) -> list:
@@ -15,7 +16,11 @@ def fetch_arxiv(cfg: dict) -> list:
     query = "+OR+".join(f"cat:{c}" for c in cats)
     url = API.format(query=query, n=cfg.get("max_results", 15))
     try:
-        feed = feedparser.parse(url)
+        # tải bằng requests có hạn giờ (03/12/2026): feedparser.parse(url) tự tải KHÔNG có timeout — máy chủ arXiv treo
+        # là cả lượt daily treo theo tới khi systemd cắt
+        resp = requests.get(url, timeout=(15, 60), headers={"User-Agent": "video-agents/1.0"})
+        resp.raise_for_status()
+        feed = feedparser.parse(resp.content)
     except Exception as exc:
         log.warning("arXiv lỗi: %s", exc)
         return []

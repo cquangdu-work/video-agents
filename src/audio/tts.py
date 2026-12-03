@@ -79,7 +79,7 @@ def _post(model: str, key: str, text: str, voice: str, timeout: int, mood: str =
             "generationConfig": {"responseModalities": ["AUDIO"],
                                  "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
     return requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                         params={"key": key}, json=body, timeout=timeout)
+                         headers={"x-goog-api-key": key}, json=body, timeout=timeout)
 
 
 def _audio(model: str, data: dict) -> bytes:

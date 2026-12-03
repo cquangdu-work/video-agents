@@ -575,21 +575,20 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
         print(report)
         return report
 
-    data = learned_mod.load_learned()
     changed = new_weights != weights
-    if changed:
-        data["scoring_weights"] = {k: new_weights[k] for k in new_weights
-                                   if k in CRITERIA or k == "min_total"}
-    if insights:
-        data["insights"] = insights
     if changed or insights:
-        data["updated_at"] = now.isoformat(timespec="seconds")
-        data["based_on_videos"] = len(rows)
-        history = data.get("history", [])
-        history.append({"date": now.strftime("%Y-%m-%d"), "videos": len(rows),
-                        "weights": weight_notes if changed else []})
-        data["history"] = history[-12:]
-        learned_mod.save_learned(data)
+        with learned_mod.editing() as data:           # đọc-sửa-ghi trong khoá (bot duyệt ghi /hoc vào cùng file)
+            if changed:
+                data["scoring_weights"] = {k: new_weights[k] for k in new_weights
+                                           if k in CRITERIA or k == "min_total"}
+            if insights:
+                data["insights"] = insights
+            data["updated_at"] = now.isoformat(timespec="seconds")
+            data["based_on_videos"] = len(rows)
+            history = data.get("history", [])
+            history.append({"date": now.strftime("%Y-%m-%d"), "videos": len(rows),
+                            "weights": weight_notes if changed else []})
+            data["history"] = history[-12:]
 
     if not (use_telegram and tg.send_long(report)):      # báo cáo dài hơn một tin Telegram: chia nhiều tin
         print(report)

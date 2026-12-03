@@ -29,9 +29,7 @@ def _data() -> dict:
 
 
 def _save(d: dict) -> None:
-    data = store.load_learned()
-    data[STORE_KEY] = d
-    store.save_learned(data)
+    store.set_learned(STORE_KEY, d)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
 
 
 def _vn(n) -> str:

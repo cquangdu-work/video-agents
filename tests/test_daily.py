@@ -289,6 +289,17 @@ class RunTest(DailyCase):
         self.assertIn("chưa có video", self.msgs[0])
         self.assertIn("Bước ý tưởng/kịch bản lỗi", self.msgs[0])
 
+    def test_two_videos_a_day_keep_spare_attempts(self):
+        # kênh Hàn 2 video/ngày, max_attempts 2: trước 03/12/2026 trần là 2 lượt cho CẢ ngày -> hỏng 2 kịch bản đầu
+        # là thôi, dù kịch bản thứ 3 tốt. Giờ max_attempts tính cho mỗi video cần làm (2 x 2 = 4 lượt)
+        two = {"daily": {**CFG["daily"], "videos_per_day": 2}}
+        for sid in (1, 2, 3):
+            self.script(sid, 30 - sid)
+        with mock.patch.object(daily, "load_config", lambda: two):
+            made = daily.run_daily(skip_ideas=True, runner=self.runner(fail={("assemble", "1"), ("assemble", "2")}))
+        self.assertEqual(made, 1)
+        self.assertIn(("review", "3"), self.ran)
+
     def test_tts_quota_pauses_without_blaming_the_script(self):
         self.script(1, 26.5); self.script(2, 25.5)
         made = daily.run_daily(skip_ideas=True, runner=self.runner(out_of_quota={("assemble", "1")}))

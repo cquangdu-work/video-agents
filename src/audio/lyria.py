@@ -77,8 +77,9 @@ def generate(prompt: str, out_path: Path, post=None, timeout: int = 300) -> Path
     audio = next(c["data"] for step in data.get("steps") or [] if step.get("type") == "model_output"
                  for c in step.get("content") or [] if c.get("type") == "audio")
     gemini_paid.record("music")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(base64.b64decode(audio))
+    # ghi nguyên tử: kênh kia đang chọn nhạc không bao giờ thấy file mp3 ghi dở
+    from ..filelock import atomic_write_bytes
+    atomic_write_bytes(out_path, base64.b64decode(audio))
     return out_path
 
 
@@ -89,6 +90,15 @@ def refill(cfg: dict, folder: Path = MUSIC_DIR, now: datetime = None, post=None)
     if not g.get("enabled", False):
         return []
     now = now or datetime.now(timezone.utc)
+    # Khoá cả lượt (03/12/2026): hai kênh chạy trùng giờ (sau khi VM khởi động lại, timer bị lỡ chạy dồn) thì cùng thấy
+    # "tuần này chưa có bài" -> tạo gấp đôi (tốn gấp đôi tiền) và ghi đè cùng tên file. Kênh sau chờ, rồi mới đếm bài.
+    from ..filelock import locked
+    folder.mkdir(parents=True, exist_ok=True)
+    with locked(folder / ".lyria"):
+        return _refill(g, folder, now, post)
+
+
+def _refill(g: dict, folder: Path, now: datetime, post) -> list:
     per_week, target = int(g.get("per_week", 6)), int(g.get("target_per_mood", 16))
     year, week, _ = now.isocalendar()
     have = generated(folder)

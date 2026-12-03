@@ -82,14 +82,17 @@ def chapter_source(script_id: int) -> tuple:
             return p, final
     TMP.mkdir(parents=True, exist_ok=True)
     out = TMP / f"src_{script_id}.mp4"
-    if out.exists() and props.exists():           # đã dựng lại ở lần chạy trước: dùng lại
-        p = json.loads(props.read_text(encoding="utf-8"))
+    # bản dựng lại (`assemble --out`) ghi props CẠNH file thử: <out>.web.props.json (từ 01/12/2026 không còn đè
+    # web_<id>.props.json của bản phát hành) — 03/12/2026: trước đây vẫn đọc props bản phát hành, lệch thời lượng với tiếng
+    rebuilt = out.with_suffix(".web.props.json")
+    if out.exists() and rebuilt.exists():          # đã dựng lại ở lần chạy trước: dùng lại
+        p = json.loads(rebuilt.read_text(encoding="utf-8"))
         if abs(ffprobe_duration(out) - float(p["duration"])) < 0.12:
             return p, out
     log.info("Shorts #%s chưa có bản Remotion khớp — dựng lại (không tốn TTS)", script_id)
     subprocess.run([sys.executable, "-m", "src.assemble", str(script_id), "--engine", "web", "--out", str(out)],
                    cwd=ROOT, check=True)
-    return json.loads(props.read_text(encoding="utf-8")), out
+    return json.loads(rebuilt.read_text(encoding="utf-8")), out
 
 
 # ------------------------------------------------------------------ mô tả
@@ -240,7 +243,8 @@ def make_intro(videos: list, span: str, series: str, chapters: list, lead: int, 
             props["lang"] = lang.code()
         raw = web.render(props, TMP / "intro_raw.mp4", concurrency=concurrency, composition="WideIntro")
         part = TMP / "part_0.mp4"
-        ff("-i", raw, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "apad",
+        # chuẩn -16 LUFS như các chương (03/12/2026: lời dẫn đi thẳng từ TTS, to/nhỏ khác hẳn phần sau)
+        ff("-i", raw, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,apad",
            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", part)
         return part, ffprobe_duration(part)
     except Exception as exc:

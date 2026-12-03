@@ -429,7 +429,8 @@ def videos_wanted(cfg: dict, now: datetime = None) -> int:
 def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
     want = videos_wanted(cfg)
     LOG_DIR.mkdir(exist_ok=True)
-    log_file = LOG_DIR / f"daily_{datetime.now():%Y-%m-%d}.log"
+    # ngày theo giờ của Du (VM chạy giờ UTC: lượt 06:00 KST là 21:00 UTC HÔM TRƯỚC)
+    log_file = LOG_DIR / f"daily_{local_day(cfg)}.log"
 
     already = videos_made_today(con, cfg)
     if already >= want:
@@ -456,10 +457,13 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
         return 0
 
     made, attempts = 0, 0
+    # max_attempts là số lượt thử cho MỖI video cần làm (03/12/2026): trước đây là trần chung của cả ngày -> kênh Hàn
+    # 2 video/ngày với max_attempts 2 không còn lượt dự phòng nào, một kịch bản hỏng là ngày đó chỉ ra 1 video
+    max_attempts = (want - already) * int(cfg["daily"].get("max_attempts", 2))
     mix = todays_mix(con, cfg)
     skipped, text_only = [], []
     for c in candidates:
-        if made >= want - already or attempts >= int(cfg["daily"].get("max_attempts", 2)):
+        if made >= want - already or attempts >= max_attempts:
             break
         if clashes(c, mix):
             skipped.append(c["id"])
@@ -504,7 +508,7 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
 
     # Agent Cộng đồng (src/community.py): đọc bình luận mới mỗi sáng, MỘT lần mỗi ngày, không ảnh hưởng
     # việc ra video (lỗi thì chỉ ghi log)
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = local_day(cfg)          # giờ của Du, không phải giờ máy (VM chạy UTC: lượt sáng và lượt bù khác "ngày")
     if (cfg.get("community") or {}).get("enabled") and db.get_state(con, "community_day") != today:
         ok, tail = runner("Cộng đồng (đọc bình luận)", "community", ["-m", "src.community"], log_file)
         db.set_state(con, "community_day", today)

@@ -34,7 +34,7 @@ class GeminiKeyTest(unittest.TestCase):
         p.start(); self.addCleanup(p.stop)
 
     def post(self, by_key):
-        return lambda url, params=None, **kw: by_key[params["key"]]
+        return lambda url, headers=None, **kw: by_key[headers["x-goog-api-key"]]   # khoá ở header
 
     def test_blocked_main_key_switches_to_fallback_and_tells_du_once_a_day(self):
         post = self.post({"MAIN": BLOCKED, "SPARE": Resp(200)})

@@ -92,12 +92,9 @@ def _save(body: dict, now: datetime = None) -> dict:
            "expires_at": (now + timedelta(seconds=int(body.get("expires_in", 7200)))).isoformat(timespec="seconds"),
            "refresh_expires_at": (now + timedelta(seconds=int(body.get("refresh_expires_in", 0)))).isoformat(timespec="seconds"),
            "obtained_at": now.isoformat(timespec="seconds")}
-    TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
-    TOKEN_PATH.write_text(json.dumps(tok, indent=2), encoding="utf-8")
-    try:
-        TOKEN_PATH.chmod(0o600)          # Linux: chỉ chủ file đọc được
-    except OSError:
-        pass
+    # ghi nguyên tử, quyền 600 (chỉ chủ file đọc được) đặt TRƯỚC khi thay file: sập giữa lúc ghi không để lại token cụt
+    from ..filelock import atomic_write_text
+    atomic_write_text(TOKEN_PATH, json.dumps(tok, indent=2), mode=0o600)
     return tok
 
 
@@ -107,7 +104,9 @@ def _token_request(**data) -> dict:
                       headers={"Content-Type": "application/x-www-form-urlencoded"})
     body = r.json()
     if "access_token" not in body:
-        raise TikTokAuthError(f"TikTok từ chối: {body.get('error_description') or body.get('error') or body}")
+        # không đưa nguyên body (có thể có refresh_token) vào lời báo lỗi gửi Telegram
+        raise TikTokAuthError("TikTok từ chối: " + str(body.get("error_description") or body.get("error")
+                                                       or f"trả về các trường {', '.join(sorted(body))}"))
     return body
 
 
@@ -131,16 +130,21 @@ def finish_auth(pasted: str, state: str, redirect: str = DEFAULT_REDIRECT) -> di
 def access_token(now: datetime = None) -> str:
     """Token truy cập còn hạn; sắp hết (dưới 5 phút) thì làm mới và LƯU refresh token mới."""
     now = now or datetime.now(timezone.utc)
-    try:
-        tok = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise TikTokAuthError("Chưa kết nối TikTok — gửi /tiktok cho bot để cấp quyền")
-    if datetime.fromisoformat(tok["expires_at"]) - now > timedelta(minutes=5):
-        return tok["access_token"]
-    try:
-        return _save(_token_request(grant_type="refresh_token", refresh_token=tok["refresh_token"]), now)["access_token"]
-    except TikTokAuthError as exc:
-        raise TikTokAuthError(f"Quyền TikTok hết hạn hoặc bị thu hồi ({exc}) — gửi /tiktok để cấp lại")
+    from ..filelock import locked
+    # Khoá cả bước đọc-làm mới-ghi (03/12/2026): refresh token của TikTok XOAY VÒNG — bot duyệt và agent TikTok (weekly)
+    # cùng làm mới một lúc thì một bên gửi token đã bị thay. Đọc lại SAU khi có khoá: bên kia có thể vừa làm mới xong.
+    with locked(TOKEN_PATH):
+        try:
+            tok = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise TikTokAuthError("Chưa kết nối TikTok — gửi /tiktok cho bot để cấp quyền")
+        if datetime.fromisoformat(tok["expires_at"]) - now > timedelta(minutes=5):
+            return tok["access_token"]
+        try:
+            body = _token_request(grant_type="refresh_token", refresh_token=tok["refresh_token"])
+            return _save(body, now)["access_token"]
+        except TikTokAuthError as exc:
+            raise TikTokAuthError(f"Quyền TikTok hết hạn hoặc bị thu hồi ({exc}) — gửi /tiktok để cấp lại")
 
 
 def token_days_left(now: datetime = None):

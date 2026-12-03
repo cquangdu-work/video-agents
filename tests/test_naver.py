@@ -136,6 +136,20 @@ class PackageTest(NaverCase):
         self.assertEqual(naver.packages_today(self.con, NAVER_CFG, NOW), 1)
         self.assertEqual(naver.pending(self.con, NAVER_CFG, NOW), ([self.vid], [self.vid]))
 
+    def test_post_only_package_does_not_use_up_the_video_slot(self):
+        # 03/12/2026: không có file video (hoặc đã đủ suất video) mà vẫn gửi bài ảnh -> trước đây cũng ghi naver_pkg_
+        self.add_post()
+        (self.root / "output" / "final_6.mp4").unlink()
+        self.assertTrue(naver.send_package(self.con, self.video(), NAVER_CFG, NOW))   # không có file video nào
+        self.assertEqual(naver.packages_today(self.con, NAVER_CFG, NOW), 0)
+        self.assertEqual(naver.pending(self.con, NAVER_CFG, NOW), ([], [self.vid]))
+
+    def test_failed_telegram_send_is_not_counted(self):
+        (self.root / "output" / "naver_6.mp4").write_bytes(b"voice only")
+        with mock.patch.object(naver.tg, "send_document", return_value=None):
+            self.assertFalse(naver.send_package(self.con, self.video(), NAVER_CFG, NOW))
+        self.assertEqual(naver.packages_today(self.con, NAVER_CFG, NOW), 0)
+
     def test_category_suggested_per_video(self):
         ncfg = {"category": "인문, 교양", "category_rules": [{"category": "과학", "match": "ScienceDaily|은하"},
                                                           {"category": "경제", "match": "GDP"}, {"category": "x", "match": "("}]}

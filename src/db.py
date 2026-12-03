@@ -10,11 +10,14 @@ Vòng đời một video (bảng videos, giai đoạn 4):
     Chỉ Du bấm nút trên Telegram mới chuyển được pending_review -> approved.
 """
 import json
+import logging
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .utils import norm_title, similarity
+
+log = logging.getLogger(__name__)
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "pipeline.db"
 
@@ -220,15 +223,40 @@ _ADDED_COLUMNS = [("video_stats", "engaged_views", "INTEGER"),       # 19/11/202
                   ("craft_sources", "platform", "TEXT"), ("craft_lessons", "platform", "TEXT")]
 
 
+# Chỉ mục cho các truy vấn hay chạy (lọc theo trạng thái + thời gian; số liệu theo video)
+_INDEXES = """
+CREATE INDEX IF NOT EXISTS ix_ideas_status ON ideas(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_scripts_status ON scripts(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_videos_status ON videos(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_video_stats_video ON video_stats(video_id, fetched_at);
+"""
+_READY = set()            # DB (đường dẫn) đã kiểm schema trong tiến trình này
+
+
 def connect() -> sqlite3.Connection:
+    """Mở DB. Nhiều tiến trình cùng ghi (bot duyệt chạy suốt + daily + weekly + sao lưu) nên (03/12/2026):
+    - WAL: người đọc không chặn người ghi và ngược lại; busy_timeout 30 giây thay cho mặc định 5 giây — trước đây một
+      lần "database is locked" lúc daily đang ghi là đủ làm sập vòng lặp bot duyệt;
+    - kiểm schema (15 CREATE TABLE + PRAGMA table_info từng bảng) MỘT lần mỗi tiến trình thay vì mỗi lần mở."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH)
+    key = str(DB_PATH)
+    fresh = key == ":memory:" or key not in _READY or not Path(DB_PATH).exists()
+    con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
-    con.executescript(_SCHEMA)
-    for table, col, kind in _ADDED_COLUMNS:
-        if col not in {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}:
-            con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
-            con.commit()
+    con.execute("PRAGMA busy_timeout = 30000")
+    if fresh:
+        try:
+            con.execute("PRAGMA journal_mode = WAL")
+        except sqlite3.OperationalError as exc:       # tiến trình khác đang giữ khoá: lần sau bật, không chặn việc chạy
+            log.warning("Chưa bật được WAL cho DB: %s", exc)
+        con.executescript(_SCHEMA)
+        for table, col, kind in _ADDED_COLUMNS:
+            if col not in {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+                con.commit()
+        con.executescript(_INDEXES)
+        _READY.add(key)
+    con.execute("PRAGMA synchronous = NORMAL")         # an toàn với WAL, ghi nhanh hơn
     return con
 
 

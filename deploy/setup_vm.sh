@@ -107,13 +107,7 @@ echo
 echo "== 5/5 Cài lịch chạy (systemd cấp người dùng) =="
 UNIT_DIR="$HOME/.config/systemd/user"
 mkdir -p "$UNIT_DIR"
-for f in video-agents-daily.service video-agents-daily.timer \
-         video-agents-daily-retry.service video-agents-daily-retry.timer \
-         video-agents-review.service \
-         video-agents-weekly.service video-agents-weekly.timer \
-         video-agents-longform.service video-agents-longform.timer; do
-    sed "s|@REPO@|$REPO|g" "deploy/$f" > "$UNIT_DIR/$f"
-done
+bash deploy/render_units.sh vi "$REPO" "$UNIT_DIR"
 systemctl --user daemon-reload
 if [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]]; then
     echo "Cần bật 'linger' để dịch vụ vẫn chạy khi Du không đăng nhập SSH."

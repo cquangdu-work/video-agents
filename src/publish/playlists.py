@@ -18,6 +18,7 @@ import logging
 import requests
 
 from .. import db, lang
+from . import metadata
 
 log = logging.getLogger(__name__)
 API = "https://www.googleapis.com/youtube/v3"
@@ -49,7 +50,7 @@ def with_series(con, meta: dict, idea_title, cfg: dict) -> dict:
     pid = db.get_state(con, f"playlist_{key}")
     if pid:
         line += f"\n전체 보기: {PLAYLIST_URL}{pid}"
-    return dict(meta, description=f"{line}\n\n{meta['description']}")
+    return metadata.prepend_line(meta, line)        # giữ trần 5.000 ký tự của mô tả
 
 
 SUBSCRIBE_URL = "https://www.youtube.com/channel/{}?sub_confirmation=1"
@@ -74,7 +75,7 @@ def with_subscribe(con, meta: dict, get_id=None) -> dict:
         db.set_state(con, "channel_id", cid)
     line = lang.pick(vi="🔔 Theo dõi kênh để xem mỗi ngày một câu chuyện số liệu: ",
                      ko="🔔 매일 숫자 이야기 — 구독하기: ") + SUBSCRIBE_URL.format(cid)
-    return dict(meta, description=f"{line}\n\n{meta['description']}")
+    return metadata.prepend_line(meta, line)        # giữ trần 5.000 ký tự của mô tả
 
 
 def kind_of(con, video: dict, cfg: dict = None) -> str:

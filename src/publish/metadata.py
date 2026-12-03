@@ -33,6 +33,19 @@ def _truncate_words(text: str, limit: int) -> str:
     return cut + "…"
 
 
+def prepend_line(meta: dict, line: str) -> dict:
+    """Thêm một dòng vào ĐẦU mô tả mà vẫn giữ giới hạn 5.000 ký tự của YouTube (03/12/2026: dòng series / link đăng ký
+    được chèn SAU finalize nên có thể vượt). Thiếu chỗ thì cắt đoạn tóm tắt đầu tiên — không cắt nguồn / khai báo AI /
+    hashtag ở cuối."""
+    desc = f"{line}\n\n{meta['description']}"
+    over = len(desc) - DESCRIPTION_MAX
+    if over > 0:
+        head, _, rest = meta["description"].partition("\n\n")
+        head = _truncate_words(head, max(len(head) - over - 1, 0))
+        desc = "\n\n".join(x for x in (line, head, rest) if x)
+    return dict(meta, description=desc[:DESCRIPTION_MAX])
+
+
 def to_hashtag(text: str) -> str:
     """'Biến đổi khí hậu' / '#KhíHậu' -> '#biendoikhihau' / '#khihau' (không dấu, liền)."""
     slug = norm_title(str(text).lstrip("#")).replace(" ", "")

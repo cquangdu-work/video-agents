@@ -33,6 +33,24 @@ class PublicSafetyTest(unittest.TestCase):
             self.assertEqual(len(bad), 1)
             self.assertIn(".env:", bad[0])
 
+    def test_detects_platform_tokens_db_files_and_filled_example(self):
+        # mẫu ghép từ mảnh để chính file test này không bị quét ra
+        meta = "EAA" + "B" * 45
+        ya29 = "ya29." + "a" * 35
+        refresh = "1//0" + "g" * 35
+        hits = self.mod.scan_text("a.py", f"m='{meta}'\ny='{ya29}'\nr='{refresh}'\nssh ubuntu@" + "203.0.113.7\n")
+        self.assertEqual(len(hits), 4)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "data").mkdir()
+            for rel in ("data/pipeline.db", "data/learned.yaml", "vm.pem"):
+                (root / rel).write_text("x", encoding="utf-8")
+            (root / ".env.example").write_text("GEMINI_API_KEY=\nYT_CLIENT_SECRET=thatsecret\nX_TOKEN=<điền>\n",
+                                               encoding="utf-8")
+            bad = self.mod.scan_repo(root, ["data/pipeline.db", "data/learned.yaml", "vm.pem", ".env.example"])
+        self.assertEqual(len(bad), 4)
+        self.assertTrue(any("YT_CLIENT_SECRET" in b for b in bad))
+
     def test_real_repository_has_zero_leaked_secrets(self):
         self.assertEqual(self.mod.scan_repo(ROOT), [])
 

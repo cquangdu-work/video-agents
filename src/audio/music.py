@@ -136,7 +136,16 @@ def track_lufs(path: Path, measure=measure_lufs):
             log.warning("Không đo được độ to của '%s': %s", path.name, exc)
             return None
         try:
-            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+            # hai kênh dùng chung thư mục nhạc: đọc lại + gộp trong khoá, ghi nguyên tử (không xoá kết quả kênh kia
+            # vừa đo, không để lại file JSON cụt)
+            from ..filelock import atomic_write_text, locked
+            with locked(cache_path):
+                try:
+                    merged = json.loads(cache_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    merged = {}
+                merged[key] = cache[key]
+                atomic_write_text(cache_path, json.dumps(merged, ensure_ascii=False, indent=1))
         except OSError:
             pass
     return cache[key]

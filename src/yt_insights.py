@@ -42,9 +42,7 @@ def _data() -> dict:
 
 
 def _save(platform: dict) -> None:
-    d = store.load_learned()            # file hỏng thì báo lỗi, không ghi đè mất những thứ đã học
-    d["platform"] = platform
-    store.save_learned(d)
+    store.set_learned("platform", platform)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
 
 
 def _f(x) -> str:

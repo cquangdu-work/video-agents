@@ -176,7 +176,7 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
             post = None
     if not want_video and not post:
         return False
-    sent = False
+    sent_video = sent_post = False
     cat = category_for(con, video, ncfg)
     # 카테고리 là ô BẮT BUỘC của màn hình đăng (ảnh Du gửi 01/12/2026); Naver không công bố danh sách -> Du chọn một lần,
     # ghi vào publish.naver.category để bot nhắc đúng tên
@@ -184,29 +184,34 @@ def send_package(con, video: dict, cfg: dict, now: datetime = None, force: bool 
     if want_video:
         path = video_path(video["script_id"])
         note = "bản KHÔNG nhạc nền (muốn có nhạc: chọn nhạc trong trình biên tập Clip — Naver đã xử lý bản quyền)"
-        if not path.exists():
+        if not path.is_file():
             path = ROOT / str(video.get("file") or "")
             note = ("bản phát hành CÓ nhạc nền YouTube Audio Library (chưa có bản riêng cho Naver) — nhạc này có thể"
                     " chỉ được phép trên YouTube")
-        if path.exists():
-            tg.send_document(path, caption=(f"📦 Naver Clip — 동영상 클립 cho video #{video['id']}: {note}.\n"
-                                            "App Clip Creator: 만들기 → 동영상 → chọn file này → dán chữ ở tin dưới →"
-                                            f" {cat_step} → bật 'AI 활용' → 올리기. Đăng xong bấm ✅ ở tin dưới."))
-            tg.send_message(clip_text(video), buttons=[[("✅ Đã đăng video Naver", f"nv:{video['id']}")]])
-            sent = True
+        if path.is_file():               # is_file: video["file"] rỗng thì path là thư mục gốc — exists() vẫn đúng
+            # chỉ tính là đã gửi khi Telegram NHẬN cả file lẫn chữ (03/12/2026: trước đây không xem kết quả gửi)
+            sent_video = bool(tg.send_document(path, caption=(
+                f"📦 Naver Clip — 동영상 클립 cho video #{video['id']}: {note}.\n"
+                "App Clip Creator: 만들기 → 동영상 → chọn file này → dán chữ ở tin dưới →"
+                f" {cat_step} → bật 'AI 활용' → 올리기. Đăng xong bấm ✅ ở tin dưới.")))
+            sent_video = sent_video and bool(
+                tg.send_message(clip_text(video), buttons=[[("✅ Đã đăng video Naver", f"nv:{video['id']}")]]))
         else:
             log.warning("Không có file video #%s để gửi gói Naver", video["id"])
     if post:
         text, image = post
-        tg.send_document(image, caption=(f"📦 Naver Clip — 게시물 클립 (bài ảnh) cho video #{video['id']}: 만들기 →"
-                                         f" 게시물 → chọn ảnh này → dán chữ ở tin dưới → {cat_step} → bật 'AI 활용' →"
-                                         " 올리기."))
-        tg.send_message(text, buttons=[[("✅ Đã đăng bài Naver", f"np:{video['id']}")]])
-        db.set_state(con, f"naver_sentpost_{video['id']}", _today(cfg, now))
-        sent = True
-    if sent:
+        sent_post = bool(tg.send_document(image, caption=(
+            f"📦 Naver Clip — 게시물 클립 (bài ảnh) cho video #{video['id']}: 만들기 →"
+            f" 게시물 → chọn ảnh này → dán chữ ở tin dưới → {cat_step} → bật 'AI 활용' → 올리기.")))
+        sent_post = sent_post and bool(
+            tg.send_message(text, buttons=[[("✅ Đã đăng bài Naver", f"np:{video['id']}")]]))
+        if sent_post:
+            db.set_state(con, f"naver_sentpost_{video['id']}", _today(cfg, now))
+    # "naver_pkg_<id>" = đã gửi gói VIDEO (03/12/2026): trước đây gửi chỉ bài ảnh cũng ghi khoá này -> ăn mất suất video
+    # trong ngày (packages_today) và /naver nhắc nhầm "video chưa đăng"
+    if sent_video:
         db.set_state(con, key, _today(cfg, now))
-    return sent
+    return sent_video or sent_post
 
 
 def _month(cfg: dict, now: datetime = None) -> str:
@@ -247,10 +252,10 @@ def mark(con, kind: str, video_id: int, cfg: dict, now: datetime = None) -> str:
 def pending(con, cfg: dict, now: datetime = None) -> tuple:
     """(video, bài) đã gửi gói trong tháng mà Du chưa bấm "đã đăng" — id video."""
     month = _month(cfg, now)
-    ids = [int(r[0].rsplit("_", 1)[1]) for r in con.execute(
-        f"SELECT key FROM state WHERE {_like('pkg')} AND value LIKE ?", (f"{month}%",))]
-    clip = [i for i in ids if not db.get_state(con, f"naver_clip_{i}")]
-    post = [i for i in ids if not db.get_state(con, f"naver_post_{i}") and db.get_state(con, f"naver_sentpost_{i}")]
+    ids = lambda kind: [int(r[0].rsplit("_", 1)[1]) for r in con.execute(
+        f"SELECT key FROM state WHERE {_like(kind)} AND value LIKE ?", (f"{month}%",))]
+    clip = [i for i in ids("pkg") if not db.get_state(con, f"naver_clip_{i}")]
+    post = [i for i in ids("sentpost") if not db.get_state(con, f"naver_post_{i}")]
     return clip, post
 
 

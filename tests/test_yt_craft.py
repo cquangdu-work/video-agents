@@ -144,7 +144,7 @@ class OfficialPageTest(Case):
     PAGE = {"name": "Điều kiện YPP", "url": "https://support.google.com/youtube/answer/72851?hl=en"}
 
     def fake_post(self, calls, lessons=None, change=None):
-        def post(url, params=None, json=None, timeout=None):
+        def post(url, headers=None, json=None, timeout=None):
             text = json["contents"][0]["parts"][-1]["text"]
             calls.append(text)
             if "vừa thay đổi" in text:
@@ -308,7 +308,7 @@ def fake_search(c, now):
 
 
 class WeeklyRunTest(Case):
-    def post(self, url, params=None, json=None, timeout=None):
+    def post(self, url, headers=None, json=None, timeout=None):
         parts = json["contents"][0]["parts"]
         text = parts[-1]["text"]
         if "BÀI HỌC:\n" in text:                  # lượt gắn: mọi bài học ủng hộ "giây đầu", mã bịa bị bỏ
@@ -342,12 +342,12 @@ class WeeklyRunTest(Case):
 
     def test_mapping_survives_wrong_shapes(self):
         """Chạy thật 29/11: model trả "supports": true -> cả agent sập. Sai khuôn thì bài học coi như không gắn mã."""
-        def post(url, params=None, json=None, timeout=None):
+        def post(url, headers=None, json=None, timeout=None):
             text = json["contents"][0]["parts"][-1]["text"]
             if "BÀI HỌC:\n" in text:
                 return Resp({"map": [{"i": 1, "supports": True, "contradicts": "giay_dau", "useful": True},
                                      {"i": 2, "supports": None, "contradicts": {"x": 1}}, "rác"]})
-            return self.post(url, params, json, timeout)
+            return self.post(url, headers, json, timeout)
         yt_craft.update(self.con, CRAFT_CFG, NOW, get=fake_get, post=post, search=fake_search)
         rows = self.con.execute("SELECT supports, contradicts, mapped FROM craft_lessons ORDER BY id").fetchall()
         self.assertTrue(rows and all(r["mapped"] == 1 for r in rows))
@@ -409,7 +409,7 @@ class WeeklyRunTest(Case):
         self.assertEqual((seen[0]["order"], seen[0]["regionCode"]), ("relevance", "VN"))
 
     def test_useless_lessons_hidden_from_report(self):
-        def post(url, params=None, json=None, timeout=None):
+        def post(url, headers=None, json=None, timeout=None):
             text = json["contents"][0]["parts"][-1]["text"]
             if "BÀI HỌC:\n" in text:
                 return Resp({"map": [{"i": 1, "useful": False}, {"i": 2, "useful": True}]})
@@ -534,7 +534,7 @@ class RisingTest(Case):
             return orig(endpoint, **p)
         self.get = get
 
-    def watch_post(self, url, params=None, json=None, timeout=None):
+    def watch_post(self, url, headers=None, json=None, timeout=None):
         return mock.Mock(raise_for_status=lambda: None, json=lambda: {"candidates": [{"content": {"parts": [{
             "text": '{"first_line": "Top 10", "hook_type": "thu_hang", "first_second": "bản đồ thế giới", "cuts": 13,'
                     ' "on_screen_text": true, "ending": "keu_goi", "topic": "nước giàu"}'}]}}]})
@@ -677,7 +677,7 @@ class PlatformTest(Case):
                                                   "supports": [], "contradicts": []}])
         prompts = []
 
-        def post(url, params=None, json=None, timeout=None):
+        def post(url, headers=None, json=None, timeout=None):
             prompts.append(json["contents"][0]["parts"][-1]["text"])
             return Resp({"map": [{"i": 1, "supports": ["tt_mot_phut", "tieu_de_shorts", "giay_dau"]}]})
         yt_craft.map_lessons(self.con, post)
@@ -690,7 +690,7 @@ class PlatformTest(Case):
     def test_sunday_run_reads_platform_pages_and_reports_them(self):
         calls = []
 
-        def post(url, params=None, json=None, timeout=None):
+        def post(url, headers=None, json=None, timeout=None):
             text = json["contents"][0]["parts"][-1]["text"]
             calls.append(text)
             if "BÀI HỌC:\n" in text:
@@ -766,9 +766,9 @@ class WebExperienceTest(Case):
             return page("Post Everywhere says hooks matter for Shorts retention in the first second. " * 6, "Blog")
         raise AssertionError(url)
 
-    def post(self, url, params=None, json=None, timeout=None):
+    def post(self, url, headers=None, json=None, timeout=None):
         tools = [list(t)[0] for t in json.get("tools") or []]
-        self.calls.append((params["key"], tools))
+        self.calls.append((headers["x-goog-api-key"], tools))
         if "google_search" in tools:
             return RawResp(GROUNDED)
         if "url_context" in tools:
@@ -874,6 +874,17 @@ class WebExperienceTest(Case):
             db.save_video_stats(self.con, k, "analytics", {"views": views, "subs_gained": subs})
         self.assertEqual(yt_craft.subs_rate(self.con), (0.41, 4))
         self.assertIn("0,41 người đăng ký / 1.000 lượt xem", yt_craft.own_evidence(self.con)["chuyen_doi_sub"][0])
+
+
+
+class PublicUrlTest(unittest.TestCase):
+    def test_internal_addresses_are_never_fetched(self):
+        # 03/12/2026: link Du gửi / báo cáo Deep Research được đọc bằng Chromium --no-sandbox trên VM
+        for url in ("http://169.254.169.254/opc/v2/instance/", "http://127.0.0.1:8765/", "http://10.0.0.5/x",
+                    "http://192.168.1.1/", "file:///etc/passwd", "ftp://203.0.113.9/"):
+            with self.assertRaises(ValueError, msg=url):
+                yt_craft.public_url(url)
+        self.assertEqual(yt_craft.public_url("https://8.8.8.8/x"), "https://8.8.8.8/x")
 
 
 if __name__ == "__main__":

@@ -1025,8 +1025,10 @@ def _handle_comment_button(con, cq: dict, action: str, cid: str, mid) -> None:
     tg.answer_callback(cq["id"], "Đã đăng ✅")
     if mid:
         tg.clear_buttons(mid)
-    tg.send_message(f"✅ Kênh đã trả lời {row['author']}: “{str(row['reply'])[:200]}”"
-                    f" — https://youtube.com/shorts/{row['youtube_id']}")
+    # bình luận Facebook không có youtube_id (03/12/2026: tin xác nhận từng ghi ".../shorts/None") -> link Reel
+    link = (f"https://youtube.com/shorts/{row['youtube_id']}" if row["youtube_id"]
+            else (row["link"] if "link" in row.keys() else "") or "")
+    tg.send_message(f"✅ Kênh đã trả lời {row['author']}: “{str(row['reply'])[:200]}”" + (f" — {link}" if link else ""))
 
 
 def _redraft_comment(con, card, text: str, old_mid: int) -> None:
@@ -1121,12 +1123,14 @@ def _handle_message(con, msg: dict) -> None:
             return
     if "tiktok-callback" in text:
         _finish_tiktok(con, text)
+        tg.delete_message(msg.get("message_id"))     # tin chứa mã cấp quyền: không để lại trong lịch sử chat
         return
     if text.lower() in RENEW_COMMANDS:
         _start_renewal(con)
         return
     if "127.0.0.1:8765" in text:
         _finish_renewal(con, text)
+        tg.delete_message(msg.get("message_id"))     # như /facebook <token> (03/12/2026)
         return
     reply_mid = (msg.get("reply_to_message") or {}).get("message_id")
     replied = None
@@ -1257,6 +1261,35 @@ def remind_facebook_access(con, now: datetime = None) -> bool:
     return True
 
 
+FIRST_COMMENT_TRIES = 3
+FIRST_COMMENT_DAYS = 3
+
+
+def retry_first_comments(con, cfg: dict, now: datetime = None) -> list:
+    """Bình luận đầu tiên (src/publish/first_comment.py) cho video đã CÔNG KHAI mà chưa có (03/12/2026): trước đây chỉ
+    đăng đúng một lần trong check_scheduled — video đăng công khai NGAY (không hẹn giờ) không bao giờ có, và lỗi lần đầu
+    (mạng, hạn mức) là mất hẳn. Mỗi video thử tối đa FIRST_COMMENT_TRIES lần, chỉ video trong FIRST_COMMENT_DAYS ngày.
+    -> [mã video đã đăng]."""
+    from .publish import first_comment
+    if not (cfg.get("publish", {}).get("youtube", {}) or {}).get("first_comment", False):
+        return []
+    now = now or datetime.now(timezone.utc)
+    since = (now - timedelta(days=FIRST_COMMENT_DAYS)).isoformat(timespec="seconds")
+    done = []
+    rows = con.execute("SELECT id FROM videos WHERE status = 'published' AND youtube_id IS NOT NULL"
+                       " AND youtube_privacy = 'public' AND created_at >= ?", (since,)).fetchall()
+    for r in rows:
+        if db.get_state(con, f"yt_comment_{r['id']}"):
+            continue
+        tries = int(db.get_state(con, f"yt_comment_try_{r['id']}") or 0)
+        if tries >= FIRST_COMMENT_TRIES:
+            continue
+        db.set_state(con, f"yt_comment_try_{r['id']}", str(tries + 1))
+        if first_comment.post(con, db.get_video(con, r["id"]), cfg):
+            done.append(r["id"])
+    return done
+
+
 def check_scheduled(con, now: datetime = None, cfg: dict = None) -> list:
     """Video đã qua giờ hẹn công khai: hỏi YouTube chế độ hiển thị thật. Vẫn riêng tư thì báo Du
     (project API chưa qua audit thì YouTube khoá video ở riêng tư — giờ hẹn không có tác dụng).
@@ -1327,12 +1360,24 @@ def retry_quota_waits(con, cfg: dict, now: datetime = None) -> list:
     return done
 
 
+def recheck_gemini_key(con, cfg: dict, now: datetime = None) -> str:
+    """Kiểm lại khoá Gemini MỖI NGÀY một lần (bot chạy liên tục nhiều ngày; src/gemini_key.py). -> kết quả hoặc ""."""
+    from . import gemini_key
+    from .daily import local_day
+    day = local_day(cfg if cfg.get("daily") else {"daily": {}}, now)
+    if db.get_state(con, "gemini_key_day") == day:
+        return ""
+    db.set_state(con, "gemini_key_day", day)
+    return gemini_key.ensure(force=True)
+
+
 def housekeeping(con, cfg: dict, now: datetime = None) -> None:
     """Các việc chạy định kỳ trong vòng lặp listen; lỗi ở đây không được làm sập bot."""
     from .publish import naver
     yt = cfg["publish"]["youtube"]
     for job in (lambda: retry_quota_waits(con, cfg, now),
                 lambda: remind_token(con, yt, now), lambda: check_scheduled(con, now, cfg),
+                lambda: retry_first_comments(con, cfg, now), lambda: recheck_gemini_key(con, cfg, now),
                 lambda: publish_instagram_due(con, cfg, now), lambda: prepare_instagram_due(con, cfg, now),
                 lambda: publish_ig_posts_due(con, cfg, now),
                 lambda: remind_facebook_access(con, now), lambda: remind_tiktok_inbox(con, cfg, now),
@@ -1345,31 +1390,106 @@ def housekeeping(con, cfg: dict, now: datetime = None) -> None:
 
 HOUSEKEEPING_EVERY = 30 * 60    # giây
 
+# Chốt "đang đăng" của từng nền tảng: (tiền tố khoá state, tên cho Du, mã nút thử lại)
+IN_FLIGHT = (("fb_publish_", "Reel Facebook", "fb"), ("fbpost_", "bài viết Facebook", "fp"),
+             ("igpost_", "bài viết Instagram", "ip"), ("ig_", "Reel Instagram", "ig"))
+
+
+def recover_interrupted(con) -> list:
+    """Bot bị tắt NGANG lúc đang đăng (sập, hết RAM, khởi động lại máy): chốt "uploading" / "posting" / video ở trạng
+    thái "publishing" kẹt mãi — vòng tự động bỏ qua và nút thử lại cũng bị chặn (03/12/2026). Gọi lúc bot khởi động
+    (chỉ tiến trình bot duyệt đăng bài nên lúc này không còn lượt đăng nào thật sự đang chạy): gỡ chốt và báo Du kèm nút
+    thử lại. KHÔNG tự đăng lại: lượt bị cắt có thể đã lên xong trước khi bị tắt — tự đăng lại là bài trùng.
+    -> [(mã video, nền tảng)]."""
+    found = []
+    for key, value in con.execute("SELECT key, value FROM state WHERE value IN ('uploading', 'posting')").fetchall():
+        hit = next((f for f in IN_FLIGHT if key.startswith(f[0]) and key[len(f[0]):].isdigit()), None)
+        if not hit:
+            continue
+        vid = int(key[len(hit[0]):])
+        db.set_state(con, key, "")
+        if hit[2] == "ig":                     # vòng đăng tự động chỉ chạy lại khi Du bấm nút
+            db.update_video(con, vid, instagram_due=None)
+        elif hit[2] == "ip":
+            db.update_video(con, vid, ig_post_due=None)
+        found.append((vid, hit[1], hit[2]))
+    for r in con.execute("SELECT id FROM videos WHERE status = 'publishing'").fetchall():
+        if db.transition_video(con, r["id"], "publishing", "approved"):
+            found.append((r["id"], "YouTube", "retry"))
+    for vid, what, action in found:
+        log.warning("Lượt đăng %s của video #%s bị cắt ngang — gỡ chốt, chờ Du bấm thử lại", what, vid)
+        tg.send_message(f"⚠️ Bot bị tắt giữa lúc đăng {what} của video #{vid} — chưa rõ đã lên hay chưa. Xem trang"
+                        f" {what.split()[-1]} trước; CHƯA có bài thì bấm thử lại (đã có mà bấm là đăng trùng).",
+                        buttons=[[(f"🔁 Thử lại {what}", f"{action}:{vid}")]])
+    return [(vid, what) for vid, what, _ in found]
+
+
+class _Shutdown:
+    """SIGTERM (systemctl restart / stop — deploy/sync_vm.sh khởi động lại bot sau mỗi lần đẩy code): đang rảnh (chờ
+    Telegram) thì thoát ngay; đang xử lý (tải video lên YouTube / Facebook vài phút) thì làm XONG việc đó rồi mới thoát —
+    trước 03/12/2026 bị cắt ngang giữa lúc tải lên, chốt "đang đăng" kẹt mãi. Unit đặt TimeoutStopSec đủ dài."""
+
+    def __init__(self):
+        self.busy, self.stop = 0, False
+
+    def handler(self, signum, frame):
+        if self.busy:
+            log.warning("Nhận lệnh dừng — làm xong việc đang dở rồi thoát")
+            self.stop = True
+        else:
+            raise SystemExit(0)
+
+    def install(self):
+        import signal
+        try:
+            signal.signal(signal.SIGTERM, self.handler)
+        except (ValueError, AttributeError):        # không ở luồng chính / hệ không có SIGTERM: bỏ qua
+            pass
+
+    def run(self, fn, *args):
+        self.busy += 1
+        try:
+            return fn(*args)
+        finally:
+            self.busy -= 1
+
 
 def listen(once: bool = False) -> None:
     """Vòng lặp chờ sự kiện. Vị trí đã đọc lưu trong DB nên khởi động lại không xử lý lặp."""
     cfg, con = load_config(), db.connect()
+    shutdown = _Shutdown()
     if not once:
+        shutdown.install()
         try:
             from . import gemini_key        # bot cũng gọi Gemini (dịch, bài viết): khoá chính bị chặn -> dự phòng
             gemini_key.ensure()
         except Exception as exc:
             log.warning("Không kiểm được khoá Gemini: %s", exc)
+        try:
+            recover_interrupted(con)
+        except Exception:
+            log.exception("Không gỡ được chốt đăng bị cắt ngang")
     last_housekeeping = 0.0
     try:
         offset = int(db.get_state(con, "tg_offset", "0"))
         log.info("Đang chờ Du bấm nút trên Telegram… (Ctrl+C để dừng)")
-        while True:
+        while not shutdown.stop:
             if not once and time.time() - last_housekeeping >= HOUSEKEEPING_EVERY:
                 last_housekeeping = time.time()
-                housekeeping(con, cfg)
+                shutdown.run(housekeeping, con, cfg)
             updates = tg.get_updates(offset, timeout=0 if once else 50)
             for upd in updates or []:
+                if shutdown.stop:
+                    break
                 offset = upd["update_id"] + 1
-                # Ghi vị trí TRƯỚC khi xử lý: một sự kiện gây lỗi không kẹt lại lặp vô hạn
-                db.set_state(con, "tg_offset", offset)
+                # Ghi vị trí TRƯỚC khi xử lý: một sự kiện gây lỗi không kẹt lại lặp vô hạn. DB bận quá 30 giây (03/12/2026:
+                # trước đây nằm ngoài try — một lần "database is locked" làm sập cả vòng lặp bot)
                 try:
-                    handle_update(con, upd, cfg)
+                    db.set_state(con, "tg_offset", offset)
+                except Exception:
+                    log.exception("Không ghi được vị trí đọc Telegram — xử lý tiếp")
+                try:
+                    shutdown.run(handle_update, con, upd, cfg)
                 except Exception as exc:
                     log.exception("Lỗi xử lý sự kiện %s", upd.get("update_id"))
                     tg.send_message(f"⚠️ Bot gặp lỗi khi xử lý thao tác vừa rồi: {exc}")
@@ -1377,6 +1497,7 @@ def listen(once: bool = False) -> None:
                 return
             if updates is None:        # mất mạng / Telegram lỗi -> nghỉ rồi thử lại
                 time.sleep(10)
+        log.info("Bot duyệt dừng theo lệnh (đã xong việc đang dở)")
     finally:
         con.close()      # Windows: kết nối mở giữ khóa file DB
 

@@ -285,7 +285,8 @@ class ReviewFlowTest(DbCase):
         with mock.patch.object(youtube.requests, "post", post), \
              mock.patch.object(youtube, "whoami", return_value={"title": "Thế giới qua con số"}):
             review.handle_update(self.con, text(f"http://127.0.0.1:8765/?state={state}&code=4/abc&scope=x"), CFG)
-        data = post.call_args.kwargs["data"]
+        # lần gọi đổi mã lấy token (lần sau là lệnh xoá tin chứa mã khỏi Telegram — 03/12/2026)
+        data = next(c.kwargs["data"] for c in post.call_args_list if "data" in c.kwargs)
         self.assertEqual((data["code"], data["code_verifier"], data["redirect_uri"]),
                          ("4/abc", verifier, youtube.PHONE_REDIRECT))
         self.assertEqual(json.loads(tok.read_text())["refresh_token"], "RT")

@@ -327,7 +327,7 @@ daily:
   # --- chuỗi chạy hằng ngày (python -m src.daily) ---
   videos_per_day: 1     # số video dựng + gửi duyệt mỗi ngày
   utc_offset_hours: 9   # "mỗi ngày" tính theo giờ nơi Du ở (Hàn Quốc = +9)
-  max_attempts: 2       # kịch bản đầu dựng hỏng thì thử kịch bản kế, tối đa bấy nhiêu lần
+  max_attempts: 2       # lượt thử cho MỖI video cần làm (kịch bản đầu dựng hỏng thì thử kịch bản kế)
   max_script_age_days: 3   # kịch bản cũ hơn thế thì bỏ (số liệu "mới" đã nguội)
   min_script_words: 70     # lời đọc ít hơn thế (~20 giây) thì bỏ (20/11: có kịch bản thử nghiệm 30 giây)
   min_script_numbers: 4    # lời đọc có ít con số hơn thế thì bỏ: video sẽ toàn cảnh chữ

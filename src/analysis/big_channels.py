@@ -86,9 +86,7 @@ def _data() -> dict:
 
 
 def _save(data: dict) -> None:
-    d = store.load_learned()            # file hỏng thì báo lỗi, không ghi đè mất những thứ đã học
-    d["big_channels"] = data
-    store.save_learned(d)
+    store.set_learned("big_channels", data)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
 
 
 def _seconds(iso: str) -> int:
@@ -197,7 +195,7 @@ def watch(video_id: str, seconds: int, post=None) -> dict:
             "generationConfig": {"responseMimeType": "application/json"}}
     try:
         r = post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                 params={"key": os.getenv("GEMINI_API_KEY")}, json=body, timeout=240)
+                 headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY") or ""}, json=body, timeout=240)
         r.raise_for_status()
         d = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
     except Exception as exc:

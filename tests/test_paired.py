@@ -66,6 +66,13 @@ class PairedSourceTest(unittest.TestCase):
         self.assertEqual(res["status"], "none")
         self.assertIn("FAO", res["summary"])
 
+    def test_scatter_line_is_not_read_as_a_one_value_table(self):
+        # 03/12/2026: "Việt Nam 2.800 / 74" từng ra nhãn "Việt Nam 2.800 /", giá trị 74 (nhiễu claims.data_table)
+        line = datatable.scatter_table_line(2022, "GDP", "USD", "Tuổi thọ", "năm",
+                                            [("Việt Nam", 2800, 74), ("Hàn Quốc", 33000, 84), ("Nhật Bản", 34000, 85)])
+        self.assertIsNone(datatable.parse_world_table("Phần kể chuyện.\n" + line))
+        self.assertIsNotNone(datatable.parse_scatter_table("Phần kể chuyện.\n" + line))
+
     def test_indicator_names_with_parentheses_still_give_a_scatter(self):
         """Ca lỗi 02/12/2026: tên "Chỉ số phát triển con người (HDI)" -> regex cũ dừng ở ")" đầu tiên, 2/4 cặp mỗi kênh
         (mọi cặp có HDI) không bao giờ có biểu đồ tương quan."""

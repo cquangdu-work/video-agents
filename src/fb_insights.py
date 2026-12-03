@@ -47,9 +47,7 @@ def _data() -> dict:
 
 
 def _save(fb: dict) -> None:
-    d = store.load_learned()            # file hỏng thì báo lỗi, không ghi đè mất những thứ đã học
-    d[STORE_KEY] = fb
-    store.save_learned(d)
+    store.set_learned(STORE_KEY, fb)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
 
 
 def _vn(n) -> str:

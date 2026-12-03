@@ -281,9 +281,14 @@ def before_world_table(summary: str) -> str:
     return re.split(_WORLD_MARK, str(summary or ""), maxsplit=1)[0]
 
 
+# Bảng MỘT giá trị mỗi nước/vùng (không gồm bảng 2 chiều SCATTER: "Việt Nam 2.800 / 74" từng bị đọc thành nhãn
+# "Việt Nam 2.800 /" giá trị 74 — 03/12/2026, làm nhiễu claims.data_table và second_source)
+_VALUE_MARK = rf"(?:{WORLD_TABLE}|{WORLD_TABLE_KO}|{REGION_TABLE_KO}|{SGG_TABLE_KO}|{REGION_TABLE_VI})"
+
+
 def parse_world_table(summary: str):
     """Ngược lại world_table_line -> {"year": 2024, "items": [{"label", "value"}]} hoặc None."""
-    m = re.search(rf"^{_WORLD_MARK} ((?:19|20)\d{{2}})([^:]*):\s*(.+?)\.?\s*$", str(summary or ""), re.M)
+    m = re.search(rf"^{_VALUE_MARK} ((?:19|20)\d{{2}})([^:]*):\s*(.+?)\.?\s*$", str(summary or ""), re.M)
     if not m:
         return None
     tags = dict(re.findall(r"(단위|기간)=([^;)]+)", m.group(2)))

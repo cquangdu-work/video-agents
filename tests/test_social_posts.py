@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+import requests
+
 from src import db, fb_post, review
 from src import telegram_bot as tg
 from src.publish import facebook, instagram
@@ -276,6 +278,45 @@ class InstagramTest(DbCase):
         video = self.root / "v.mp4"; video.write_bytes(b"\0" * 500)
         get, post, posts = self._fake_meta(["IN_PROGRESS", "IN_PROGRESS", "FINISHED"], upload_status=400)
         self.assertEqual(instagram.upload_reel(video, "x", get=get, post=post)["id"], "M1")
+
+    def test_already_published_container_is_never_published_again(self):
+        # 03/12/2026: hộp chứa đã PUBLISHED (lượt trước mất câu trả lời) -> lấy bài mới nhất, không gọi media_publish
+        get, post, posts = self._fake_meta(["PUBLISHED"])
+
+        def get2(url, params=None, **kw):
+            if url.endswith("/IG1/media"):
+                return resp({"data": [{"id": "M9", "permalink": "https://www.instagram.com/reel/m9/"}]})
+            return get(url, params=params, **kw)
+        with mock.patch.object(facebook, "_token", return_value={"page_id": "123", "page_token": "PAGE"}):
+            res = instagram.publish_container("C1", get=get2, post=post)
+        self.assertEqual(res["id"], "M9")
+        self.assertFalse(any("media_publish" in u for u in posts))
+
+    def test_network_error_after_publishing_does_not_trigger_a_repost(self):
+        get, post, posts = self._fake_meta(["FINISHED", "PUBLISHED"])
+
+        def flaky_post(url, **kw):
+            if "media_publish" in url:
+                posts.append(url)
+                raise requests.ConnectionError("đứt mạng lúc chờ trả lời")
+            return post(url, **kw)
+
+        def get2(url, params=None, **kw):
+            if url.endswith("/IG1/media"):
+                return resp({"data": [{"id": "M7", "permalink": "https://www.instagram.com/reel/m7/"}]})
+            return get(url, params=params, **kw)
+        with mock.patch.object(facebook, "_token", return_value={"page_id": "123", "page_token": "PAGE"}):
+            self.assertEqual(instagram.publish_container("C1", get=get2, post=flaky_post)["id"], "M7")
+
+    def test_rate_limit_is_not_an_auth_error(self):
+        # ca thật 03/12/2026 12:47 giờ Hàn: "Application request limit reached" (mã 4, kiểu OAuthException)
+        r = resp({"error": {"message": "Application request limit reached", "type": "OAuthException", "code": 4}}, 403)
+        with self.assertRaises(facebook.FacebookRateLimitError) as ctx:
+            facebook._check(r)
+        self.assertNotIsInstance(ctx.exception, facebook.FacebookAuthError)
+        self.assertIsInstance(ctx.exception, facebook.FacebookUploadError)      # vòng đăng tự thử lại sau
+        with self.assertRaises(facebook.FacebookAuthError):
+            facebook._check(resp({"error": {"message": "Session expired", "type": "OAuthException", "code": 190}}, 400))
 
     def test_other_upload_errors_still_fail(self):
         video = self.root / "v.mp4"; video.write_bytes(b"\0" * 500)

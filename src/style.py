@@ -93,9 +93,7 @@ def _data() -> dict:
 
 def _save(style_data: dict) -> None:
     # đọc lại file KHÔNG qua lớp chịu lỗi: file hỏng thì báo lỗi chứ không ghi đè mất những thứ đã học
-    d = store.load_learned()
-    d["style"] = style_data
-    store.save_learned(d)
+    store.set_learned("style", style_data)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
 
 
 # ------------------------------------------------------------------ khung và mức

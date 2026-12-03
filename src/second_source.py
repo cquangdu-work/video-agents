@@ -132,7 +132,7 @@ def check_article(idea: dict, post=None, resolve=None) -> dict:
     model = (os.getenv("MODEL") or "gemini-3.8-flash").split("/", 1)[-1]
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     try:
-        r = (post or requests.post)(url, params={"key": gemini_paid.key()}, timeout=90, json={
+        r = (post or requests.post)(url, headers={"x-goog-api-key": gemini_paid.key()}, timeout=90, json={
             "contents": [{"parts": [{"text": prompt}]}],
             "tools": [{"google_search": {}}],
             "generationConfig": {"temperature": 0.1},

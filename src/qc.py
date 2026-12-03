@@ -187,7 +187,7 @@ def check_visuals_match(video: Path, spec: list, duration: float) -> dict:
         """Một lần hỏi model nhìn ảnh -> {"ok": bool, "note": str}."""
         r = requests.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            params={"key": key},
+            headers={"x-goog-api-key": key},
             json={"contents": [{"parts": [
                 {"inline_data": {"mime_type": "image/png", "data": img}},
                 {"text": "Đây là một khung hình video dạng chữ/biểu đồ tối giản, "

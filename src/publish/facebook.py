@@ -50,6 +50,10 @@ OPTIONAL = {"read_insights": "đọc số liệu Reels + Trang",
             "instagram_manage_insights": "đọc số liệu Reels Instagram (agent Instagram)"}
 MAX_SECONDS = 90                        # Reels qua API: 3-90 giây
 AUTH_CODES = {102, 190, 200, 10, 3}     # mã lỗi Graph API = thiếu quyền / token hỏng
+# Mã lỗi GIỚI HẠN TẦN SUẤT (app / người dùng / Trang / Business Use Case): tạm thời, chờ rồi thử lại được. Meta gắn kiểu
+# "OAuthException" cho cả nhóm này -> trước 03/12/2026 bị xếp là lỗi quyền: bot thôi tự thử lại và báo Du như mất kết nối
+# (ca thật 03/12 12:47 giờ Hàn: "Application request limit reached" khi đăng bài ảnh Instagram).
+RATE_LIMIT_CODES = {4, 17, 32, 613} | set(range(80000, 80015))
 
 
 class FacebookAuthError(RuntimeError):
@@ -58,6 +62,10 @@ class FacebookAuthError(RuntimeError):
 
 class FacebookUploadError(RuntimeError):
     pass
+
+
+class FacebookRateLimitError(FacebookUploadError):
+    """Meta tạm chặn vì gọi quá nhiều (mã 4/17/32/613/800xx): không phải lỗi quyền — các vòng tự thử lại sau xử lý."""
 
 
 def _check(r: requests.Response) -> dict:
@@ -71,6 +79,8 @@ def _check(r: requests.Response) -> dict:
     if err or r.status_code >= 400:
         err = err or {}
         msg = f"Facebook lỗi {r.status_code}: {err.get('message') or r.text[:200]}"
+        if err.get("code") in RATE_LIMIT_CODES or "request limit" in str(err.get("message") or "").lower():
+            raise FacebookRateLimitError(msg)
         if err.get("code") in AUTH_CODES or err.get("type") == "OAuthException":
             raise FacebookAuthError(msg)
         raise FacebookUploadError(msg)

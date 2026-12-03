@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<!-- địa chỉ trang chứa mã cấp quyền: không gửi kèm khi tải ảnh / mở link khác -->
+<meta name="referrer" content="no-referrer">
 <title>TikTok connection — Thế giới qua con số</title>
 <link rel="stylesheet" href="style.css">
 <style>
@@ -38,10 +40,15 @@ TikTok. Trang này không lưu và không gửi gì đi.</p>
   var out = document.getElementById("out");
   if (q.get("error")) {
     document.getElementById("title").textContent = "TikTok did not grant access";
-    document.getElementById("lead").innerHTML = '<span class="err">' +
-      (q.get("error_description") || q.get("error")).replace(/[<>&]/g, "") + "</span>";
+    var lead = document.getElementById("lead"), span = document.createElement("span");
+    span.className = "err";
+    span.textContent = q.get("error_description") || q.get("error");     // chữ thường, không chèn HTML
+    lead.textContent = "";
+    lead.appendChild(span);
   }
   out.value = q.get("code") ? location.href : "(No authorization code in this address / Không có mã trong địa chỉ này)";
+  // mã đã nằm trong ô chữ: xoá khỏi thanh địa chỉ / lịch sử trình duyệt
+  if (q.get("code") && history.replaceState) history.replaceState(null, "", location.pathname);
   document.getElementById("copy").onclick = function () {
     out.select();
     (navigator.clipboard ? navigator.clipboard.writeText(out.value) : Promise.reject())

@@ -9,6 +9,10 @@ Environment=PYTHONUNBUFFERED=1
 Restart=always
 RestartSec=15
 MemoryMax=400M
+# Khởi động lại (deploy/sync_vm.sh) lúc đang tải video lên: bot làm XONG việc đó rồi mới thoát (src/review.py _Shutdown).
+# Chỉ gửi SIGTERM cho tiến trình chính (ffprobe / ffmpeg con không bị giết giữa chừng); quá 15 phút mới cắt hẳn.
+KillMode=mixed
+TimeoutStopSec=900
 
 [Install]
 WantedBy=default.target

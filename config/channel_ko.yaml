@@ -243,7 +243,7 @@ daily:
   posts_per_day: 1
   cadence_since: "2026-11-25"   # báo cáo tuần so trước/sau ngày đổi nhịp (growth.cadence_lines, luật lùi sau 2 tuần)
   utc_offset_hours: 9
-  max_attempts: 2
+  max_attempts: 2           # lượt thử cho MỖI video cần làm: 2 video/ngày -> tối đa 4 lượt (2 lượt dự phòng)
   max_script_age_days: 3
   min_script_words: 24       # tiếng Hàn: "từ" = cụm (어절), ~1,1 cụm/giây -> 24 cụm ≈ 22 giây
   min_script_numbers: 4

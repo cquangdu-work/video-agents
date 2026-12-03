@@ -23,6 +23,26 @@ def _load_cfg() -> dict:
 RENEW_COMMANDS = {"/capquyen", "/cap_quyen", "capquyen", "cấp quyền", "gia hạn", "/giahan"}
 
 
+AUTH_TTL_MINUTES = 30      # link cấp quyền (state OAuth) chỉ dùng được trong bấy nhiêu phút (03/12/2026)
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _auth_expired(con, key: str) -> bool:
+    """State OAuth quá AUTH_TTL_MINUTES phút. Yêu cầu tạo trước khi có mốc giờ (không có khoá) -> coi là còn hạn."""
+    from datetime import datetime, timedelta, timezone
+    at = db.get_state(con, key)
+    if not at:
+        return False
+    try:
+        return datetime.now(timezone.utc) - datetime.fromisoformat(at) > timedelta(minutes=AUTH_TTL_MINUTES)
+    except ValueError:
+        return False
+
+
 def _start_renewal(con) -> None:
     """Gửi link cấp quyền YouTube để Du gia hạn ngay trên điện thoại."""
     from .publish import youtube
@@ -33,6 +53,7 @@ def _start_renewal(con) -> None:
         return
     db.set_state(con, "yt_auth_state", a["state"])
     db.set_state(con, "yt_auth_verifier", a["verifier"])
+    db.set_state(con, "yt_auth_at", _now_iso())
     tg.send_message(
         "🔑 Gia hạn quyền đăng YouTube (≈1 phút):\n"
         "1. Mở link dưới, đăng nhập, chọn kênh “Thế giới qua con số”.\n"
@@ -48,6 +69,11 @@ def _finish_renewal(con, text: str) -> None:
     state, verifier = db.get_state(con, "yt_auth_state"), db.get_state(con, "yt_auth_verifier")
     if not state or not verifier:
         tg.send_message("Chưa có yêu cầu cấp quyền nào đang chờ — gửi /capquyen để bắt đầu.")
+        return
+    if _auth_expired(con, "yt_auth_at"):
+        db.set_state(con, "yt_auth_state", "")
+        db.set_state(con, "yt_auth_verifier", "")
+        tg.send_message("Link cấp quyền này đã quá 30 phút — gửi /capquyen để lấy link mới.")
         return
     try:
         youtube.finish_phone_auth(text, state, verifier)
@@ -73,6 +99,7 @@ def _start_tiktok(con, include_stats: bool = False) -> None:
         tg.send_message(f"⚠️ Không tạo được link TikTok: {exc}")
         return
     db.set_state(con, "tt_auth_state", a["state"])
+    db.set_state(con, "tt_auth_at", _now_iso())
     extra = " (gồm quyền đọc lượt xem video.list)" if include_stats else ""
     tg.send_message(
         f"🎵 Kết nối TikTok{extra} (≈1 phút):\n"
@@ -85,6 +112,10 @@ def _finish_tiktok(con, text: str) -> None:
     state = db.get_state(con, "tt_auth_state")
     if not state:
         tg.send_message("Chưa có yêu cầu kết nối TikTok nào đang chờ — gửi /tiktok để bắt đầu.")
+        return
+    if _auth_expired(con, "tt_auth_at"):
+        db.set_state(con, "tt_auth_state", "")
+        tg.send_message("Link kết nối TikTok này đã quá 30 phút — gửi /tiktok để lấy link mới.")
         return
     try:
         tiktok.finish_auth(text, state)
@@ -275,9 +306,22 @@ def _handle_craft(con, text: str, background: bool = True) -> bool:
                 tg.send_message(f"⚠️ Chưa đọc được link ({str(exc)[:200]}) — lượt Chủ nhật sẽ thử lại.")
             finally:
                 c2.close()
+
+        def isolated():
+            # Đọc trang có thể mở Chromium: chạy NGOÀI giới hạn 400 MB của bot (src/isolate.py) — trước 03/12/2026 chạy
+            # trong thread của bot, Chromium vượt trần là Linux giết cả bot duyệt
+            from . import isolate
+            try:
+                r = isolate.run(["src.yt_craft", "--queue"], memory_max="2G", timeout=1800)
+                ok, why = r.returncode == 0, (r.stderr or "").strip().splitlines()[-1:] or [""]
+            except Exception as exc:
+                ok, why = False, [str(exc)]
+            if not ok:
+                log.warning("Học nghề: đọc link Du gửi lỗi: %s", why[0])
+                tg.send_message(f"⚠️ Chưa đọc được link ({why[0][:200]}) — lượt Chủ nhật sẽ thử lại.")
         if background:
             import threading
-            threading.Thread(target=work, daemon=True).start()
+            threading.Thread(target=isolated, daemon=True).start()
         else:
             work()
         return True

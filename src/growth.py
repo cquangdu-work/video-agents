@@ -40,9 +40,7 @@ def _data() -> dict:
 
 
 def _save(growth: dict) -> None:
-    d = store.load_learned()            # file hỏng thì báo lỗi, không ghi đè mất những thứ đã học
-    d["growth"] = growth
-    store.save_learned(d)
+    store.set_learned("growth", growth)   # đọc-sửa-ghi trong khoá; file hỏng thì báo lỗi
 
 
 def _vn(n) -> str:

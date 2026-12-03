@@ -1,0 +1,13 @@
+#!/bin/sh
+# Chặn commit lộ khoá / token / file bí mật (repo CÔNG KHAI — AGENTS.md). Bật một lần trên máy phát triển:
+#     git config core.hooksPath tools/git-hooks
+ROOT="$(git rev-parse --show-toplevel)"
+for PY in "$ROOT/venv/Scripts/python.exe" "$ROOT/venv/bin/python" python3 python; do
+    if command -v "$PY" >/dev/null 2>&1 || [ -x "$PY" ]; then
+        break
+    fi
+done
+"$PY" "$ROOT/tools/check_public_safety.py" || {
+    echo "Commit bị chặn: sửa các chỗ trên (hoặc bỏ file khỏi git) rồi commit lại." >&2
+    exit 1
+}

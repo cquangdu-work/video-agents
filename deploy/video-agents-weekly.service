@@ -8,5 +8,8 @@ WorkingDirectory=@REPO@
 ExecStart=@REPO@/venv/bin/python -m src.analysis.weekly
 Environment=PYTHONUNBUFFERED=1
 Nice=10
-MemoryMax=1G
-TimeoutStartSec=30min
+# Học nghề (Chromium đọc trang + Gemini xem video), Lyria, báo cáo, sao lưu: lượt 29/11/2026 chạy ~4 phút, nhưng trần cũ
+# 1G / 30 phút sát mức Chromium cần. Nới TRẦN (không tốn thêm khi không dùng) để lượt nặng không bị cắt trước bước sao lưu.
+MemoryHigh=2G
+MemoryMax=3G
+TimeoutStartSec=2h

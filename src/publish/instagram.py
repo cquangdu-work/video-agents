@@ -68,6 +68,8 @@ def container_state(cid: str, token: str, get=None, video: bool = True) -> str:
     try:
         body = facebook._check((get or requests.get)(f"{facebook.GRAPH}/{cid}", timeout=30, params={
             "fields": "status_code,video_status" if video else "status_code", "access_token": token}))
+    except facebook.FacebookRateLimitError:
+        raise                       # bị giới hạn tần suất: hỏi tiếp mỗi 20 giây chỉ làm Meta chặn lâu hơn
     except facebook.FacebookUploadError:
         return ""
     code = str(body.get("status_code") or "")
@@ -128,22 +130,54 @@ def _finish(ig: str, cid: str, token: str, get, post, wait_seconds: int, interva
     deadline, state = time.time() + wait_seconds, ""
     while True:
         state = container_state(cid, token, get, video) or state
-        if state in ("READY", "PUBLISHED"):
+        if state == "PUBLISHED":                 # lượt trước đã đăng nhưng mất câu trả lời: KHÔNG đăng lại
+            return _already_published(ig, token, get)
+        if state == "READY":
             break
         if state == "BROKEN":
             raise InstagramError("Instagram xử lý lỗi (hộp chứa hỏng hoặc hết hạn)")
         if time.time() >= deadline:
             raise InstagramError(f"Instagram xử lý quá {wait_seconds} giây (trạng thái {state or '?'})")
         time.sleep(interval)
-    media = facebook._check(post(f"{facebook.GRAPH}/{ig}/media_publish", timeout=60,
-                                 data={"creation_id": cid, "access_token": token}))
+    try:
+        media = facebook._check(post(f"{facebook.GRAPH}/{ig}/media_publish", timeout=60,
+                                     data={"creation_id": cid, "access_token": token}))
+    except (facebook.FacebookAuthError, facebook.FacebookRateLimitError):
+        raise
+    except Exception:
+        # mất mạng / quá giờ đúng lúc đăng: Meta có thể ĐÃ đăng. Hỏi lại hộp chứa trước khi báo lỗi — báo lỗi thì bot tự
+        # thử lại bằng hộp chứa MỚI = Reel trùng (03/12/2026)
+        if container_state(cid, token, get, video) == "PUBLISHED":
+            return _already_published(ig, token, get)
+        raise
     mid = str(media["id"])
+    # đã đăng xong: từ đây mọi lỗi chỉ làm mất đường link, không được làm hỏng kết quả (lỗi = bot thử đăng lại = trùng)
     try:
         link = facebook._check(get(f"{facebook.GRAPH}/{mid}", timeout=30, params={
             "fields": "permalink", "access_token": token})).get("permalink", "")
     except Exception:
         link = ""
-    return {"id": mid, "url": link or f"https://www.instagram.com/{account(get).get('username', '')}"}
+    return {"id": mid, "url": link or _profile_url(get)}
+
+
+def _profile_url(get) -> str:
+    try:
+        return f"https://www.instagram.com/{account(get).get('username', '')}"
+    except Exception:
+        return "https://www.instagram.com/"
+
+
+def _already_published(ig: str, token: str, get) -> dict:
+    """Hộp chứa đã ở trạng thái PUBLISHED: bài mới nhất của tài khoản chính là nó (API không trả mã bài từ hộp chứa)."""
+    try:
+        data = facebook._check(get(f"{facebook.GRAPH}/{ig}/media", timeout=30, params={
+            "fields": "id,permalink", "limit": 1, "access_token": token})).get("data") or []
+    except Exception:
+        data = []
+    if data:
+        return {"id": str(data[0]["id"]), "url": data[0].get("permalink") or _profile_url(get)}
+    log.warning("Hộp chứa Instagram đã đăng nhưng không đọc được mã bài — ghi 'published' để không đăng lại")
+    return {"id": "published", "url": _profile_url(get)}
 
 
 def hosted_url(path: Path, get=None, post=None) -> str:
