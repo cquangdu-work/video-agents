@@ -329,6 +329,46 @@ def wording_problems(texts, summary: str) -> list:
     return out
 
 
+_NUM_TOKEN = re.compile(r"\d[\d.,]*\d|\d")
+
+
+def _spoken_numbers(text: str) -> list:
+    """[(giá trị, số chữ số thập phân)] của các con số trong lời đọc, đọc theo kiểu số của KÊNH ("0,75" kênh Việt,
+    "0.75" kênh Hàn) — cần số chữ số thập phân để biết người xem nghe số làm tròn tới đâu."""
+    dec = lang.locale()["dec"]
+    out = []
+    for tok in _NUM_TOKEN.findall(str(text or "")):
+        try:
+            v = lang.parse(tok)
+        except ValueError:
+            continue
+        out.append((v, len(tok.split(dec, 1)[1]) if dec in tok else 0))
+    return out
+
+
+def _says(numbers: list, value: float) -> bool:
+    """Lời đọc có nói `value` (đúng hoặc làm tròn đúng) không. Số nguyên chỉ tính với giá trị từ 10 trở lên ("1" không
+    phải cách đọc của 0,75)."""
+    return any(abs(round(value, d) - x) < 1e-9 and (d > 0 or abs(value) >= 10) for x, d in numbers)
+
+
+def stale_home_problems(texts, summary: str) -> list:
+    """SỐ CŨ CỦA NƯỚC NGƯỜI XEM (04/12/2026): tóm tắt có dòng "Số mới hơn của cơ quan thống kê quốc gia"
+    (src/sources/national.py) mà lời đọc vẫn nói số năm cũ của bảng chung và KHÔNG nói số mới. Ca thật kênh Hàn: "2024년 한국
+    출산율 0.75명" khi KOSIS đã có 2025 = 0.799 — người xem đã đọc báo số mới thấy video cũ. Nói cả hai (số mới + số năm cũ
+    để giải thích thứ hạng theo năm chung) thì được."""
+    from .sources.national import parse_update
+    upd = parse_update(summary)
+    if not upd:
+        return []
+    numbers = _spoken_numbers(" ".join(str(t or "") for t in texts))
+    if not _says(numbers, upd["old_value"]) or _says(numbers, upd["value"]):
+        return []
+    return [f"số cũ của nước người xem: lời đọc dùng {vn_number(upd['old_value'])} (năm {upd['old_year']}) trong khi đã"
+            f" có số mới hơn {vn_number(upd['value'])} năm {upd['year']} ({upd['source']}) — nói số mới nhất; thứ hạng"
+            f" và so sánh với nước khác giữ năm của bảng chung và nói rõ năm"]
+
+
 def _overtake_timing(text: str, table: dict) -> list:
     """"A vượt/soán ngôi B năm Y" -> A phải ĐANG kém B ở mốc bảng liền trước Y (nếu không, A đã vượt từ trước)."""
     m = OVERTAKE.search(text)

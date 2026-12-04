@@ -278,9 +278,11 @@ class ViewerTest(MemoryCase):
                           "doi-lap": {"n": 5, "mean": 20.0, "score": 25.0}}}
         bonus = lambda text: learning.hook_bonus(text, prefs)
         self.assertEqual(bonus("Việt Nam đứng thứ 10 trong 59 nước"), learning.HOOK_BONUS_CAP)
-        current = "Hàn Quốc bán xe điện gấp 5 lần Việt Nam năm 2024"
+        current = "Hàn Quốc bán xe điện gấp 5 lần Việt Nam"
         liked = "Việt Nam đứng thứ 10 trong 59 nước về xe điện"
         self.assertEqual(story.hook_score(current), story.hook_score(liked))          # ngang điểm luật
+        # 04/12/2026: đọc năm của số liệu ở câu mở đầu bị trừ nhẹ (story.YEAR_HOOK_PENALTY)
+        self.assertEqual(story.hook_score(current + " năm 2024"), story.hook_score(current) - story.YEAR_HOOK_PENALTY)
         tie = {"hooks": [liked], "scenes": [{"voice": current}]}
         self.assertEqual(story.pick_hook(dict(tie, scenes=[{"voice": current}])), current)   # chưa học: giữ
         self.assertEqual(story.pick_hook(tie, bonus=bonus), liked)                    # người xem thích hơn

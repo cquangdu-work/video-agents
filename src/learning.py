@@ -66,6 +66,9 @@ KINDS = [
     ("lich_su", r"bảng chỉ có từ năm", "nói “nhất lịch sử/mọi thời đại”", "nói “từ năm <năm đầu bảng>”"),
     ("nam_vuot", r"đã vượt .* (giữa|trước) ", "nói sai năm nước này vượt nước kia",
      "dùng đúng dòng “Năm Y: A vượt B” trong điểm nhấn"),
+    # đứng TRƯỚC "so_sanh": lời báo lỗi có chữ "so sánh với nước khác" (04/12/2026, claims.stale_home_problems)
+    ("so_cu", r"^số cũ của nước người xem", "đọc số cũ của nước người xem khi đã có số mới hơn",
+     "dùng dòng “Số mới hơn của cơ quan thống kê quốc gia”: số hiện tại là số năm mới nhất, thứ hạng nói rõ năm"),
     ("so_sanh", r"so sánh|ngược chiều|đảo chiều|không có căn cứ", "câu so sánh trái bảng số",
      "chỉ so những cặp số có sẵn trong tóm tắt"),
     ("nguyen_nhan", r"nguyên nhân/bối cảnh", "nêu nguyên nhân mà bảng số không nói",
@@ -338,6 +341,9 @@ def features(hook: str, title: str, source_name: str, ending: str = None, summar
         pos = home_position(summary)
         if pos:
             out["vi_tri"] = pos
+        # giả thuyết 04/12/2026 (Du: "các thông số đều là của các năm trước"): câu mở đầu đọc năm của số liệu thì người
+        # xem thấy cũ, lướt đi — story.hook_score đã trừ nhẹ, đặc điểm này để đo xem có đúng không
+        out["hook_nam"] = "co" if story.data_year_in(hook) else "khong"
     if ending and str(ending).strip():
         out["ket"] = "hoi" if str(ending).rstrip(" \"'”)").endswith("?") else "khang_dinh"
     return out
@@ -359,7 +365,7 @@ def _ending_of(body: str) -> str:
         return ""
 
 
-FEATURE_TYPES = ("hook", "family", "kind", "subject", "ket", "vi_tri")   # các đặc điểm bộ tự học so với nhau
+FEATURE_TYPES = ("hook", "family", "kind", "subject", "ket", "vi_tri", "hook_nam")   # các đặc điểm bộ tự học so với nhau
 SHRINK = 3.0          # mỗi giá trị như thể có thêm 3 video "trung bình": ít video thì không kết luận mạnh
 EXPLORE = 0.5         # thưởng cho cái ít được thử (đơn vị độ lệch chuẩn)
 SUB_WEIGHT = 0.5      # kéo người đăng ký nặng bằng nửa giữ chân trong điểm tổng hợp (khi có số liệu sub)
@@ -451,7 +457,9 @@ HOOK_BONUS_CAP = 0.45
 
 def hook_bonus(text: str, prefs: dict = None) -> float:
     """Điểm cộng cho MỘT câu mở đầu theo kiểu của nó (máy chọn hook trong 3 phương án)."""
-    return preference_bonus({"hook": hook_type(text)}, prefs, cap=HOOK_BONUS_CAP)
+    from .story import data_year_in
+    return preference_bonus({"hook": hook_type(text), "hook_nam": "co" if data_year_in(text) else "khong"}, prefs,
+                            cap=HOOK_BONUS_CAP)
 
 
 def viewer_block(prefs: dict = None) -> str:
@@ -559,7 +567,9 @@ def weekly_lines(con, now: datetime = None) -> list:
         # giả thuyết 03/12 (bản phân tích YouTube Studio): vị trí trên bảng thế giới / câu kết là câu hỏi
         for ftype, title, names in (("vi_tri", "Nước người xem trên bảng thế giới",
                                      {"dau": "nhóm đầu", "giua": "giữa", "cuoi": "nhóm cuối"}),
-                                    ("ket", "Câu kết", {"hoi": "câu hỏi", "khang_dinh": "khẳng định"})):
+                                    ("ket", "Câu kết", {"hoi": "câu hỏi", "khang_dinh": "khẳng định"}),
+                                    # 04/12: câu mở đầu có đọc năm của số liệu không (story.data_year_in)
+                                    ("hook_nam", "Năm của số liệu ở câu mở đầu", {"co": "có năm", "khong": "không năm"})):
             got = prefs.get(ftype) or {}
             if got:
                 lines.append(f"  {title}: " + " · ".join(f"{names.get(k, k)} {v['mean']} (n={v['n']})"

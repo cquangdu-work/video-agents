@@ -382,6 +382,12 @@ DATA_STORY = f"""
   (cần thì gói lại MỘT câu nêu nơi cao nhất và nơi thấp nhất). Bảng có XẾP HẠNG nhiều nước thì kể ai
   vượt ai (các dòng "hạng ... vượt ..." đã tính sẵn).
 - Chỉ dùng 4-7 con số đắt nhất, tối đa {MAX_SPOKEN_YEARS} mốc năm khác nhau trong toàn bài.
+- NĂM CỦA SỐ LIỆU không nằm ở câu mở đầu (người xem nghe "năm 2023" ngay giây đầu là thấy cũ, lướt đi): hook mở bằng
+  điều bất ngờ, năm của số liệu nói MỘT lần ở phần thân ("số mới nhất, năm 2024"). Mốc năm QUÁ KHỨ dùng để so
+  ("bằng Hàn Quốc năm 1991", "từ năm 1990") vẫn được đặt ở hook.
+- Tóm tắt có dòng "Số mới hơn của cơ quan thống kê quốc gia": số HIỆN TẠI của nước người xem phải là số đó (kèm năm);
+  thứ hạng thế giới và so sánh với nước khác vẫn theo năm của bảng chung — nói rõ năm ("xếp hạng theo số năm 2024").
+  Đọc số cũ mà bỏ số mới là máy chặn.
 - Câu nói Ý NGHĨA của con số: dùng mục "Cách nói dễ hình dung" nếu có ("cứ 5 người thì 2 người
   sống ở thành phố"). KHÔNG thêm con số ngoài bảng, KHÔNG nêu nguyên nhân hay bối cảnh lịch sử
   (chính sách, cải cách, mở cửa, sự kiện...) — bảng số không nói nguyên nhân, máy sẽ chặn. Không
@@ -502,7 +508,7 @@ NGÔN NGỮ — KÊNH NÀY DÀNH CHO NGƯỜI HÀN (ưu tiên hơn mọi ví d�
 - Hiệu hai tỷ lệ % là "%p" (퍼센트포인트), không phải "%".
 - Tên nước đúng như trong tóm tắt (한국, 일본, 중국...). So sánh bằng con số, giọng trung tính — không khơi gợi đối
   đầu dân tộc (한일/한중 감정).
-- Ví dụ hook ĐÚNG KIỂU (không chép nguyên): a) "한국 기대수명 83.6세, 싱가포르를 앞질렀습니다." b) "2024년 한국은 1980년 일본
+- Ví dụ hook ĐÚNG KIỂU (không chép nguyên): a) "한국 기대수명 83.6세, 싱가포르를 앞질렀습니다." b) "지금 한국은 1980년 일본
   수준" — CHỈ khi tóm tắt có dòng "같은 수준" ghi đúng hai năm đó. c) "129개국 중 73위, 한국 근로시간의 의외의 순위". f) đố: "209개국 중 한국 산림 비율은 몇 위일까요?" rồi câu 2
   trả lời ngay "23위입니다."
 - Người Hàn đã nghe mãi về 저출산 / 고령화 / "OECD 꼴찌": video mở bằng đúng kết luận ai cũng biết chỉ giữ chân được
@@ -514,6 +520,10 @@ NGÔN NGỮ — KÊNH NÀY DÀNH CHO NGƯỜI HÀN (ưu tiên hơn mọi ví d�
   "오늘은"; câu đệm "데이터에 따르면", "통계에 따르면", "수치를 보면", "즉", "다시 말해"; nêu nguyên nhân (때문,
   정책, 덕분...) mà tóm tắt không nói; "역대 최고/최저" (bảng chỉ có từ năm đầu); "예상/전망/것입니다" cho năm đã
   có số; "계속/꾸준히 증가" khi dãy số có lúc đi ngược.
+- Hook KHÔNG đọc năm của số liệu ("2024년…" = 이천이십사년, 1,5 giây vàng chỉ để báo một năm đã qua — 14/14 video kênh
+  tới 04/12 mở như vậy): năm nói một lần ở phần thân ("2024년 기준"). Mốc năm quá khứ để so (1980년 일본) vẫn được.
+- Tóm tắt có dòng "더 최신 국가 통계": số hiện tại của 한국 phải là số đó (vd "2025년 0.8명"); thứ hạng thế giới / so OECD
+  vẫn theo năm của bảng chung, nói rõ năm ("2024년 기준 215개국 중 214위").
 - Mọi con số viết bằng CHỮ SỐ — không viết "칠십삼 퍼센트". Không để sót chữ Việt trong lời đọc."""
 
 KO_PRODUCER = """
@@ -542,6 +552,9 @@ def content_problems(script: dict, summary: str, source_text: str = "") -> list:
     out += claims.script_trend_problems(script, summary)
     out += claims.wording_problems([s.get("voice", "") for s in script.get("scenes") or []
                                     if isinstance(s, dict)], summary)
+    # số cũ của nước người xem khi tóm tắt đã có số mới hơn của cơ quan thống kê quốc gia (04/12/2026)
+    out += claims.stale_home_problems([s.get("voice", "") for s in script.get("scenes") or [] if isinstance(s, dict)],
+                                      summary)
     # bậc đơn vị so với CẢ toàn văn bài nguồn (03/12/2026): tóm tắt RSS hay thiếu câu có số lớn -> "13억" (nguồn:
     # "1.3 billion") lọt vì chỉ có trong toàn văn
     out += claims.scale_problems([str(s.get("voice", "")) for s in script.get("scenes") or [] if isinstance(s, dict)],

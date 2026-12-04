@@ -24,4 +24,7 @@ def fetch_all(cfg: dict) -> list:
     items += fetch_owid(cfg["sources"].get("owid", {}))       # chủ đề thế giới, ngoài Việt–Hàn
     items += fetch_paired(cfg["sources"].get("paired", {}))   # câu chuyện 2 chiều (ghép cặp 2 chỉ số -> biểu đồ scatter)
     items += fetch_gso(cfg["sources"].get("gso", {}))         # Cục Thống kê: bản đồ 34 tỉnh (kênh Việt)
+    # Số MỚI NHẤT của nước người xem (KOSIS / Cục Thống kê) khi World Bank / OWID còn chậm một năm (04/12/2026)
+    from .national import refresh
+    refresh(items, cfg["sources"].get("national") or {})
     return items

@@ -213,6 +213,17 @@ sources:
       - x: {slug: co-emissions-per-capita, name: "1인당 이산화탄소 배출량", unit: "톤", origin: "Global Carbon Budget"}
         y: {slug: human-development-index, name: "인간개발지수(HDI)", unit: "점", origin: "유엔개발계획(UNDP)"}
 
+  # SỐ MỚI NHẤT CỦA HÀN QUỐC (04/12/2026, src/sources/national.py): World Bank chậm hơn KOSIS ~1 năm — ca thật video #6,
+  # #10 đọc "2024년 출산율 0.75명" khi KOSIS đã có 2025 = 0.799. Ghép CHỈ khi hai nguồn gần trùng ở năm chung (≤ 3%).
+  # Đo 04/12 trên VM: 합계출산율, 조출생률 trùng hẳn World Bank; 기대수명 83.69 / 83.63; 실업률 2.8 / 2.78.
+  # KHÔNG thêm: 고령인구비율 (DT_1YL20631 theo đăng ký cư trú: 20.0 / 19.27), dân số đăng ký cư trú — khác định nghĩa.
+  national:
+    indicators:
+      - {keys: [SP.DYN.TFRT.IN], kind: kosis, org: "101", tbl: DT_1B81A21, item: "합계출산율"}
+      - {keys: [SP.DYN.CBRT.IN], kind: kosis, org: "101", tbl: DT_1B8000I, item: "조출생률"}
+      - {keys: [SP.DYN.LE00.IN], kind: kosis, org: "101", tbl: DT_1B41, item: "기대여명(전체)", pick: {B: "0"}}
+      - {keys: [SL.UEM.TOTL.ZS], kind: kosis, org: "101", tbl: DT_1DA7001S, item: "실업률"}
+
   reddit:
     subreddits: []
     listing: "top"

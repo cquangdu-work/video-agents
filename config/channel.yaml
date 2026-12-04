@@ -292,6 +292,18 @@ sources:
       - x: {slug: co-emissions-per-capita, name: "Lượng CO2 thải ra bình quân mỗi người", unit: "tấn", origin: "Global Carbon Budget"}
         y: {slug: human-development-index, name: "Chỉ số phát triển con người (HDI)", unit: "điểm", origin: "UNDP"}
 
+  # SỐ MỚI NHẤT CỦA VIỆT NAM (04/12/2026, src/sources/national.py): World Bank chậm hơn Cục Thống kê ~1 năm. Ý tưởng bảng
+  # số của các mã dưới đây được thêm dòng "Số mới hơn của cơ quan thống kê quốc gia" khi Cục Thống kê có năm mới hơn —
+  # CHỈ khi hai nguồn gần trùng ở năm chung (lệch ≤ 3%). Đo 04/12 trên VM: tổng tỷ suất sinh (2024: 1,91 / WB 1,895),
+  # tuổi thọ (74,7 / 74,74), dân số (101,3 / 101,0 triệu) khớp. KHÔNG thêm: tử vong trẻ dưới 1 tuổi (11,3 / 12,0),
+  # thất nghiệp (V02.63 đo "trong độ tuổi lao động": 2,24 / 1,60) — khác định nghĩa.
+  national:
+    indicators:
+      - {keys: [SP.DYN.TFRT.IN], kind: gso, db: "Dân số và lao động", tbl: V02.16.px}
+      - {keys: [SP.DYN.LE00.IN], kind: gso, db: "Dân số và lao động", tbl: V02.25.px}
+      - {keys: [SP.POP.TOTL], kind: gso, db: "Dân số và lao động", tbl: V02.01.px, item: "Dân số trung bình",
+         scale: 0.001}            # nghìn người -> triệu người (đơn vị của bảng World Bank trong config)
+
   # Reddit chặn đường JSON công khai (403) với nhiều IP, nhất là IP đám mây của VM;
   # src/sources/reddit.py tự chuyển sang đường RSS. TẮT từ 19/11/2026: đo cả laptop lẫn VM, RSS
   # cũng trả 404/429 (old.reddit 403) — và bài Reddit vốn không đọc được nguồn nên luôn bị loại
