@@ -309,6 +309,53 @@ class RunTest(DailyCase):
         self.assertEqual(made, 1)
         self.assertIn(("review", "3"), self.ran)
 
+    def test_two_a_day_picks_a_pair_that_does_not_clash(self):
+        # ca thật 04/12/2026 kênh Hàn: dựng #45 (cuộc đua OWID) trước thì #52 (bản đồ OWID) trùng mảng, #46 (cuộc đua
+        # World Bank) trùng dạng -> ngày 1 video, dù cặp #52 + #46 đủ 2
+        c = lambda i, fam, kind, fresh=False: {"id": i, "family": fam, "kind": kind, "fresh": fresh}
+        ids = lambda xs: [x["id"] for x in xs]
+        cands = [c(45, "the-gioi", "cuoc-dua"), c(52, "the-gioi", "ban-do"), c(50, "the-gioi", "cuoc-dua"),
+                 c(46, "viet-han", "cuoc-dua"), c(51, "viet-han", "cuoc-dua")]
+        self.assertEqual(ids(daily.plan_order(cands, [], 2)), [52, 46, 45, 50, 51])
+        self.assertEqual(ids(daily.plan_order(cands, [], 1)), ids(cands))            # 1 video: giữ nguyên
+        self.assertEqual(ids(daily.plan_order(cands, [("the-gioi", "cuoc-dua")], 1)), ids(cands))
+        more = cands + [c(60, "viet-han", "bieu-do")]                                   # kịch bản đầu bảng có bạn
+        self.assertEqual(ids(daily.plan_order(more, [], 2))[:2], [45, 60])               # -> vẫn đi đầu
+        self.assertEqual(ids(daily.plan_order(more, [], 3))[:2], [45, 60])               # không có bộ 3 -> bộ 2
+        # số vừa công bố đứng đầu mà không có bạn: giữ nó, không đổi lấy cặp khác
+        fresh = [c(70, "viet-han", "ban-do", fresh=True), c(71, "viet-han", "cuoc-dua"), c(72, "the-gioi", "ban-do")]
+        self.assertEqual(ids(daily.plan_order(fresh, [], 2)), [70, 71, 72])
+
+        from src.sources import datatable as dt
+        two = {"daily": {**CFG["daily"], "videos_per_day": 2}}
+        for sid, total, src, title in ((1, 30, dt.OWID_SOURCE, "Cuộc đua sản lượng cá: Việt Nam thứ 3"),
+                                       (2, 28, dt.OWID_SOURCE, "Bản đồ thế giới: béo phì — Việt Nam thứ 182"),
+                                       (3, 26, dt.WB_SOURCE, "Cuộc đua thuê bao di động: Việt Nam và Hàn Quốc")):
+            self.script(sid, total)
+            self.con.execute("UPDATE ideas SET source_name=?, title=? WHERE id=?", (src, title, sid))
+        self.con.commit()
+        with mock.patch.object(daily, "load_config", lambda: two):
+            self.assertEqual(daily.run_daily(skip_ideas=True, runner=self.runner()), 2)
+        self.assertEqual([a for k, a in self.ran if k == "review"], ["2", "3"])
+        self.assertEqual(self.msgs, [])
+
+    def test_afternoon_scripts_avoid_what_today_already_has(self):
+        # lượt bù viết kịch bản mới: ý tưởng trùng mảng / dạng với video sáng xếp sau, buổi sáng giữ nguyên thứ tự
+        from src import main
+        from src.sources import datatable as dt
+        cfg = {"daily": {**CFG["daily"], "videos_per_day": 2}}
+        ideas = [{"id": 1, "source_name": dt.OWID_SOURCE, "title": "Bản đồ thế giới: béo phì"},
+                 {"id": 2, "source_name": dt.WB_SOURCE, "title": "Cuộc đua điện thoại: Việt Nam"},
+                 {"id": 3, "source_name": dt.WB_SOURCE, "title": "Thất nghiệp: Việt Nam và Hàn Quốc"}]
+        self.assertEqual([i["id"] for i in main.not_like_today(ideas, self.con, cfg)], [1, 2, 3])
+        self.script(9, 25)
+        self.con.execute("UPDATE ideas SET source_name=?, title=? WHERE id=9",
+                         (dt.OWID_SOURCE, "Cuộc đua sản lượng cá"))
+        vid = db.upsert_video(self.con, 9, "f", "T", "D", [], [])
+        db.update_video(self.con, vid, tg_message_id=5)              # sáng nay: cuộc đua OWID
+        self.con.commit()
+        self.assertEqual([i["id"] for i in main.not_like_today(ideas, self.con, cfg)], [3, 1, 2])
+
     def test_tts_quota_pauses_without_blaming_the_script(self):
         self.script(1, 26.5); self.script(2, 25.5)
         made = daily.run_daily(skip_ideas=True, runner=self.runner(out_of_quota={("assemble", "1")}))

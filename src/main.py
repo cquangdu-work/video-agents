@@ -154,6 +154,7 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
         + (THEME_POINTS if theme and themes.matches(theme, i.get("title"), i.get("summary")) else 0) \
         + story_tension(i)
     selected = balance_families(sorted(selected, key=lambda i: -(i["score"] + boost(i))), want)
+    selected = not_like_today(selected, con, cfg)
     # Kịch bản hụt chuẩn (thiếu số, quá ngắn) không được tính -> thử thêm ý tưởng kế
     # tiếp theo điểm, nhưng có trần để không đốt quota LLM vô hạn.
     selected = selected[: want + int(cfg["daily"].get("extra_script_tries", 2))]
@@ -240,6 +241,26 @@ def balance_families(ideas: list, want: int = None) -> list:
     near, far = interleave(near), interleave(far)
     k = len(near) if want is None else max(int(want), 0)
     return near[:k] + far[:1] + near[k:] + far[1:]
+
+
+def not_like_today(ideas: list, con, cfg: dict) -> list:
+    """Ý tưởng trùng MẢNG hoặc DẠNG với Short đã gửi duyệt HÔM NAY (daily.todays_mix / daily.clashes) xếp sau cùng.
+
+    Lượt bù buổi chiều viết kịch bản mới khi ngày còn thiếu video (kênh Hàn 2 video/ngày). Không có bước này nó viết
+    theo điểm như buổi sáng — ra thêm cuộc đua / bản đồ OWID trùng video sáng, daily không được dựng (ca thật 04/12/2026:
+    sáng đã có cuộc đua OWID, cả 4 kịch bản còn lại đều trùng). Buổi sáng chưa có video nào -> giữ nguyên thứ tự."""
+    from . import daily, learning
+    from .sources.datatable import topic_family
+    try:
+        mix = daily.todays_mix(con, cfg)
+    except Exception as exc:              # cấu hình thiếu khối daily (test cũ) -> không đổi gì
+        log.info("Không đọc được video hôm nay: %s", exc)
+        return ideas
+    if not mix:
+        return ideas
+    same = lambda i: daily.clashes({"family": topic_family(i.get("source_name")),
+                                    "kind": learning.video_kind(i.get("title"), i.get("source_name"))}, mix)
+    return [i for i in ideas if not same(i)] + [i for i in ideas if same(i)]
 
 
 def source_text_for(idea: dict, fetch) -> str:

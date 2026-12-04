@@ -111,6 +111,34 @@ def clashes(c: dict, mix: list) -> bool:
     return any(c.get("family") == f or c.get("kind") == k for f, k in mix)
 
 
+PLAN_POOL = 12          # số ứng viên đầu bảng được xét khi tìm bộ không trùng nhau (C(12,3) = 220 bộ, tính tức thì)
+
+
+def plan_order(candidates: list, mix: list, need: int) -> list:
+    """Xếp lại ứng viên để ngày ra ĐỦ video: `need` kịch bản đầu là bộ lớn nhất không trùng mảng / dạng với nhau và
+    với video đã làm hôm nay (`mix`); các kịch bản còn lại giữ thứ tự cũ làm dự phòng khi một kịch bản hỏng.
+
+    Ca thật 04/12/2026 kênh Hàn: 5 kịch bản đạt, nhưng chọn tham lam lấy #45 (cuộc đua, mảng thế giới) trước thì 4 kịch
+    bản còn lại đều trùng nó (cuộc đua Hàn–Nhật trùng dạng, bản đồ OWID trùng mảng) -> ngày chỉ 1 video, trong khi cặp
+    #52 (bản đồ OWID) + #46 (cuộc đua World Bank) đã đủ 2. Trong số các bộ cùng cỡ, chọn bộ có ứng viên ưu tiên cao nhất
+    (thứ tự từ điển của itertools.combinations). Số VỪA CÔNG BỐ đứng đầu thì luôn giữ (giá trị của nó là ra ngay ngày
+    công bố) — không tìm được bạn cho nó thì để nguyên thứ tự."""
+    from itertools import combinations
+    pool = [c for c in candidates if not clashes(c, mix)][:PLAN_POOL]
+    if need < 2 or len(pool) < 2:
+        return candidates
+    pair_ok = lambda a, b: not clashes(b, [(a["family"], a["kind"])])
+    for k in range(min(need, len(pool)), 1, -1):
+        for combo in combinations(range(len(pool)), k):
+            if pool[0].get("fresh") and combo[0] != 0:
+                break                      # các bộ sau đều không có số vừa công bố -> thử bộ nhỏ hơn
+            chosen = [pool[i] for i in combo]
+            if all(pair_ok(a, b) for a, b in combinations(chosen, 2)):
+                ids = {c["id"] for c in chosen}
+                return chosen + [c for c in candidates if c["id"] not in ids]
+    return candidates
+
+
 def max_script_words(cfg: dict) -> float:
     """Trần số từ của khổ video hiện tại (channel.video_seconds_max x tốc độ đọc, dư 5% như cổng
     chuẩn của Biên kịch). Cấu hình thiếu (test cũ) -> không giới hạn."""
@@ -523,6 +551,8 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
             problems.append(f"Bước ý tưởng/kịch bản (lượt bù) lỗi ({tail.splitlines()[0]})"
                             + (f"\n→ {hint}" if hint else ""))
         candidates = pick_candidates(con, cfg)
+    mix = todays_mix(con, cfg)
+    candidates = plan_order(candidates, mix, want - already)
     if dry_run:
         print(f"Cần {want - already} video. Ứng viên theo thứ tự ưu tiên:")
         for c in candidates:
@@ -537,7 +567,6 @@ def _run_daily(cfg, con, skip_ideas, dry_run, runner) -> int:
     # max_attempts là số lượt thử cho MỖI video cần làm (03/12/2026): trước đây là trần chung của cả ngày -> kênh Hàn
     # 2 video/ngày với max_attempts 2 không còn lượt dự phòng nào, một kịch bản hỏng là ngày đó chỉ ra 1 video
     max_attempts = (want - already) * int(cfg["daily"].get("max_attempts", 2))
-    mix = todays_mix(con, cfg)
     skipped, text_only = [], []
     for c in candidates:
         if made >= want - already or attempts >= max_attempts:
