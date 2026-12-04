@@ -6,6 +6,7 @@ import {
   VersusScene,
 } from "../types";
 import { fmtDec, lerp, pop, ramp } from "../lib/anim";
+import { LANG } from "../lib/locale";
 import { ICONS } from "../components/Icons";
 import { ChartWorld } from "../components/ChartWorld";
 
@@ -33,6 +34,21 @@ const fitSize = (text: string, width: number, max: number) => Math.min(max, widt
 export const HookContext = React.createContext(false);
 /** Câu mở đầu rút gọn cho cảnh đầu (Banner Hook): thay tiêu đề khô khan để người xem 35-65+ đọc được xung đột ngay khung 0. */
 export const BannerContext = React.createContext("");
+/** Nguồn của cảnh đang chiếu (Story.tsx đặt cho từng cảnh; "" = không ghi). */
+export const SourceContext = React.createContext("");
+
+/** Dòng "Nguồn" NGAY DƯỚI tiêu đề cảnh, chữ nhỏ, mờ vừa (Du duyệt 05/12/2026). Trước đó dòng này nằm ở đáy hình (y ~1850),
+ *  đúng chỗ tên kênh + tiêu đề video của Shorts che hết trên điện thoại. */
+export const SourceLine: React.FC<{ brand: Brand; style?: React.CSSProperties }> = ({ brand, style }) => {
+  const src = React.useContext(SourceContext);
+  if (!src) return null;
+  return (
+    <div style={{ fontSize: 22, fontWeight: 500, lineHeight: 1.25, color: brand.muted, opacity: 0.75, textAlign: "center",
+      whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 900, ...style }}>
+      {LANG === "ko" ? "출처" : "Nguồn"}: {src}
+    </div>
+  );
+};
 
 export const SceneTitle: React.FC<{ text: string; brand: Brand; tl: number }> = ({ text, brand, tl }) => {
   const hook = React.useContext(HookContext);
@@ -44,8 +60,8 @@ export const SceneTitle: React.FC<{ text: string; brand: Brand; tl: number }> = 
     const size = display.length > 44 ? 45 : display.length > 28 ? 50 : 56;
     const tokens = display.split(/\s+/).filter(Boolean);
     return (
-      <div style={{ position: "absolute", top: 138, left: 56, right: 56, display: "flex", justifyContent: "center",
-        zIndex: 3 }}>
+      <div style={{ position: "absolute", top: 138, left: 56, right: 56, display: "flex", flexDirection: "column",
+        alignItems: "center", zIndex: 3 }}>
         <div style={{ padding: "11px 26px", borderRadius: 22, background: `${brand.surface}ee`,
           border: `2.5px solid ${brand.accent}aa`, boxShadow: `0 12px 36px rgba(0,0,0,0.65), 0 0 28px ${brand.accent}22`,
           textAlign: "center", fontSize: size, fontWeight: 800, lineHeight: 1.2, color: brand.text, maxWidth: 968 }}>
@@ -58,13 +74,15 @@ export const SceneTitle: React.FC<{ text: string; brand: Brand; tl: number }> = 
             );
           })}
         </div>
+        <SourceLine brand={brand} style={{ marginTop: 10 }} />
       </div>
     );
   }
   return (
-    <div style={{ position: "absolute", top: 196, left: 70, right: 70, textAlign: "center", fontSize: 56,
-      fontWeight: 800, lineHeight: 1.2, color: brand.text, opacity: k, transform: `translateY(${(1 - k) * 26}px)` }}>
-      {text}
+    <div style={{ position: "absolute", top: 196, left: 70, right: 70, display: "flex", flexDirection: "column",
+      alignItems: "center", opacity: k, transform: `translateY(${(1 - k) * 26}px)` }}>
+      <div style={{ textAlign: "center", fontSize: 56, fontWeight: 800, lineHeight: 1.2, color: brand.text }}>{text}</div>
+      <SourceLine brand={brand} style={{ marginTop: 6 }} />
     </div>
   );
 };

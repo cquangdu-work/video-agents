@@ -3,6 +3,7 @@ import { AbsoluteFill, Easing, random } from "remotion";
 import { RadioTower, Smartphone } from "lucide-react";
 import { Brand, NetworkScene } from "../types";
 import { pop, ramp } from "../lib/anim";
+import { SourceLine } from "./Generic";
 
 // "Điện thoại của bạn là một phần của hạ tầng khổng lồ": bắt đầu từ MỘT chiếc điện thoại to
 // (nối từ cú lao camera của cảnh trước), thu nhỏ thành một nút, rồi mạng lưới trạm phát + máy
@@ -87,9 +88,10 @@ export const Network: React.FC<{ s: NetworkScene; brand: Brand; tl: number; dur:
 export const Title: React.FC<{ text: string; brand: Brand; tl: number }> = ({ text, brand, tl }) => {
   const k = ramp(tl, 0.05, 0.45, Easing.out(Easing.cubic));
   return (
-    <div style={{ position: "absolute", top: 200, left: 80, right: 80, textAlign: "center", fontSize: 58,
-      fontWeight: 800, lineHeight: 1.18, color: brand.text, opacity: k, transform: `translateY(${(1 - k) * 30}px)` }}>
-      {text}
+    <div style={{ position: "absolute", top: 200, left: 80, right: 80, display: "flex", flexDirection: "column",
+      alignItems: "center", opacity: k, transform: `translateY(${(1 - k) * 30}px)` }}>
+      <div style={{ textAlign: "center", fontSize: 58, fontWeight: 800, lineHeight: 1.18, color: brand.text }}>{text}</div>
+      <SourceLine brand={brand} style={{ marginTop: 6 }} />
     </div>
   );
 };

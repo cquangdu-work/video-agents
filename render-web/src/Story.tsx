@@ -7,7 +7,10 @@ import { Background } from "./components/Background";
 import { Captions } from "./components/Captions";
 import { ChartWorld } from "./components/ChartWorld";
 import { FindingCard } from "./components/FindingCard";
-import { BannerContext, BarChart, BigNumber, Clip, HookContext, LineChartTitle, LineSolo, PercentRing, Statement, Versus } from "./scenes/Generic";
+import {
+  BannerContext, BarChart, BigNumber, Clip, HookContext, LineChartTitle, LineSolo, PercentRing, SourceContext, SourceLine, Statement,
+  Versus,
+} from "./scenes/Generic";
 import { BarRace, MapView } from "./scenes/MapRace";
 import { HeroLine } from "./scenes/HeroLine";
 import { Intro } from "./scenes/Intro";
@@ -60,6 +63,10 @@ const SceneView: React.FC<{ scene: Scene; brand: StoryProps["brand"] }> = ({ sce
   }
 };
 
+// Cảnh không có tiêu đề: dòng "Nguồn" đặt ở chỗ tiêu đề sẽ nằm (y 205). Cảnh có tiêu đề tự vẽ dòng này ngay dưới tiêu đề
+// (SceneTitle / Title của Network). heroline, isotype (cảnh riêng của bản demo #30) có chữ của riêng nó ở y 200 -> bỏ.
+const UNTITLED = new Set(["statement"]);
+
 // Dấu nhận diện nhỏ ở góc trên trái, suốt video — thay cho thẻ intro 1,2 giây (bỏ từ 19/11/2026: giây
 // đầu tiên là câu mở đầu). Cùng ý bộ nhận diện cũ: số "1" màu nhấn + tên kênh.
 const CornerLogo: React.FC<{ brand: StoryProps["brand"] }> = ({ brand }) => (
@@ -89,9 +96,6 @@ export const Story: React.FC<StoryProps> = ({ brand, scenes, words, source, sfx,
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
-  // dòng "Nguồn" theo cảnh đang chiếu (spec ghi nguồn từng cảnh), không có thì dùng nguồn chung
-  const current = [...scenes].reverse().find((sc) => sc.start <= t + 1e-6);
-  const src = current?.source || source;
   return (
     // keep-all (kế thừa xuống mọi cảnh): chữ Hàn chỉ xuống dòng ở khoảng trắng — mặc định Chrome ngắt giữa hai âm tiết
     // như chữ Hán ("인공지 / 능"); chữ Việt vốn ngắt ở khoảng trắng nên không đổi. overflowWrap: cụm quá dài vẫn xuống được.
@@ -102,7 +106,15 @@ export const Story: React.FC<StoryProps> = ({ brand, scenes, words, source, sfx,
         <Sequence key={i} from={Math.round(sc.start * fps)} durationInFrames={Math.max(1, Math.round((sc.end - sc.start) * fps))}>
           <HookContext.Provider value={!!sc.hook}>
             <BannerContext.Provider value={sc.hook ? (bannerHook || "") : ""}>
-              <SceneView scene={sc} brand={brand} />
+              {/* nguồn từng cảnh (spec ghi riêng), không có thì nguồn chung; cảnh Manim lồng vào tự có chữ của nó */}
+              <SourceContext.Provider value={sc.kind === "clip" ? "" : (sc.source || source || "")}>
+                <SceneView scene={sc} brand={brand} />
+                {UNTITLED.has(sc.kind) && (
+                  <div style={{ position: "absolute", top: 205, left: 70, right: 70, display: "flex", justifyContent: "center" }}>
+                    <SourceLine brand={brand} />
+                  </div>
+                )}
+              </SourceContext.Provider>
             </BannerContext.Provider>
           </HookContext.Provider>
         </Sequence>
@@ -116,10 +128,6 @@ export const Story: React.FC<StoryProps> = ({ brand, scenes, words, source, sfx,
         <SeriesBadge text={seriesBadge} brand={brand} />}
       {!hideCaptions && !(finding && opening && t < opening - 0.3) &&
         <Captions words={words} t={t} brand={brand} size={captionSize} />}
-      {src && current?.kind !== "clip" && (
-        <div style={{ position: "absolute", bottom: 46, left: 40, right: 40, textAlign: "center", fontSize: 24,
-          fontWeight: 500, color: brand.muted }}>{LANG === "ko" ? "출처" : "Nguồn"}: {src}</div>
-      )}
       {sfx.map((s, i) => (
         <Sequence key={`a${i}`} from={Math.round(s.at * fps)} durationInFrames={2 * fps}>
           <Audio src={staticFile(`sfx/${s.name}.wav`)} volume={s.volume} />
