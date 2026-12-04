@@ -254,7 +254,14 @@ def update(con, cfg: dict, rows: list, now: datetime = None, token: str = None) 
         data["latest"] = snap
         _save(data)
     notes = apply_breakouts(con, find_breakouts(rows), now)
-    return report_lines(snap, rows, notes, cfg) + cadence_lines(rows, cfg, now)
+    review = []
+    try:
+        # tổng kết nhịp đăng Du hẹn (daily.cadence_review): 48 giờ đầu, lượt xem/ngày cả kênh, giữ chân, bùng nổ/tuần
+        from .analysis import cadence
+        review = cadence.section(cfg, rows, token, now)
+    except Exception as exc:
+        log.warning("So sánh nhịp đăng lỗi: %s", exc)
+    return report_lines(snap, rows, notes, cfg) + cadence_lines(rows, cfg, now) + review
 
 
 def status_text(cfg: dict = None) -> str:

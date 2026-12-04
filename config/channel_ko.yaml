@@ -257,6 +257,9 @@ daily:
   videos_per_day: 2
   posts_per_day: 1
   cadence_since: "2026-11-25"   # báo cáo tuần so trước/sau ngày đổi nhịp (growth.cadence_lines, luật lùi sau 2 tuần)
+  # Du (05/12/2026): giữ 2 video/ngày qua hai lượt đo 06/12 + 13/12, tổng kết từ báo cáo tuần ngày này: 48 giờ đầu mỗi
+  # video, tổng lượt xem/ngày, giữ chân, số video bùng nổ/tuần (src/analysis/cadence.py)
+  cadence_review: "2026-12-13"
   utc_offset_hours: 9
   max_attempts: 2           # lượt thử cho MỖI video cần làm: 2 video/ngày -> tối đa 4 lượt (2 lượt dự phòng)
   max_script_age_days: 3
