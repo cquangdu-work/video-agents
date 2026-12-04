@@ -140,11 +140,15 @@ export const MapView: React.FC<P<MapScene>> = ({ s, brand, tl, dur }) => {
         const k = pop(tl, fillEnd + 0.15 + i * 0.15, 0.4);
         const narrow = (s.panelWidth ?? 620) < 500;
         const step = narrow ? 80 : 95;
+        // tên dài ("Cao nhất: Cộng hòa Dân chủ Congo") thu chữ cho vừa bề ngang bảng thay vì bị cắt "…" (bảng bản đồ
+        // thế giới hẹp lại 500 px từ 05/12/2026 để ô phóng to tránh cột nút của Shorts)
+        const labelBase = narrow ? 31 : 33;
+        const labelSize = Math.max(24, Math.min(labelBase, labelBase * ((s.panelWidth ?? 620) - 6) / Math.max(textW(r.label, labelBase), 1)));
         return (
           <div key={`p${i}`} style={{ position: "absolute", left: s.panelLeft ?? 60, top: (s.panelTop ?? 1066) + i * step,
             width: s.panelWidth ?? 620,
             transform: `translateX(${(1 - Math.min(k, 1)) * -40}px)`, opacity: Math.min(k, 1) }}>
-            <div style={{ fontSize: narrow ? 31 : 33, fontWeight: 800, color: r.color, whiteSpace: "nowrap", overflow: "hidden",
+            <div style={{ fontSize: labelSize, fontWeight: 800, color: r.color, whiteSpace: "nowrap", overflow: "hidden",
               textOverflow: "ellipsis" }}>{r.label}</div>
             <div style={{ display: "flex", alignItems: "baseline", gap: narrow ? 10 : 14, whiteSpace: "nowrap" }}>
               <span style={{ fontSize: narrow ? 46 : 50, fontWeight: 800, color: r.color, lineHeight: 1.05 }}>{r.value}</span>
@@ -264,7 +268,8 @@ export const BarRace: React.FC<P<BarRaceScene>> = ({ s, brand, tl, dur }) => {
           </div>
         );
       })}
-      <div style={{ position: "absolute", right: 70, top: top + n * rowH + 6, fontSize: 104, fontWeight: 800,
+      {/* năm ở y ~1080-1300: lùi khỏi dải ~175 px bên phải mà cột nút Thích/Bình luận của Shorts che (05/12/2026) */}
+      <div style={{ position: "absolute", right: 190, top: top + n * rowH + 6, fontSize: 104, fontWeight: 800,
         color: brand.muted, opacity: appear, lineHeight: 1 }}>{s.years[shownIdx]}</div>
       {s.unit && <div style={{ position: "absolute", left: 70, top: top + n * rowH + 40, fontSize: 28, fontWeight: 600,
         color: brand.muted, opacity: appear }}>{s.unit}</div>}

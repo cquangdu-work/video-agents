@@ -201,6 +201,24 @@ class TestBuildStory(unittest.TestCase):
         for l in inset["labels"]:
             self.assertTrue(x0 <= l["x"] <= x1 and y0 <= l["y"] <= y1)
 
+    def test_bottom_right_stays_clear_of_shorts_buttons(self):
+        # 05/12/2026: soát khung thật có mặt nạ giao diện Shorts — tên Hoàng Sa / Trường Sa trong ô phóng to và thang màu
+        # 17 시도 từng nằm dưới nút Thích / Bình luận (dải ~175 px bên phải, từ y ~1000)
+        from src.render.web_map import KR_LEGEND, SAFE_X_MAX, WORLD_PANEL_W, _label_width
+        world = self._world_map()
+        (x0, y0), (x1, y1) = world["inset"]["frame"]
+        self.assertLessEqual(x1, SAFE_X_MAX)
+        self.assertGreater(x0, 60 + WORLD_PANEL_W)                      # không đè bảng số bên trái
+        self.assertEqual(world["panelWidth"], WORLD_PANEL_W)
+        for l in world["inset"]["labels"]:
+            right = l["x"] + (_label_width(l["text"], l["size"]) if l["anchor"] == "start" else 0)
+            self.assertLessEqual(right, SAFE_X_MAX, l["text"])
+        for x, _ in world["inset"]["islands"]:
+            self.assertLessEqual(x, SAFE_X_MAX)
+        # thang màu (MapRace.tsx: chữ 29 px ~0,6 em, khe 12 px) với hai số kiểu "2.3" / "98.6"
+        legend_right = KR_LEGEND["left"] + 10 * KR_LEGEND["stop"] + 2 * 12 + 0.6 * 29 * len("2.3" + "98.6")
+        self.assertLessEqual(legend_right, SAFE_X_MAX)
+
     def test_world_map_ranks_and_names(self):
         panel = {r["label"]: r["pos"] for r in self._world_map()["panel"]}
         self.assertEqual(panel["Việt Nam"], "cao thứ 2/4")

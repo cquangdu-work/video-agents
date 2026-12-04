@@ -46,6 +46,11 @@ def _label_width(text: str, size: float) -> float:
 
 
 SAFE_Y_MIN, SAFE_Y_MAX = 310.0, 1320.0          # vùng an toàn dọc: dưới SceneTitle (196), trên Captions (1395)
+# Vùng an toàn ngang (05/12/2026): cột nút Thích / Bình luận / Chia sẻ của Shorts (Reels, TikTok tương tự) che dải
+# ~175 px bên phải từ khoảng y 1000 trở xuống. Soát khung thật có mặt nạ giao diện: Hoàng Sa / Trường Sa (kênh Việt) và
+# 독도 / 동해 (kênh Hàn) trong ô phóng to bản đồ thế giới, thang màu 17 시도 nằm đúng dưới nút -> thứ gì ở y >= 1000
+# phải kết thúc trước SAFE_X_MAX.
+SAFE_X_MAX = 900.0
 
 
 def _safe_y(y: float) -> float:
@@ -55,7 +60,8 @@ def _safe_y(y: float) -> float:
 # ------------------------------------------------------------------------- bản đồ
 ASIA_BOX = dict(cx=540, cy=790, w=1000, h=780)          # bản đồ châu Á: y 400..1180
 WORLD_BOX = dict(cx=540, cy=720, w=1040, h=540)         # bản đồ thế giới: y ~466..974
-INSET = dict(cx=872, cy=1170, size=320)                 # ô phóng to Biển Đông (thế giới)
+INSET = dict(cx=740, cy=1170, size=320)                 # ô phóng to Biển Đông (thế giới): x 580..900 (SAFE_X_MAX)
+WORLD_PANEL_W = 500       # bảng số bản đồ thế giới (x 60..560) chừa chỗ cho ô phóng to; tên dài tự thu chữ (MapRace.tsx)
 
 
 def map_props(p: dict, colors: dict) -> dict:
@@ -227,7 +233,7 @@ def map_props(p: dict, colors: dict) -> dict:
         panel.append({"label": label, "value": fmt(value), "color": color, "pos": pos})
     out.update(inset={"frame": frame, "shapes": inset_shapes, "islands": inset_islands, "labels": inset_labels,
                       "mark": mark, "background": colors["background"]},
-               panel=panel, ranksShown=ranks_shown)
+               panel=panel, panelWidth=WORLD_PANEL_W, ranksShown=ranks_shown)
     return out
 
 
@@ -258,7 +264,8 @@ def province_locator_props(codes: list, title: str, colors: dict) -> dict:
 # ------------------------------------------------------------------------- bản đồ 17 시도 (kênh Hàn, 24/11/2026)
 KR_BOX = dict(cx=540, cy=690, w=960, h=640)             # y ~370..1010; bảng số bên dưới, phụ đề ở y 1395
 KR_PANEL_TOP = 1040
-KR_LEGEND = dict(y=1062, left=640, width=400, stop=24)
+# thang màu cạnh bảng số (hàng đầu của bảng dài tối đa ~500 px): 10 ô x 15 px + hai số ≈ 300 px -> x 560..~860
+KR_LEGEND = dict(y=1062, left=560, width=340, stop=15)
 # Bản đồ 34 tỉnh Việt Nam (01/12/2026): đất liền dài, chiếm nửa trái (x ~165..535); bảng số + thang màu ở vùng biển bên phải
 # (trên Hoàng Sa / giữa hai quần đảo), Hoàng Sa ~y 750, Trường Sa ~y 1040..1165, Cà Mau ~y 1170; phụ đề ở y 1395.
 VN_BOX = dict(cx=540, cy=815, w=900, h=900)              # y ~365..1265

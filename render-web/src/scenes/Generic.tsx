@@ -269,13 +269,16 @@ const ColumnChart: React.FC<P<BarChartScene>> = ({ s, brand, tl, dur }) => {
   const n = items.length;
   const vmax = Math.max(...items.map((i) => Math.abs(i.value)), 1e-9);
   const hook = React.useContext(HookContext);
-  const slot = 900 / Math.max(n, 1), colW = Math.min(150, slot * 0.62), base = 1150, maxH = 560;
+  // các cột trải trong x 100..900 (05/12/2026; trước là 90..990): cột cuối — thường là nước người xem — cùng cờ + tên ở
+  // y ~1100-1250 từng nằm dưới cột nút Thích/Bình luận của Shorts (che dải ~175 px bên phải)
+  const X0 = 100, X1 = 900;
+  const slot = (X1 - X0) / Math.max(n, 1), colW = Math.min(150, slot * 0.62), base = 1150, maxH = 560;
   return (
     <AbsoluteFill style={{ opacity: exitOf(tl, dur) }}>
       <SceneTitle text={s.title} brand={brand} tl={tl} />
-      <div style={{ position: "absolute", left: 80, right: 80, top: base, height: 3, background: brand.muted, opacity: 0.4 }} />
+      <div style={{ position: "absolute", left: X0 - 10, right: 1080 - X1 - 10, top: base, height: 3, background: brand.muted, opacity: 0.4 }} />
       {items.map((it, i) => {
-        const cx = 90 + slot * (i + 0.5);
+        const cx = X0 + slot * (i + 0.5);
         const grow = growK(tl, dur, hook, i * 0.07);
         const h = Math.max(maxH * Math.max(it.value, 0) / vmax * grow, 4);
         const appear = ramp(tl, 0.05 + i * 0.07, 0.3 + i * 0.07);
