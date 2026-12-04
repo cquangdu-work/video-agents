@@ -308,6 +308,7 @@ def wording_problems(texts, summary: str) -> list:
         return []
     years_all = sorted({y for s in table.values() for y in s})
     first_year, last_year = years_all[0], years_all[-1]
+    recorded_only = _recorded_only_rule(summary)
     points = set(re.findall(r"(\d[\d.,]*)\s+điểm phần trăm", summary))
     out = []
     for text in texts:
@@ -319,13 +320,44 @@ def wording_problems(texts, summary: str) -> list:
                 out.append(f"câu “{_short(text)}” ghi {x}% nhưng đây là hiệu hai tỷ lệ — phải nói"
                            f" “{x} điểm phần trăm”")
         years = [int(y) for y in YEAR.findall(text)]
-        if FUTURE.search(text) and not text.endswith("?") and years and min(years) <= last_year:
+        if FUTURE.search(text) and not text.endswith("?") and years and recorded_only(years) <= last_year:
             out.append(f"câu “{_short(text)}” nói như dự báo (“{FUTURE.search(text).group(0)}”) — số liệu"
                        f" đến năm {last_year} là số ĐÃ GHI NHẬN")
         if HISTORIC.search(text):
             out.append(f"câu “{_short(text)}” nói “{HISTORIC.search(text).group(0)}” — bảng chỉ có từ năm"
                        f" {first_year}: nói “từ năm {first_year}” hoặc “trong {last_year - first_year} năm qua”")
         out += _overtake_timing(text, table)
+    return out
+
+
+def _recorded_only_rule(summary: str):
+    """Cổng "nói như dự báo": bình thường câu có "sẽ / dự kiến" mà nhắc BẤT KỲ năm nào đã có số là sai (min). Tóm tắt có
+    mục dự báo của Liên Hợp Quốc (owid.projection_lines, 04/12/2026) thì câu nối năm thực đo với năm dự báo ("từ 32,4 tuổi
+    năm 2023 sẽ lên 40,2 tuổi năm 2050") là đúng: chỉ sai khi MỌI năm trong câu đều là năm đã ghi nhận (max)."""
+    from .sources.owid import parse_projection
+    return max if parse_projection(summary) else min
+
+
+FORECAST_WORDS = re.compile(r"\b(?:dự\s+báo|ước\s+tính|dự\s+kiến|sẽ|liên\s+hợp\s+quốc|lhq)\b", re.I)
+FORECAST_WORDS_KO = re.compile(r"(전망|추계|추정|예상|예측|것으로|될\s*것|유엔)")
+
+
+def projection_problems(texts, summary: str) -> list:
+    """SỐ DỰ BÁO NÓI NHƯ SỐ ĐÃ GHI NHẬN (04/12/2026): tóm tắt có mục "Dự báo của Liên Hợp Quốc" (owid.projection_lines)
+    — câu nhắc một năm DỰ BÁO / ƯỚC TÍNH trong mục đó phải tự nói đó là ước tính / dự báo. "Năm 2050 Hàn Quốc 56,7 tuổi"
+    nghe như số đã đo; "Liên Hợp Quốc dự báo năm 2050…" thì đúng."""
+    from .sources.owid import parse_projection
+    proj = parse_projection(summary)
+    if not proj or not proj["years"]:
+        return []
+    words = FORECAST_WORDS_KO if lang.code() == "ko" else FORECAST_WORDS
+    out = []
+    for text in texts:
+        text = " ".join(str(text or "").split())
+        hit = sorted({int(y) for y in YEAR.findall(text)} & proj["years"])
+        if hit and not words.search(text):
+            out.append(f"số dự báo nói như số đã ghi nhận: câu “{_short(text)}” nhắc năm {hit[0]} (ước tính / dự báo của"
+                       f" Liên Hợp Quốc, số thực đo chỉ đến năm {proj['observed']}) — phải nói rõ “dự báo” / “ước tính”")
     return out
 
 

@@ -163,7 +163,9 @@ sources:
          origin: "Ember, Energy Institute", per: số điện}
       - {slug: installed-solar-pv-capacity, kind: race, group: top, start_year: 2010,
          name: "태양광 발전 설비 용량", unit: "GW", origin: "IRENA"}
-      - {slug: median-age, kind: map, name: "인구 중위연령", unit: "세", origin: "유엔 세계인구전망"}
+      # projection (04/12/2026): + ước tính năm nay và dự báo 2030 / 2050 của Liên Hợp Quốc (owid.projection_lines)
+      - {slug: median-age, kind: map, name: "인구 중위연령", unit: "세", origin: "유엔 세계인구전망",
+         projection: [2030, 2050]}
       - {slug: annual-co2-emissions-per-country, kind: race, group: top, scale: 1000000,
          name: "연간 이산화탄소 배출량", unit: "백만 톤", origin: "Global Carbon Budget"}
       - {slug: pm25-air-pollution, kind: map, name: "연평균 초미세먼지(PM2.5) 농도", unit: "㎍/㎥",

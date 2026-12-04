@@ -62,6 +62,8 @@ KINDS = [
     ("xu_huong", r"(tăng|giảm) liên tục nhưng", "nói “liên tục tăng/giảm” trái dãy số",
      "chỉ nói xu hướng chung (\"nhìn chung tăng\") hoặc nêu đúng giai đoạn"),
     ("diem_phan_tram", r"hiệu hai tỷ lệ", "ghi hiệu hai tỷ lệ là “%”", "hiệu hai tỷ lệ là “điểm phần trăm”"),
+    ("du_bao_thieu", r"^số dự báo nói như số đã ghi nhận", "đọc số dự báo của Liên Hợp Quốc như số đã đo",
+     "câu nhắc năm trong mục “Dự báo của Liên Hợp Quốc” phải nói “ước tính”/“dự báo”"),
     ("du_bao", r"nói như dự báo", "nói “dự kiến/sẽ” cho số đã ghi nhận", "số trong bảng là số ĐÃ GHI NHẬN"),
     ("lich_su", r"bảng chỉ có từ năm", "nói “nhất lịch sử/mọi thời đại”", "nói “từ năm <năm đầu bảng>”"),
     ("nam_vuot", r"đã vượt .* (giữa|trước) ", "nói sai năm nước này vượt nước kia",

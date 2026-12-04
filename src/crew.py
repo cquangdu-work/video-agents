@@ -394,6 +394,9 @@ DATA_STORY = f"""
   khuyên người xem làm gì.
 - Hook KHÔNG hỏi "Vì sao…?"/"Tại sao…?" (kiểu d): bảng số không trả lời được vì sao, hỏi mà không
   đáp là hứa suông với người xem (máy chặn). Không nói "liên tục tăng/giảm" nếu dãy số có lúc đi ngược.
+- Tóm tắt có mục "Dự báo của Liên Hợp Quốc": năm nay là ƯỚC TÍNH, các năm sau là DỰ BÁO — số "bây giờ và sắp tới"
+  này dùng được cho hook ("Năm 2050, Liên Hợp Quốc dự báo…"), nhưng MỖI câu nhắc năm đó phải nói "ước tính"/"dự báo"
+  (máy kiểm từng câu); thứ hạng thế giới của năm dự báo lấy đúng dòng trong mục đó.
 - Đây là số liệu thống kê ĐÃ GHI NHẬN: KHÔNG gọi là "dự báo", không nói "dự kiến", "sẽ" cho các năm
   đã có trong bảng; không nói "nhất lịch sử" (bảng chỉ có từ năm đầu của nó); hiệu hai tỷ lệ % là
   "điểm phần trăm", không phải "%"; "A vượt B năm Y" chỉ khi điểm nhấn ghi đúng năm Y (máy kiểm cả bốn)."""
@@ -522,6 +525,9 @@ NGÔN NGỮ — KÊNH NÀY DÀNH CHO NGƯỜI HÀN (ưu tiên hơn mọi ví d�
   có số; "계속/꾸준히 증가" khi dãy số có lúc đi ngược.
 - Hook KHÔNG đọc năm của số liệu ("2024년…" = 이천이십사년, 1,5 giây vàng chỉ để báo một năm đã qua — 14/14 video kênh
   tới 04/12 mở như vậy): năm nói một lần ở phần thân ("2024년 기준"). Mốc năm quá khứ để so (1980년 일본) vẫn được.
+- Tóm tắt có mục "유엔 인구 전망": năm nay là 추정, các năm sau là 전망 — dùng được cho hook ("유엔 전망으로 2050년…"),
+  nhưng MỖI câu nhắc năm đó phải có "유엔 추계/전망/추정" (máy kiểm từng câu). Đây là ngoại lệ duy nhất của luật cấm
+  "예상/전망" bên dưới.
 - Tóm tắt có dòng "더 최신 국가 통계": số hiện tại của 한국 phải là số đó (vd "2025년 0.8명"); thứ hạng thế giới / so OECD
   vẫn theo năm của bảng chung, nói rõ năm ("2024년 기준 215개국 중 214위").
 - Mọi con số viết bằng CHỮ SỐ — không viết "칠십삼 퍼센트". Không để sót chữ Việt trong lời đọc."""
@@ -554,6 +560,9 @@ def content_problems(script: dict, summary: str, source_text: str = "") -> list:
                                     if isinstance(s, dict)], summary)
     # số cũ của nước người xem khi tóm tắt đã có số mới hơn của cơ quan thống kê quốc gia (04/12/2026)
     out += claims.stale_home_problems([s.get("voice", "") for s in script.get("scenes") or [] if isinstance(s, dict)],
+                                      summary)
+    # năm ước tính / dự báo của Liên Hợp Quốc phải được nói là ước tính / dự báo (04/12/2026)
+    out += claims.projection_problems([s.get("voice", "") for s in script.get("scenes") or [] if isinstance(s, dict)],
                                       summary)
     # bậc đơn vị so với CẢ toàn văn bài nguồn (03/12/2026): tóm tắt RSS hay thiếu câu có số lớn -> "13억" (nguồn:
     # "1.3 billion") lọt vì chỉ có trong toàn văn

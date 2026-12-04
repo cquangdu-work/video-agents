@@ -15,6 +15,7 @@ Hai dạng ý tưởng (sources.owid.charts[].kind trong config), viết ĐÚNG 
 Việt Nam vẫn là "điểm neo" cho người xem Việt, nhưng chủ đề là của cả thế giới.
 """
 import logging
+import re
 from datetime import date
 
 from .. import lang
@@ -35,6 +36,72 @@ def load_table(slug: str, fetch=None) -> dict:
     if fetch is None:
         from ..second_source import fetch_table as fetch
     return fetch(slug)
+
+
+def load_projection(slug: str, fetch=None) -> dict:
+    """{(mã, năm): giá trị} của cột DỰ BÁO (phương án trung bình của Liên Hợp Quốc) — cột thứ 5 của các bảng OWID lấy
+    từ Triển vọng Dân số Thế giới (median-age: cột 4 là ước tính tới 2023, cột 5 là dự báo từ 2024)."""
+    if fetch is None:
+        from ..second_source import fetch_table
+        return fetch_table(slug, column=4)
+    return fetch(slug)
+
+
+# ------------------------------------------------------------------ SỐ NĂM NAY + DỰ BÁO CỦA LIÊN HỢP QUỐC (04/12/2026)
+# Du: số liệu "đều là của các năm trước". Bảng nào của OWID có cột dự báo của Liên Hợp Quốc (cấu hình `projection:
+# [2030, 2050]`) thì tóm tắt có thêm mục dự báo: ước tính NĂM NAY + các năm trong cấu hình, kèm thứ hạng thế giới. Số thực
+# đo vẫn là bản đồ / bảng chính; dòng đầu mục ghi rõ "số thực đo đến năm X" để cổng code (claims.projection_problems) bắt
+# câu nói số dự báo như số đã ghi nhận, và cổng "nói như dự báo" không bắt nhầm câu dự báo thật.
+PROJ_MARK = {"vi": "Dự báo của Liên Hợp Quốc", "ko": "유엔 인구 전망"}
+_PROJ_HEAD = {"vi": re.compile(rf"^{PROJ_MARK['vi']}[^\n]*?số thực đo đến năm (\d{{4}})", re.M),
+              "ko": re.compile(rf"^{PROJ_MARK['ko']}[^\n]*?실측치는 (\d{{4}})년까지", re.M)}
+_PROJ_YEAR = {"vi": re.compile(r"^• Năm (\d{4}) \((?:ước tính|dự báo)\):", re.M),
+              "ko": re.compile(r"^• (\d{4})년\((?:추정|전망)\):", re.M)}
+
+
+def projection_lines(chart: dict, proj: dict, names: dict, focus: list, observed: int, this_year: int) -> list:
+    """Mục dự báo của tóm tắt: năm nay (ước tính) + các năm `chart.projection` (dự báo), chỉ những năm SAU năm thực đo
+    và có đủ nước để xếp hạng. [] nếu không có năm nào."""
+    import statistics
+    from .datatable import ranks_desc, vn_number
+    scale = float(chart.get("scale", 1) or 1)
+    unit = chart.get("unit", "")
+    val = lambda v: lang.with_unit(vn_number(v), unit)
+    years = sorted({this_year, *(int(y) for y in chart.get("projection") or [])})
+    out = []
+    for y in years:
+        if y <= observed:
+            continue
+        table = {c: v / scale for (c, yy), v in proj.items() if yy == y and c in names}
+        home = focus[0] if focus else None
+        if len(table) < MIN_WORLD_COUNTRIES or home not in table:
+            continue
+        rank, n = ranks_desc(table), len(table)
+        est = y == this_year
+        others = "; ".join(f"{names[c]} {val(table[c])}" for c in focus[1:] if c in table)
+        med = val(statistics.median(table.values()))
+        out.append(lang.pick(
+            vi=f"• Năm {y} ({'ước tính' if est else 'dự báo'}): {names[home]} {val(table[home])}, cao thứ {rank[home]}"
+               f" trên {n} nước và vùng lãnh thổ" + (f"; {others}" if others else "") + f"; trung vị thế giới {med}.",
+            ko=f"• {y}년({'추정' if est else '전망'}): {names[home]} {val(table[home])}, {n}개 국가·지역 중 높은 순으로"
+               f" {rank[home]}위" + (f"; {others}" if others else "") + f"; 세계 중앙값 {med}."))
+    if not out:
+        return []
+    head = lang.pick(
+        vi=f"{PROJ_MARK['vi']} (Triển vọng Dân số Thế giới, phương án trung bình) — số thực đo đến năm {observed}, các năm"
+           f" dưới đây là ƯỚC TÍNH / DỰ BÁO: khi nói phải gọi đúng là “ước tính” hoặc “dự báo của Liên Hợp Quốc”:",
+        ko=f"{PROJ_MARK['ko']}(세계인구전망, 중위 추계) — 실측치는 {observed}년까지, 아래 연도는 추정·전망치: 말할 때 반드시"
+           f" “유엔 추계/전망”이라고 밝힐 것:")
+    return [head] + out
+
+
+def parse_projection(summary: str):
+    """Mục dự báo trong tóm tắt -> {"observed": năm thực đo cuối, "years": {năm dự báo}} hoặc None."""
+    code = lang.code() if lang.code() in _PROJ_HEAD else "vi"
+    m = _PROJ_HEAD[code].search(str(summary or ""))
+    if not m:
+        return None
+    return {"observed": int(m.group(1)), "years": {int(y) for y in _PROJ_YEAR[code].findall(str(summary))}}
 
 
 def source_line(chart: dict) -> str:
@@ -58,8 +125,24 @@ def history(table: dict, code: str, scale: float, first: int, last: int) -> list
     return sorted((y, v / scale) for (c, y), v in table.items() if c == code and first <= y <= last)
 
 
-def build_map(chart: dict, table: dict, names: dict, focus: list, this_year: int):
-    """Ý tưởng "bản đồ thế giới" từ một biểu đồ OWID. None nếu không năm nào đủ nước có số."""
+def build_map(chart: dict, table: dict, names: dict, focus: list, this_year: int, proj: dict = None):
+    """Ý tưởng "bản đồ thế giới" từ một biểu đồ OWID. None nếu không năm nào đủ nước có số.
+    proj: bảng dự báo của Liên Hợp Quốc (load_projection) khi biểu đồ có `projection` -> thêm mục dự báo vào tóm tắt."""
+    item = _build_map(chart, table, names, focus, this_year)
+    if item and proj:
+        m = re.search(r"(?:Năm (\d{4}): có số của|(\d{4})년: \d+개 국가·지역 수치 있음)", item["summary"])
+        observed = int(m.group(1) or m.group(2)) if m else None
+        extra = projection_lines(chart, proj, names, focus, observed, this_year) if observed else []
+        if extra:
+            lines = item["summary"].split("\n")
+            item["summary"] = "\n".join(lines[:1] + extra + lines[1:])
+            # địa chỉ = khoá chống trùng: góc "dự báo" là ý tưởng khác với bản đồ số thực đo đã làm (vd kênh Hàn video #3
+            # tuổi trung vị 2023). Khoá xoay vòng (datatable.url_key) vẫn là slug -> luật chờ REVIVE_DAYS giữ nguyên.
+            item["url"] += f"&un_proj={this_year}"
+    return item
+
+
+def _build_map(chart: dict, table: dict, names: dict, focus: list, this_year: int):
     scale = float(chart.get("scale", 1) or 1)
     # 10 năm gần nhất, KHÔNG lấy năm tương lai (vài bảng OWID có cả số dự báo)
     years = by_year(table, set(names), scale, this_year - 10, this_year)
@@ -175,7 +258,7 @@ def world_rank_line(table: dict, names: dict, series: dict, focus: list, year: i
     return line
 
 
-def fetch_owid(cfg: dict, today: date = None, fetch=None) -> list:
+def fetch_owid(cfg: dict, today: date = None, fetch=None, fetch_proj=None) -> list:
     """Mỗi ngày `per_day` biểu đồ, xoay vòng hết danh sách rồi mới lặp (cùng cách với World Bank).
     Biểu đồ đã thành ý tưởng thì DB tự bỏ (trùng URL) cho tới khi OWID có số năm mới."""
     charts = cfg.get("charts") or []
@@ -197,7 +280,13 @@ def fetch_owid(cfg: dict, today: date = None, fetch=None) -> list:
             if chart.get("kind", "map") == "race":
                 item = build_race(chart, table, names, groups, focus, this_year)
             else:
-                item = build_map(chart, table, names, focus, this_year)
+                proj = None
+                if chart.get("projection"):
+                    try:
+                        proj = load_projection(chart["slug"], fetch_proj)
+                    except Exception as exc:          # thiếu cột dự báo / mạng: vẫn làm bản đồ số thực đo
+                        log.warning("Không đọc được dự báo OWID %s: %s", chart.get("slug"), exc)
+                item = build_map(chart, table, names, focus, this_year, proj)
         except Exception as exc:          # mạng chập chờn không được làm sập cả pipeline
             log.warning("Bỏ qua biểu đồ OWID %s: %s", chart.get("slug"), exc)
             continue

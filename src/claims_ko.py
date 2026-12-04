@@ -266,6 +266,8 @@ def wording_problems(texts, summary: str) -> list:
         return []
     years_all = sorted({y for s in table.values() for y in s})
     first_year, last_year = years_all[0], years_all[-1]
+    from .claims import _recorded_only_rule        # có mục dự báo của Liên Hợp Quốc: chỉ bắt câu toàn năm đã ghi nhận
+    recorded_only = _recorded_only_rule(summary)
     points = set(re.findall(r"(\d[\d.,]*)%p", summary))
     out = []
     for text in texts:
@@ -277,7 +279,7 @@ def wording_problems(texts, summary: str) -> list:
                 out.append(f"câu “{_short(text)}” ghi {x}% nhưng đây là hiệu hai tỷ lệ — phải nói “{x}%p”"
                            " (퍼센트포인트)")
         years = [y for _, y in _years(text)]
-        if FUTURE.search(text) and not text.endswith("?") and years and min(years) <= last_year:
+        if FUTURE.search(text) and not text.endswith("?") and years and recorded_only(years) <= last_year:
             out.append(f"câu “{_short(text)}” nói như dự báo (“{FUTURE.search(text).group(0)}”) — số liệu"
                        f" đến năm {last_year} là số ĐÃ GHI NHẬN")
         if HISTORIC.search(text):

@@ -151,23 +151,24 @@ def hook_problems(text: str) -> list:
 # một năm đã qua). Trước đây chữ số của năm còn được cộng điểm như một con số dữ liệu. Giờ: năm GẦN ĐÂY (năm của số liệu)
 # không tính là con số và bị trừ nhẹ; mốc năm QUÁ KHỨ để so ("bằng Hàn Quốc năm 1991") vẫn là con số. Chỉ trừ nhẹ, không
 # cấm: bộ tự học đo riêng đặc điểm "hook_nam" (learning.features) để số liệu người xem quyết định.
-RECENT_YEARS = 6              # năm trong chừng này năm gần nhất = năm của số liệu (World Bank/OWID chậm 1-3 năm)
+RECENT_YEARS = 6              # năm trong chừng này năm ĐÃ QUA gần nhất = năm của số liệu (World Bank/OWID chậm 1-3 năm);
+                              # năm HIỆN TẠI không tính: "năm 2026" (ước tính năm nay của Liên Hợp Quốc) là số mới
 YEAR_HOOK_PENALTY = 0.5       # < 1 bậc điểm luật: chỉ nghiêng về câu không có năm khi các phương án ngang nhau
 _YEAR_TOKEN = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?![.,]?\d)")   # không \b: "2024년" (chữ Hàn là \w)
 
 
 def data_year_in(text: str, today=None) -> bool:
-    """Câu có nhắc năm của số liệu (một năm trong RECENT_YEARS năm gần nhất) không."""
+    """Câu có nhắc năm của số liệu (một năm trong RECENT_YEARS năm đã qua gần nhất, không tính năm nay) không."""
     from datetime import date
     this = (today or date.today()).year
-    return any(this - RECENT_YEARS <= int(y) <= this for y in _YEAR_TOKEN.findall(str(text or "")))
+    return any(this - RECENT_YEARS <= int(y) < this for y in _YEAR_TOKEN.findall(str(text or "")))
 
 
 def _has_data_number(text: str, today=None) -> bool:
     """Câu có con số ngoài năm của số liệu không (mốc năm quá khứ để so vẫn tính là con số)."""
     from datetime import date
     this = (today or date.today()).year
-    rest = _YEAR_TOKEN.sub(lambda m: " " if this - RECENT_YEARS <= int(m.group(0)) <= this else m.group(0),
+    rest = _YEAR_TOKEN.sub(lambda m: " " if this - RECENT_YEARS <= int(m.group(0)) < this else m.group(0),
                            str(text or ""))
     return bool(re.search(r"\d", rest))
 

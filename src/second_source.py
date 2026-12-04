@@ -39,8 +39,9 @@ OWID = {
 MATCH, SMALL = 0.03, 0.10          # lệch ≤3%: khớp; ≤10%: lệch nhẹ; hơn nữa: lệch lớn
 
 
-def fetch_table(slug: str, now: float = None) -> dict:
-    """{(mã ISO3, năm): giá trị} của một chuỗi OWID; lưu đệm CACHE_DAYS ngày."""
+def fetch_table(slug: str, now: float = None, column: int = 3) -> dict:
+    """{(mã ISO3, năm): giá trị} của một chuỗi OWID; lưu đệm CACHE_DAYS ngày. column: cột giá trị (3 = cột đầu tiên;
+    4 = cột thứ hai, vd cột DỰ BÁO của Liên Hợp Quốc trong bảng median-age — owid.load_projection)."""
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / f"{slug}.csv"
     if not path.exists() or (now or time.time()) - path.stat().st_mtime > CACHE_DAYS * 86400:
@@ -51,10 +52,10 @@ def fetch_table(slug: str, now: float = None) -> dict:
         path.write_text(r.text, encoding="utf-8")
     out = {}
     for row in csv.reader(io.StringIO(path.read_text(encoding="utf-8"))):
-        if len(row) < 4 or not row[1] or not row[2].lstrip("-").isdigit():
+        if len(row) <= column or not row[1] or not row[2].lstrip("-").isdigit():
             continue                         # dòng tiêu đề, hoặc vùng không có mã (châu lục...)
         try:
-            out[(row[1], int(row[2]))] = float(row[3])
+            out[(row[1], int(row[2]))] = float(row[column])
         except ValueError:
             continue
     return out

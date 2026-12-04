@@ -226,8 +226,11 @@ sources:
          unit: "%", origin: "Ember, Energy Institute", per: số điện}
       - {slug: coffee-bean-production, kind: race, group: top, scale: 1000,
          name: "Sản lượng cà phê", unit: "nghìn tấn", origin: "FAO"}
+      # projection (04/12/2026, owid.projection_lines): thêm ước tính NĂM NAY + dự báo các năm này của Liên Hợp Quốc
+      # (cột dự báo phương án trung bình của bảng OWID). KHÔNG bật cho tỷ suất sinh: dự báo 2026 của LHQ cho Hàn Quốc
+      # (0,76) đã trái số thật 2025 của KOSIS (0,80).
       - {slug: median-age, kind: map, name: "Tuổi trung vị của dân số", unit: "tuổi",
-         origin: "Liên Hợp Quốc (World Population Prospects)"}
+         origin: "Liên Hợp Quốc (World Population Prospects)", projection: [2030, 2050]}
       - {slug: installed-solar-pv-capacity, kind: race, group: top, start_year: 2010,
          name: "Công suất điện mặt trời đã lắp đặt", unit: "GW", origin: "IRENA"}
       - {slug: fish-and-seafood-consumption-per-capita, kind: map,
