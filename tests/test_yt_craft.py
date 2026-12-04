@@ -75,6 +75,11 @@ class Case(unittest.TestCase):
         for target, attr, val in [(db, "DB_PATH", self.root / "t.db"),
                                   (learned, "LEARNED_PATH", self.root / "learned.yaml")]:
             p = mock.patch.object(target, attr, val); p.start(); self.addCleanup(p.stop)
+        # file đếm hạn mức YouTube RIÊNG cho từng test (04/12/2026): tests/__init__.py chỉ đặt một file cho cả lượt test
+        # -> test_search_respects_shared_quota ghi 4 lượt tải vào ngày NOW và RisingTest (cùng ngày NOW) tưởng hết
+        # hạn mức, bỏ bước tìm kiếm — chạy riêng thì qua, chạy cả file thì đỏ
+        p = mock.patch.dict(os.environ, {"YT_QUOTA_FILE": str(self.root / "yt_quota.json")})
+        p.start(); self.addCleanup(p.stop)
         self.con = db.connect(); self.addCleanup(self.con.close)
         self.sent = []
 
