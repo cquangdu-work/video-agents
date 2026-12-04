@@ -448,7 +448,7 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
         except Exception as exc:
             log.warning("LLM rút bài học lỗi: %s", exc)
 
-    from .. import community, fb_insights, growth, ig_insights, learning, style, tk_insights, topics, yt_craft, yt_insights, yt_news
+    from .. import community, events, fb_insights, growth, ig_insights, learning, style, tk_insights, topics, yt_craft, yt_insights, yt_news
     from . import big_channels, rising
     style_notes, growth_lines, insight_lines, big_lines, fb_lines = [], [], [], [], []
     rising_lines, craft_lines, privacy_lines = [], [], []
@@ -567,6 +567,7 @@ def _run_weekly(cfg, con, dry_run, use_telegram, now) -> str:
                        (lambda: style.weekly_lines(con, now, style_notes, cfg), "học cách dựng"),
                        (lambda: community.weekly_lines(con, now), "cộng đồng"),
                        (lambda: topics.weekly_lines(con, now), "chủ đề được yêu cầu"),
+                       (lambda: events.weekly_lines(cfg), "lịch sự kiện"),
                        (lambda: _paid_lines(now), "Gemini trả phí"),
                        (lambda: _quota_lines(now), "hạn mức YouTube")):
         try:

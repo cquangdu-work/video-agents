@@ -254,6 +254,12 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
     from . import themes                   # CHỦ ĐỀ TUẦN của video dài: còn thiếu Short thì kịch bản khớp chủ đề dựng trước
     theme = themes.wanted(con, cfg, (now.astimezone(timezone(timedelta(hours=float(
         cfg["daily"].get("utc_offset_hours", 9))))).date() if now else None))
+    from . import events                   # LỊCH SỰ KIỆN (04/12/2026): kịch bản khớp dịp sắp tới dựng trước (src/events.py)
+    try:
+        occasions = events.wanted(con, cfg, events.today_of(cfg, now) if now else None)
+    except Exception as exc:
+        log.warning("Không đọc được lịch sự kiện (bỏ qua): %s", exc)
+        occasions = []
     max_age = cfg["daily"].get("max_script_age_days", 3)
     min_words = cfg["daily"].get("min_script_words", 150)
     max_words = max_script_words(cfg)
@@ -327,13 +333,16 @@ def pick_candidates(con, cfg: dict, now: datetime = None) -> list:
                                                         else 1),
                     "fresh": is_fresh({"summary": r["summary"]}),
                     "theme": bool(theme and themes.matches(theme, r["title"], r["summary"])),
+                    "event": bool(events.matching(occasions, r["title"], r["summary"])),
                     "long": words > max_words, "learned": bonus, "boost": boost, "tension": tension,
                     "art_cap": capped and family == ARTICLE})
     # Kịch bản DÀI hơn độ dài mới (viết trước 19/11 cho video 60-90 giây) xếp sau cùng: chỉ dựng khi
     # không còn kịch bản nào đúng khổ 45-60 giây (assemble đọc nhanh tối đa 1,12 lần vẫn ra ~80 giây)
     # số VỪA CÔNG BỐ (kosis.build_monthly_map) dựng trước nhất: giá trị của nó nằm ở chỗ ra ngay ngày công bố
     # bài báo khi vừa có bài báo trong 2 Shorts gần nhất (article_capped) xếp sau mọi kịch bản bảng số
-    return sorted(out, key=lambda c: (c["long"], c["art_cap"], not c["fresh"], not c["theme"], c["streak"],
+    # kịch bản khớp DỊP sắp tới (events.wanted: dịp còn thiếu Short) đứng ngay sau chủ đề tuần
+    return sorted(out, key=lambda c: (c["long"], c["art_cap"], not c["fresh"], not c["theme"], not c["event"],
+                                      c["streak"],
                                       not c["has_final"],
                                       -(c["score"] + PREF_WEIGHT * (c["learned"] + c["boost"]) + c["tension"]),
                                       -c["id"]))

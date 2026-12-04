@@ -43,6 +43,11 @@ def collect(cfg: dict, con) -> int:
     from . import themes                 # CHỦ ĐỀ TUẦN của video dài: bảng số của chủ đề lấy trước xoay vòng
     if themes.wanted(con, cfg):
         cfg = themes.with_theme(cfg)
+    from . import events                 # LỊCH SỰ KIỆN (04/12/2026): dịp sắp tới -> bảng số hợp dịp lấy trước xoay vòng
+    try:
+        cfg = events.with_events(cfg, events.wanted(con, cfg))
+    except Exception as exc:
+        log.warning("Không đọc được lịch sự kiện (bỏ qua): %s", exc)
     from .sources.datatable import with_used     # chỉ số CHƯA dùng đi trước; ưu tiên đã dùng không chiếm chỗ
     try:
         cfg = with_used(cfg, con)
@@ -57,6 +62,7 @@ def collect(cfg: dict, con) -> int:
 
 FRESH_POINTS = 10       # ý tưởng từ số vừa công bố: xếp trước mọi ý tưởng khác (tổng điểm Biên tập ~15-27)
 THEME_POINTS = 4        # ý tưởng khớp CHỦ ĐỀ TUẦN (src/themes.py) khi tuần này còn thiếu Short của chủ đề
+EVENT_POINTS = 3        # ý tưởng khớp một DỊP sắp tới (src/events.py) khi dịp đó còn thiếu Short
 
 
 def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
@@ -146,12 +152,18 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
     from . import growth, learning
     from .sources.datatable import story_tension, topic_family
     grow = growth._data()
-    from . import themes
+    from . import events, themes
     theme = themes.wanted(con, cfg)
+    try:
+        occasions = events.wanted(con, cfg)
+    except Exception as exc:
+        log.warning("Không đọc được lịch sự kiện (bỏ qua): %s", exc)
+        occasions = []
     boost = lambda i: growth.IDEA_BOOST_POINTS * growth.boost_for(
         topic_family(i.get("source_name")), learning.video_kind(i.get("title"), i.get("source_name")), grow) \
         + (FRESH_POINTS if is_fresh(i) else 0) \
         + (THEME_POINTS if theme and themes.matches(theme, i.get("title"), i.get("summary")) else 0) \
+        + (EVENT_POINTS if events.matching(occasions, i.get("title"), i.get("summary")) else 0) \
         + story_tension(i)
     selected = balance_families(sorted(selected, key=lambda i: -(i["score"] + boost(i))), want)
     selected = not_like_today(selected, con, cfg)
@@ -170,6 +182,9 @@ def run_agents(cfg: dict, con, use_telegram: bool = True) -> int:
             break
         # Biên kịch nhận toàn văn bài nguồn (đã tải ở bước lọc trên) để có số liệu mà viết
         source_text = idea["source_text"]
+        occasion = events.matching(occasions, idea.get("title"), idea.get("summary"))
+        if occasion:                       # dịp sắp tới: dặn Biên kịch có thể nối một câu với dịp (src/events.py)
+            idea = dict(idea, angle=str(idea.get("angle") or "") + events.hint(occasion[0]))
         # Thử nghiệm độ dài (src/style.py, Du xin 20/11 "thử video ngắn hơn"): mỗi kịch bản một mức 30/40/50
         # giây — Biên kịch và cổng chuẩn đọc khung giây của mức đó
         from . import style

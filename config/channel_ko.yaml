@@ -303,6 +303,30 @@ community:
 growth:
   ypp: {subs: 1000, watch_hours: 8000, shorts_views_90d: 20000000}
 
+# ---------- LỊCH SỰ KIỆN (src/events.py, 04/12/2026) ----------
+# Video số liệu ra đúng dịp người xem đang nghĩ tới. Trong cửa sổ [ngày - lead_days, ngày + after_days]: bảng số của dịp
+# lấy TRƯỚC xoay vòng, ý tưởng/kịch bản khớp `words` được ưu tiên tới khi đủ `shorts` Short (mặc định 2). name: KHÔNG ghi
+# ngày bằng số. Dịp âm lịch (설날, 추석) ghi `dates` từng năm — kiểm lại khi thêm năm mới. Không gắn dịp cho chủ đề báo Hàn
+# nhắc mãi (출산율, 고령화 — bài học 03/12: giữ chân ~22%): 노인의 날 không đưa vào.
+events:
+  - {key: yeonmal, name: "연말 결산", "on": "12-31", lead_days: 12,
+     wb: [NY.GDP.MKTP.KD.ZG, NY.GDP.PCAP.CD, FP.CPI.TOTL.ZG], words: ["경제성장률", "1인당 gdp", "물가"]}
+  - {key: seollal, name: "설날", dates: ["2027-02-06", "2028-01-26"], lead_days: 10, after_days: 3,
+     wb: [SP.URB.TOTL.IN.ZS], words: ["도시 인구"]}
+  - {key: yeoseong, name: "세계 여성의 날", "on": "03-08", lead_days: 6, wb: [SL.TLF.CACT.FE.ZS], words: ["여성"]}
+  - {key: jigu, name: "지구의 날", "on": "04-22", lead_days: 6, wb: [AG.LND.FRST.ZS],
+     owid: [co-emissions-per-capita, share-electricity-renewables], words: ["산림", "이산화탄소", "재생에너지"]}
+  - {key: geunroja, name: "근로자의 날", "on": "05-01", lead_days: 5, wb: [SL.UEM.TOTL.ZS],
+     owid: [annual-working-hours-per-worker], words: ["근로시간", "실업률"]}
+  - {key: eorini, name: "어린이날", "on": "05-05", lead_days: 3, wb: [SP.DYN.IMRT.IN], words: ["영아"]}
+  - {key: eobeoi, name: "어버이날", "on": "05-08", lead_days: 3, wb: [SP.DYN.LE00.IN], owid: [median-age],
+     words: ["기대수명", "중위연령"]}
+  - {key: hwangyeong, name: "환경의 날", "on": "06-05", lead_days: 3, owid: [pm25-air-pollution], words: ["초미세먼지"]}
+  - {key: ingu, name: "세계 인구의 날", "on": "07-11", lead_days: 6, wb: [SP.POP.TOTL], owid: [median-age],
+     words: ["인구:", "중위연령"]}
+  - {key: chuseok, name: "추석", dates: ["2027-09-15", "2028-10-03"], lead_days: 7, after_days: 2,
+     wb: [SP.URB.TOTL.IN.ZS], words: ["도시 인구"]}
+
 # ---------- CHỦ ĐỀ TUẦN cho video dài (src/themes.py, Du đồng ý 24/11/2026 sau bản phân tích xu hướng) ----------
 # Tuần tính từ themes_start (Chủ nhật), xoay vòng danh sách. Trong tuần: bảng số của chủ đề lấy trước, ý tưởng/kịch bản
 # khớp `words` được ưu tiên tới khi đủ theme_shorts Short; thứ Bảy video dài = các Short đó, tiêu đề = `title`.

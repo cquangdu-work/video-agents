@@ -392,6 +392,34 @@ growth:
   # ngưỡng YPP từ 1/2/2027 (CLAUDE.md): 1.000 sub + 8.000 giờ xem video dài/năm HOẶC 20 triệu lượt Shorts/90 ngày
   ypp: {subs: 1000, watch_hours: 8000, shorts_views_90d: 20000000}
 
+# ---------- LỊCH SỰ KIỆN (src/events.py, 04/12/2026) ----------
+# Video số liệu ra đúng dịp người xem đang nghĩ tới (Du: số liệu "đều là của các năm trước"). Trong cửa sổ
+# [ngày - lead_days, ngày + after_days]: bảng số của dịp lấy TRƯỚC xoay vòng, ý tưởng/kịch bản khớp `words` được ưu tiên
+# tới khi đủ `shorts` Short (mặc định 2). name: tên dịp, KHÔNG ghi ngày bằng số (câu dặn Biên kịch không được có chữ số).
+# Dịp âm lịch ghi `dates` từng năm — kiểm lại khi thêm năm mới. Không tốn quota (không gọi model).
+events:
+  - {key: cuoi-nam, name: "tổng kết cuối năm", "on": "12-31", lead_days: 12,
+     wb: [NY.GDP.MKTP.KD.ZG, NY.GDP.PCAP.CD, FP.CPI.TOTL.ZG], words: ["tăng trưởng gdp", "gdp bình quân", "lạm phát"]}
+  - {key: tet, name: "Tết Nguyên đán", dates: ["2027-02-06", "2028-01-26"], lead_days: 10, after_days: 3,
+     wb: [SP.URB.TOTL.IN.ZS], owid: [rice-production], gso: [ket-hon-1000-dan],
+     words: ["thành thị", "gạo", "kết hôn"]}
+  - {key: phu-nu, name: "Ngày Quốc tế Phụ nữ", "on": "03-08", lead_days: 6, wb: [SL.TLF.CACT.FE.ZS], words: ["phụ nữ"]}
+  - {key: suc-khoe, name: "Ngày Sức khỏe Thế giới", "on": "04-07", lead_days: 6,
+     wb: [SP.DYN.LE00.IN, SH.XPD.CHEX.GD.ZS], owid: [share-of-adults-who-smoke, share-of-adults-defined-as-obese],
+     words: ["tuổi thọ", "y tế", "hút thuốc", "béo phì"]}
+  - {key: trai-dat, name: "Ngày Trái Đất", "on": "04-22", lead_days: 6, wb: [AG.LND.FRST.ZS],
+     owid: [co-emissions-per-capita, share-electricity-renewables], words: ["rừng", "co2", "tái tạo"]}
+  - {key: thieu-nhi, name: "Ngày Quốc tế Thiếu nhi", "on": "06-01", lead_days: 6, wb: [SP.DYN.IMRT.IN, SP.DYN.TFRT.IN],
+     words: ["trẻ dưới 1 tuổi", "tỷ suất sinh"]}
+  - {key: moi-truong, name: "Ngày Môi trường Thế giới", "on": "06-05", lead_days: 3, owid: [pm25-air-pollution],
+     words: ["bụi mịn"]}
+  - {key: dan-so, name: "Ngày Dân số Thế giới", "on": "07-11", lead_days: 6, wb: [SP.POP.TOTL], owid: [median-age],
+     gso: [dan-so, mat-do-dan-so], words: ["dân số", "tuổi trung vị"]}
+  - {key: nguoi-cao-tuoi, name: "Ngày Quốc tế Người cao tuổi", "on": "10-01", lead_days: 6,
+     wb: [SP.POP.65UP.TO.ZS, SP.DYN.LE00.IN], words: ["65 tuổi", "tuổi thọ"]}
+  - {key: nha-giao, name: "Ngày Nhà giáo Việt Nam", "on": "11-20", lead_days: 6, wb: [SE.XPD.TOTL.GD.ZS, SE.TER.ENRR],
+     owid: [mean-years-of-schooling-long-run], words: ["giáo dục", "đại học", "đi học"]}
+
 # ---------- CHỦ ĐỀ TUẦN cho video dài (src/themes.py, Du đồng ý 24/11/2026 sau bản phân tích xu hướng) ----------
 # Video dài "tổng hợp tuần" chỉ 1-2 lượt xem (không ai tìm kiểu đó). Tuần tính từ themes_start (Chủ nhật), xoay vòng.
 # Trong tuần: bảng số của chủ đề lấy trước, ý tưởng/kịch bản khớp `words` ưu tiên tới khi đủ theme_shorts Short;
