@@ -134,6 +134,15 @@ class GateTest(unittest.TestCase):
         self.assertTrue(self.check("TP.HCM lớn hơn Kuwait.")[0].startswith("so sánh quy mô ngược chiều"))
         self.assertTrue(self.check("TP.HCM tương đương cả nước Cuba.")[0].startswith("so sánh quy mô không có căn cứ"))
 
+    def test_sentence_without_province_name(self):
+        # bản nháp thật 05/12/2026: "Quy mô này ngang ngửa cả nền kinh tế Sri Lanka" (đại từ thay TP.HCM)
+        self.assertEqual(self.check("Quy mô này ngang ngửa cả nền kinh tế Sri Lanka 110 tỷ USD."), [])
+        self.assertEqual(self.check("Quy mô của một tỉnh ngang ngửa cả Brunei."), [])        # Phú Thọ ~15,5
+        wrong = self.check("Quy mô ấy ngang cả nước Kuwait.")
+        self.assertTrue(wrong and wrong[0].startswith("so sánh quy mô sai"), wrong)
+        self.assertEqual(self.check("Kinh tế thành phố vẫn nhỏ hơn Kuwait."), [])            # không phải câu "ngang"
+        self.assertEqual(self.check("Việt Nam ngang Philippines về dân số."), [])            # câu về cả nước
+
     def test_shares_and_split_sentences_are_not_comparisons(self):
         self.assertEqual(self.check("TP.HCM bằng 23,1% nền kinh tế Việt Nam."), [])
         self.assertEqual(self.check("Tính bằng USD, TP.HCM có 119 tỷ, còn Kuwait 160 tỷ."), [])

@@ -358,6 +358,11 @@ def _mentions(text: str) -> tuple:
     return sorted(provs), sorted(countries)
 
 
+def _is_province(code: str) -> bool:
+    """Mã tỉnh Việt ("VNP:…") hoặc 시도 ("KR-11") — không phải mã nước ISO3."""
+    return str(code).startswith(("VNP:", "KR-"))
+
+
 def _short(text: str, n: int = 70) -> str:
     return text if len(text) <= n else text[:n - 1] + "…"
 
@@ -380,6 +385,20 @@ def pair_problems(texts, summary: str) -> list:
         prov_hits, countries = _mentions(text)
         provs = list(dict.fromkeys(c for _, _, c in prov_hits))
         foreign = [m for m in countries if m[2] != home]
+        if not provs and len({c for _, _, c in foreign}) == 1 and len(foreign) == len(countries):
+            # câu dùng đại từ thay tên tỉnh (bản nháp thật 05/12: "Quy mô này ngang ngửa cả nền kinh tế Sri Lanka"):
+            # ít nhất MỘT tỉnh trong bảng phải thật sự ngang nước đó. Câu có nhắc nước nhà ("Việt Nam ngang Philippines")
+            # là câu về cả nước -> không soát ở đây.
+            c = foreign[0][2]
+            if (EQUIV_KO if ko else EQUIV_VI).search(text) and not FRACTION.search(text) and c in vals \
+                    and not (not ko and NEGATED_VI.search(text)) \
+                    and not ((MORE_KO if ko else MORE_VI).search(text) or (LESS_KO if ko else LESS_VI).search(text)) \
+                    and not any(abs(vals[k] - vals[c]) <= (tol + 0.005) * max(vals[k], vals[c])
+                                for k in vals if k != c and _is_province(k)):
+                out.append(f"so sánh quy mô sai: câu “{_short(text)}” nói ngang {display_name(c)} nhưng năm"
+                           f" {table['year']} không tỉnh nào trong bảng ngang nước đó — chỉ dùng cặp “tương đương” đã"
+                           " tính sẵn trong tóm tắt")
+            continue
         if len(provs) != 1 or len({c for _, _, c in foreign}) != 1:
             continue
         p, (cs, ce, c) = provs[0], foreign[0]
