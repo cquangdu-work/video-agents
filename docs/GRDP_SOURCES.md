@@ -1,6 +1,8 @@
 # Khảo sát nguồn GRDP cho dạng video "một tỉnh/vùng ngang cả một nước" (05/12/2026)
 
-Khảo sát trước khi làm (Du yêu cầu). Chưa có code dùng các nguồn này. Mọi số dưới đây đã gọi thử API / đọc tận file gốc.
+Khảo sát trước khi làm (Du yêu cầu), Du duyệt cùng ngày -> đã làm: `src/sources/grdp.py`, `tools/build_vn_grdp.py`,
+`assets/data/vn_grdp.json`, cấu hình `sources.grdp` hai kênh, test `tests/test_grdp.py`. Mọi số dưới đây đã gọi thử API /
+đọc tận file gốc.
 
 ## 1. Nguồn chính thức
 
