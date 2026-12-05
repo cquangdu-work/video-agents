@@ -57,6 +57,8 @@ def problems(text: str, idea: dict, voices: list) -> list:
     out += claims.wording_problems(sentences, summary)
     out += claims.stale_home_problems(sentences, summary)
     out += claims.projection_problems(sentences, summary)
+    from .sources import grdp                      # "tỉnh ngang cả nước X" phải khớp bảng quy mô (05/12/2026)
+    out += grdp.pair_problems(sentences, summary)
     out += claims.scale_problems(sentences, f"{idea.get('title', '')} {summary or ''} {' '.join(voices)}")
     # cổng lời khuyên (03/12/2026): prompt bài viết yêu cầu câu hỏi mở ở cuối — câu hỏi khuyên trá hình về sức khoẻ /
     # tài chính lên thẳng Facebook, Instagram, Naver (luật chính sách 3: AI không đưa lời khuyên chuyên môn)

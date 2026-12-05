@@ -201,9 +201,16 @@ def country_names() -> dict:
     return {c: w["name"] for c, w in load_map("world")["countries"].items()} if has_map("world") else {}
 
 
-@lru_cache(maxsize=1)
 def name_index() -> dict:
     """tên thường (mọi cách gọi có trong file bản đồ, cả tên tiếng Hàn) -> mã nước. VI_TO_CODE thắng cuối cùng."""
+    from .. import lang
+    return _name_index(lang.code())
+
+
+@lru_cache(maxsize=2)
+def _name_index(language: str) -> dict:
+    """Đệm THEO NGÔN NGỮ (05/12/2026): file bản đồ thế giới khác theo góc nhìn của kênh (world_ko.json ghi Đài Loan khác
+    world.json) — đệm một bản chung thì bảng dựng lúc đang chạy kênh Hàn (test lang.using("ko")) bị kênh Việt dùng lại."""
     idx = {}
     for name in ("world", "asia", "kr", "kr_sgg", "vn"):
         if not has_map(name):

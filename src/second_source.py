@@ -200,6 +200,11 @@ def check(idea: dict, scale: float = 1.0, fetch=fetch_table) -> dict:
     from .sources.datatable import GSO_SOURCE, OWID_SOURCE, is_data_source
     if not is_data_source(idea.get("source_name")):
         return check_article(idea)
+    if "#grdp=" in str(idea.get("source_url") or idea.get("url") or ""):
+        # "một tỉnh ngang cả một nước" (src/sources/grdp.py): GRDP của cơ quan thống kê gốc, GDP các nước + tỷ giá của
+        # World Bank — phép tính của máy (quy đổi, ghép cặp) có test riêng (tests/test_grdp.py)
+        return {"status": "none", "summary": "GRDP lấy thẳng từ cơ quan thống kê gốc, GDP các nước và tỷ giá từ World"
+                                             " Bank, máy quy đổi cùng năm — chưa có nguồn thứ hai độc lập theo tỉnh"}
     if idea.get("source_name") == GSO_SOURCE:
         # Cục Thống kê là cơ quan công bố GỐC; không có nguồn thứ hai theo tỉnh. Phần máy làm (cộng 63 tỉnh cũ thành 34
         # tỉnh mới) có test riêng (tests/test_vn_provinces.py)

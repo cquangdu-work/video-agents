@@ -226,6 +226,19 @@ sources:
       - {keys: [SP.DYN.LE00.IN], kind: kosis, org: "101", tbl: DT_1B41, item: "기대여명(전체)", pick: {B: "0"}}
       - {keys: [SL.UEM.TOTL.ZS], kind: kosis, org: "101", tbl: DT_1DA7001S, item: "실업률"}
 
+  # "시도 하나가 나라 하나만큼" (src/sources/grdp.py, Du duyệt 05/12/2026; docs/GRDP_SOURCES.md): KOSIS DT_1C91 명목 GRDP
+  # quy ra USD theo hệ số World Bank, ghép với nước OECD / châu Á gần nhất trong ±tolerance. min_year: Du chốt CHỜ
+  # 2025년 지역소득(잠정) (index.go.kr: dự kiến 29/12/2026) — tới khi KOSIS có 2025 nguồn này không ra ý tưởng nào.
+  # Đo thử 2024: 경기 ≈ 477,8 tỷ USD ≈ Việt Nam (476,3); 서울 ≈ Malaysia / Đan Mạch.
+  grdp:
+    per_day: 1
+    min_year: 2025
+    tolerance: 0.10
+    top: 6
+    comparators: [AUS, AUT, BEL, CAN, CHL, COL, CRI, CZE, DNK, EST, FIN, FRA, DEU, GRC, HUN, ISL, IRL, ISR, ITA,
+                  JPN, LVA, LTU, LUX, MEX, NLD, NZL, NOR, POL, PRT, SVK, SVN, ESP, SWE, CHE, TUR, GBR, USA,
+                  CHN, VNM, IDN, THA, MYS, PHL, SGP, IND, HKG, MNG, KHM, LAO, MMR, BGD, PAK, LKA]
+
   reddit:
     subreddits: []
     listing: "top"

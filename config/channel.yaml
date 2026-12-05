@@ -307,6 +307,21 @@ sources:
       - {keys: [SP.POP.TOTL], kind: gso, db: "Dân số và lao động", tbl: V02.01.px, item: "Dân số trung bình",
          scale: 0.001}            # nghìn người -> triệu người (đơn vị của bảng World Bank trong config)
 
+  # "MỘT TỈNH NGANG CẢ MỘT NƯỚC" (src/sources/grdp.py, Du duyệt 05/12/2026; khảo sát: docs/GRDP_SOURCES.md): GRDP 34 tỉnh
+  # (assets/data/vn_grdp.json — Niên giám thống kê, tools/build_vn_grdp.py, làm lại mỗi năm khi có niên giám mới) quy ra
+  # USD theo hệ số World Bank, ghép với nước QUEN THUỘC gần nhất trong ±tolerance. comparators: ASEAN + Đông Á + Nam Á +
+  # các nền kinh tế lớn / quen thuộc (Du có thể thêm bớt mã ISO3). Nước gần nhất không lọc thường là nước người xem không
+  # biết (TP.HCM 2025 ≈ Angola / Guatemala).
+  grdp:
+    per_day: 1
+    tolerance: 0.10
+    top: 6                  # chỉ 6 tỉnh, thành phố lớn nhất mỗi năm số liệu (tránh chuỗi video cùng một bản đồ)
+    comparators: [BRN, KHM, IDN, LAO, MYS, MMR, PHL, SGP, THA, TLS,
+                  CHN, JPN, KOR, MNG, HKG, MAC, IND, BGD, PAK, LKA, NPL, AUS, NZL,
+                  USA, CAN, MEX, BRA, ARG, CHL, COL, PER, GBR, FRA, DEU, ITA, ESP, PRT, NLD, BEL, CHE, AUT, SWE,
+                  NOR, DNK, FIN, IRL, POL, CZE, HUN, GRC, RUS, UKR, TUR, ISR, SAU, ARE, QAT, KWT, IRN, EGY, NGA,
+                  ZAF]
+
   # Reddit chặn đường JSON công khai (403) với nhiều IP, nhất là IP đám mây của VM;
   # src/sources/reddit.py tự chuyển sang đường RSS. TẮT từ 19/11/2026: đo cả laptop lẫn VM, RSS
   # cũng trả 404/429 (old.reddit 403) — và bài Reddit vốn không đọc được nguồn nên luôn bị loại

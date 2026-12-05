@@ -564,6 +564,9 @@ def content_problems(script: dict, summary: str, source_text: str = "") -> list:
     # năm ước tính / dự báo của Liên Hợp Quốc phải được nói là ước tính / dự báo (04/12/2026)
     out += claims.projection_problems([s.get("voice", "") for s in script.get("scenes") or [] if isinstance(s, dict)],
                                       summary)
+    # "tỉnh ngang cả nước X" (ý tưởng GRDP, 05/12/2026): chỉ cặp nằm trong bảng quy mô cùng năm, lệch ≤ 10%
+    from .sources import grdp
+    out += grdp.pair_problems([s.get("voice", "") for s in script.get("scenes") or [] if isinstance(s, dict)], summary)
     # bậc đơn vị so với CẢ toàn văn bài nguồn (03/12/2026): tóm tắt RSS hay thiếu câu có số lớn -> "13억" (nguồn:
     # "1.3 billion") lọt vì chỉ có trong toàn văn
     out += claims.scale_problems([str(s.get("voice", "")) for s in script.get("scenes") or [] if isinstance(s, dict)],

@@ -161,12 +161,17 @@ _PAIRED_URL = re.compile(r"ourworldindata\.org/grapher/([^?#]+)#pair=([^&#]+)")
 _OWID_URL = re.compile(r"ourworldindata\.org/grapher/([^?#]+)")
 _KOSIS_URL = re.compile(r"kosis\.kr/.*[?&]tblId=([^&#]+)")
 _GSO_URL = re.compile(r"pxweb\.nso\.gov\.vn/.*#chiso=(.+)-(?:19|20)\d{2}$")
+_GRDP_URL = re.compile(r"#grdp=([^#]+)$")          # "một tỉnh ngang cả một nước" (src/sources/grdp.py, 05/12/2026)
 
 
 def url_key(url: str):
     """(nhóm, khoá) của một ý tưởng bảng số theo địa chỉ nguồn: ("wb", mã) hai nước | ("wb_race", mã) | ("wb_world", mã)
-    | ("owid", slug) | ("paired", "slugX+slugY") | ("kosis", mã bảng) | ("gso", khoá). Không phải bảng số -> None."""
+    | ("owid", slug) | ("paired", "slugX+slugY") | ("kosis", mã bảng) | ("gso", khoá) | ("grdp", "mã tỉnh-năm").
+    Không phải bảng số -> None."""
     url = str(url or "")
+    m = _GRDP_URL.search(url)            # trước KOSIS: địa chỉ bảng KOSIS + "#grdp=" là nhóm riêng (khoá theo tỉnh)
+    if m:
+        return "grdp", m.group(1)
     m = _WB_URL.search(url)
     if m:
         query = dict(p.split("=", 1) for p in m.group(2).split("&") if "=" in p)
@@ -215,7 +220,7 @@ def with_used(cfg: dict, con) -> dict:
             if isinstance(wb.get(sub), dict):
                 wb[sub] = {**wb[sub], "used": used.get(group, {})}
         src["worldbank"] = wb
-    for name in ("owid", "kosis", "gso", "paired"):
+    for name in ("owid", "kosis", "gso", "paired", "grdp"):
         if isinstance(src.get(name), dict):
             src[name] = {**src[name], "used": used.get(name, {})}
     return {**cfg, "sources": src}
